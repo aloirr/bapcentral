@@ -73,6 +73,7 @@ Python 3.12; as telas atuais são Tkinter (Windows). Tudo em **português do Bra
 
 ## Git e PR
 - O gerente abre PRs comuns após testes, verificação de donos, pareceres locais e aprovação de simulação quando aplicável. Faz merges comuns automaticamente com CI verde e pareceres finais, conforme R-20261128-170058-gerente-projetos. A [coordenação entre Codex e Claude](docs/produto/07-time-e-coordenacao.md#coordenação-entre-codex-e-claude) registra os papéis, a continuidade e o formato dos boletins.
+- Todos os agentes e subagentes consultam o Graphify da revisão em trabalho antes de explorar código.
 - Branch `<agente>/T-nnnn-<assunto>`. Commit `T-nnnn: <resumo>` + trailer `Agente: <dono>`.
 - **Um PR por dono e por lote.** Merge (squash) só pelo gerente-projetos, com:
   - CI verde no head SHA;
