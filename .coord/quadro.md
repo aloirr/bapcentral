@@ -89,6 +89,6 @@ Atualizado em 27/11/2026, 20h30 (Manaus). Dono: gerente-projetos.
 
 **Tarefas à parte (sem número ainda):** cobrança usar `relatorios_nucleo.sem_documento` (modulo-posvenda); tela do PC usar `solicitacao_bap.tipos_colunas` (modulo-farois); RD-0030 (filtro de linhas copiado da tela); RD-0031 (fuso de Manaus em 3 funções); RD-0014 (constante 000040).
 
-**Reservas:** a próxima tarefa livre é a T-0061. A próxima ADR livre é a 0006 (0004 = T-0045, 0005 = config pela web). O próximo RD livre é o RD-0284.
+**Reservas:** a T-0061 está reservada para a continuidade entre Codex e Claude. A próxima tarefa livre é a T-0062. A próxima ADR livre é a 0006 (0004 = T-0045, 0005 = config pela web). O próximo RD livre é o RD-0284.
 
 **Legenda de status:** aberta · em_andamento · em_teste · em_revisao · aguardando_alexandre · concluida · bloqueada.
