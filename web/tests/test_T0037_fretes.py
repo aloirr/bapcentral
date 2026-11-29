@@ -1,5 +1,5 @@
-"""T-0037: Farol de Fretes na web (contrato §10.13): abas, perfis, edição só do admin, linha sem chave e a marca
-"Aguardando o PC" nos dois faróis que editam a mesma linha. Dados fictícios."""
+"""T-0037: Farol de Fretes na web (contrato §10.13): abas, perfis, edição por admin e pós-venda, linha sem
+chave e a marca "Aguardando o PC" nos dois faróis que editam a mesma linha. Dados fictícios."""
 import copy
 
 from conftest import postar

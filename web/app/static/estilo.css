@@ -693,6 +693,29 @@ body.uma-tela .painel-corpo .graf .gb{flex:1;height:auto;min-height:120px}
   .ed-largo .ed-longo{grid-column:span 2}
   .ed-largo .ed-longo textarea{min-height:3.2rem}
 }
+/* T-0037: a edição do Fretes preenche a grade e mantém as ações no rodapé da página. */
+.bc3-corpo .ed-fretes{
+  --ed-reserva:calc(var(--alvo) + 1.5rem + 1px + env(safe-area-inset-bottom));
+  max-width:none;margin-bottom:var(--ed-reserva)
+}
+.ed-fretes .ed-campos{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.6rem 1rem}
+.ed-fretes .ed-campo{grid-column:span 2;min-width:0;margin:0}
+.ed-fretes .ed-campo:nth-of-type(-n+2){grid-column:span 3}
+.ed-fretes .ed-campo :is(input,select,textarea){
+  min-width:0;max-width:none;min-height:var(--alvo);scroll-margin-bottom:calc(var(--ed-reserva) + .8rem)
+}
+.ed-fretes .ed-botoes{
+  position:fixed;inset:auto 0 0 var(--lateral);z-index:20;margin:0;
+  padding:.75rem 24px calc(.75rem + env(safe-area-inset-bottom));
+  border-top:1px solid var(--borda);background:var(--cartao)
+}
+.ed-fretes .ed-botoes :is(button,a){min-height:var(--alvo)}
+@media(max-width:1500px){.ed-fretes .ed-botoes{padding-inline:16px}}
+@media(max-width:700px){
+  .ed-fretes .ed-campos{grid-template-columns:minmax(0,1fr)}
+  .ed-fretes .ed-campo,.ed-fretes .ed-campo:nth-of-type(-n+2){grid-column:1}
+  .ed-fretes .ed-botoes{left:0;padding-inline:14px}
+}
 /* T-0045: Atualizar visitas (tela-bc3: cartões brancos; o botão verde é o único principal de cada cartão) */
 .vz{display:grid;gap:12px;max-width:980px}
 .vz-cx{background:var(--cartao);border:1px solid var(--borda);border-radius:12px;padding:12px 16px;display:grid;gap:10px}
