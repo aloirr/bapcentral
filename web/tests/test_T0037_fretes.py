@@ -257,6 +257,24 @@ def test_UX_A1_grafico_do_resumo_ocupa_a_largura_toda(admin):
     assert not any(x["larga"] for x in out)                       # com 2 gráficos, os outros faróis seguem como estavam
 
 
+def test_RD_0202_altura_compacta_so_nas_tabelas_do_resumo_do_fretes(admin):
+    _pacote_ok(admin)
+    fretes = admin.get("/farol/pl_fretes")
+    entregas = admin.get("/farol/pl_entregas")
+    assert fretes.status_code == entregas.status_code == 200
+
+    artigos = r'<article class="(graf[^"]*)">\s*<h3>([^<]+)</h3>'
+    classes = {titulo: set(classe.split()) for classe, titulo in re.findall(artigos, fretes.text)}
+    tabelas_fretes = {"Por UF (NOV/26)", "Por cidade (NOV/26)", "Por transportadora (NOV/26)"}
+    assert {titulo for titulo, tokens in classes.items() if "graf-tab-f" in tokens} == tabelas_fretes
+    assert {titulo for titulo, tokens in classes.items() if "graf-tab" in tokens} == tabelas_fretes
+    assert sum("graf-larga" in tokens and "graf-tab" not in tokens for tokens in classes.values()) == 1
+
+    classes_entregas = {titulo: set(classe.split()) for classe, titulo in re.findall(artigos, entregas.text)}
+    assert "graf-tab" in classes_entregas["Frete por estado · nov/2026"]
+    assert "graf-tab-f" not in entregas.text
+
+
 def test_UX_A5_popup_da_nota_diz_NF_em_maiusculas(admin):
     _pacote_ok(admin)
     assert 'data-tit="NF 700101"' in admin.get(URL).text
