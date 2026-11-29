@@ -1,6 +1,9 @@
 """T-0037: Farol de Fretes na web (contrato §10.13): abas, perfis, edição por admin e pós-venda, linha sem
 chave e a marca "Aguardando o PC" nos dois faróis que editam a mesma linha. Dados fictícios."""
 import copy
+import re
+
+import pytest
 
 from conftest import postar
 from fretes_fixture import TIT, pacote_fretes
@@ -45,6 +48,15 @@ def test_RN_POS_010_edicao_fora_do_lugar_recusada(admin):
     assert postar(admin, p).status_code == 422
 
 
+@pytest.mark.parametrize("campo", ["frete_real", "campo_extra"])
+def test_RN_POS_010_pacote_rejeita_campo_extra_de_fretes(admin, campo):
+    p = pacote_fretes()
+    p["relatorios"]["pl_fretes"]["tabelas"][0]["edicao"]["campos"].append(
+        {"campo": campo, "rotulo": "Valor extra", "tipo": "numero"}
+    )
+    assert postar(admin, p).status_code == 422
+
+
 def test_RN_GER_012_admin_e_posvenda_editam_gerente_so_le(admin):
     """T-0054 (RN-POS-011): o admin e o pós-venda editam "Notas com frete"; o gerente só lê."""
     _pacote_ok(admin)
@@ -79,7 +91,9 @@ def test_RN_GER_014_diretor_so_o_resumo(admin):
 def test_RN_POS_010_edita_so_os_5_campos_e_so_acrescenta(admin, amb):
     _pacote_ok(admin)
     campos, form = _form(admin, _link_editar(admin.get(URL).text))
-    assert "c_frete_real" not in form and "c_etapa" in form and "c_responsavel" in form
+    assert set(re.findall(r'name="(c_[a-z_]+)"', form)) == {
+        "c_etapa", "c_transportadora", "c_prevista_manual", "c_entregue_em", "c_responsavel",
+    }
     r = admin.post("/farol/pl_fretes/editar", follow_redirects=False,
                    data=dict(campos, c_etapa="EM TRÂNSITO", c_responsavel="MOTORISTA FICTICIO 2"))
     assert r.status_code == 303
@@ -123,6 +137,30 @@ def test_RN_POS_010_marca_aguardando_vale_nos_dois_farois(admin, amb):
     f.registrar(usuario="x", rid="pl_entregas", tabela="Entregas", modulo="pos_venda", chave="OUTRA|1|1",
                 valores={"etapa": "ENTREGUE"}, antes={})
     assert (TIT, "OUTRA|1|1") in f.situacao("pl_fretes")          # e o contrário: Entregas marca o Fretes
+
+
+@pytest.mark.parametrize("etapa", ["EM TRÂNSITO", None])
+def test_RN_POS_010_marca_compartilhada_mostra_campos_do_destino(admin, amb, etapa):
+    p = pacote_fretes()
+    fretes = p["relatorios"]["pl_fretes"]["tabelas"][0]["edicao"]
+    entregas = p["relatorios"]["pl_entregas"]["tabelas"][0]["edicao"]
+    chave = next(ch for ch in fretes["chaves"] if ch)
+    entregas["chaves"][1] = chave
+    assert postar(admin, p).status_code == 200
+
+    url_entregas = "/farol/pl_entregas?aba=entregas"
+    campos, form = _form(admin, _link_editar(admin.get(url_entregas).text))
+    assert campos["chave"] == chave and "c_frete_real" in form
+    dados = dict(campos, c_frete_real="321,47")
+    if etapa:
+        dados["c_etapa"] = etapa
+    resposta = admin.post("/farol/pl_entregas/editar", data=dados, follow_redirects=False)
+    assert resposta.status_code == 303
+    assert "frete_real" in _linhas_fila(amb)[0]["valores"]
+    assert 'VLR FRETE (REAL): 321,47' in admin.get(url_entregas).text
+
+    dica = f"ETAPA: {etapa}" if etapa else ""
+    assert f'title="{dica}">Aguardando o PC</span>' in admin.get(URL).text
 
 
 def test_RN_GER_012_pacote_sem_fretes_continua_aceito(admin):

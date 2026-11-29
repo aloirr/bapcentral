@@ -72,6 +72,7 @@ IRMAOS = (
     frozenset({("pl_fretes", "Notas com frete"), ("pl_entregas", "Entregas"),
                ("pl_entregas", "Pendências dos meses anteriores")}),
 )
+_CAMPOS_FRETES = frozenset({"etapa", "transportadora", "prevista_manual", "entregue_em", "responsavel"})
 # lugares com linha nova (`novo`, §10.9.2) e o que a linha nova leva sempre (campo obrigatório do lugar)
 LUGARES_NOVO = {("pl_garantias", "Garantias"): ("ticket",)}
 MSG_NOVO_VAZIO = "Preencha pelo menos um campo além dos padrões."
@@ -180,6 +181,8 @@ def erro_spec(rid: str, titulo: str, ed, nomes_colunas: list[str], n_linhas: int
             return "edicao: campo com chave não aceita"
         if not (isinstance(c.get("campo"), str) and RE_CAMPO.match(c["campo"])) or c["campo"] in vistos:
             return "edicao: nome de campo inválido ou repetido"
+        if rid == "pl_fretes" and c["campo"] not in _CAMPOS_FRETES:
+            return "edicao: campo não permitido no Farol de Fretes"
         if c["campo"].startswith(("contato", "fone", "telefone")):
             return "edicao: o contato do cliente não vai ao site"
         vistos.add(c["campo"])
@@ -687,12 +690,14 @@ def _hora_manaus(iso: str | None) -> str | None:
     return d.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def dica(sit: dict | None, ed: dict, m: str, pode: bool) -> str:
+def dica(sit: dict | None, ed: dict, m: str, pode: bool, lugar: tuple) -> str:
     """Texto do title da marca: o que vai ao PC (campos e valores) e, para quem edita, o motivo da recusa."""
     if not sit or not m:
         return ""
     rot = {c["campo"]: c["rotulo"] for c in ed.get("campos") or []}
-    partes = [f"{rot.get(k, k)}: {v or '(vazio)'}" for k, v in (sit.get("valores") or {}).items()]
+    compartilhada = any(lugar in grupo for grupo in IRMAOS)
+    partes = [f"{rot.get(k, k)}: {v or '(vazio)'}" for k, v in (sit.get("valores") or {}).items()
+              if k in rot or not compartilhada]
     txt = " · ".join(partes)
     if m == "erro" and pode and sit.get("motivo"):
         txt = (txt + " — " if txt else "") + sit["motivo"]
