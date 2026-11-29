@@ -114,6 +114,27 @@ def test_RN_POS_010_valor_fora_das_opcoes_recusado(admin, amb):
     assert r.status_code == 400 and _linhas_fila(amb) == []
 
 
+def test_RN_POS_010_falha_da_fila_preserva_formulario_editavel(admin, amb, monkeypatch):
+    _pacote_ok(admin)
+    url = _link_editar(admin.get(URL).text)
+    campos, _ = _form(admin, url)
+    post = dict(campos, c_etapa="EM TRÂNSITO", c_responsavel="MOTORISTA FICTICIO 2")
+
+    def falhar(*args, **kwargs):
+        raise OSError("Falha simulada de gravação")
+
+    with monkeypatch.context() as m:
+        m.setattr(edicoes.Fila, "_acrescentar", falhar)
+        r = admin.post("/farol/pl_fretes/editar", data=post)
+
+    assert r.status_code == 503 and _linhas_fila(amb) == []
+    assert edicoes.MSG_FALHA_FILA in r.text
+    assert 'value="EM TRÂNSITO" selected' in r.text
+    assert 'name="c_responsavel" value="MOTORISTA FICTICIO 2"' in r.text
+    assert 'aria-invalid="true"' not in r.text
+    assert '<button type="submit">Salvar</button>' in r.text
+
+
 def test_RN_POS_010_linha_sem_chave_mostra_a_mensagem_do_lugar(admin):
     _pacote_ok(admin)
     html = admin.get(URL).text

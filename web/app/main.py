@@ -829,7 +829,7 @@ def criar_app() -> FastAPI:
         except OSError:
             log.error("edição: falha ao gravar a fila")
             return pagina(request, "editar.html", status=503, erro=edicoes.MSG_FALHA_FILA,
-                          aviso="", **form_ctx(rid, tab, t, aba, k, sit, volta))
+                          aviso="", **form_ctx(rid, tab, t, aba, k, sit, volta, digitado=f))
         cobranca.registrar_acesso(cfg.dados, u["login"], rid, aba or "-", "editar")
         return volta_ed(volta)
 
