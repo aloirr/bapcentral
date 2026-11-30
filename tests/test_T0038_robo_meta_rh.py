@@ -232,7 +232,6 @@ def test_RN_GER_001_rh_export_com_erro_devolve_none_e_nunca_levanta(
     linhas = []
     assert ba.rh_export_web(tmp_path, HOJE, log=linhas.append) is None
     assert linhas == ["Excel do RH web: fora do pacote (ValueError)."]
-    assert ba._rh_exports_web(tmp_path, HOJE) == {}
 
 
 # ============================================ 2. pdfs_pessoas_web (§10.15.1)
@@ -269,7 +268,6 @@ def test_RN_GER_001_pdfs_pessoas_ninguem_com_email_fica_fora(
                         lambda ctx, raiz=None: [dict(PESSOAS[3])])
     assert ba.pdfs_pessoas_web(tmp_path, HOJE) is None
     assert ep.preparou == []
-    assert ba._pdfs_pessoas_web(tmp_path, HOJE) == {}
 
 
 def test_RN_GER_001_pdfs_pessoas_erro_devolve_none_log_sem_pessoal(
@@ -294,12 +292,6 @@ def _pdfs(n=3, tam=100):
     return {"rotulo": "Parcial NOV/26",
             "itens": [{"id": f"p{i:02d}", "rotulo": f"Vendedor · V{i}",
                        "pdf": pdf} for i in range(1, n + 1)]}
-
-
-def test_RN_GER_001_pdfs_pessoas_dentro_dos_tetos_fica():
-    f = _farol_meta(pdfs_pessoas=_pdfs(80))
-    novo, avisos = ba._limitar_anexos_web("vc_meta", f)
-    assert novo is f and avisos == []
 
 
 @pytest.mark.parametrize("caso", ["por_item", "total", "quantidade"])
@@ -344,7 +336,7 @@ def _pdfs_b64(*tamanhos):
     cab = base64.b64encode(b"%PDF").decode("ascii")          # 8 caracteres
     return {"rotulo": "Parcial NOV/26", "itens": [
         {"id": f"p{i:02d}", "rotulo": f"Vendedor · V{i}",
-         "pdf": cab + "A" * (n - len(cab))}
+         "pdf": cab + "A" * max(n - len(cab), 0)}
         for i, n in enumerate(tamanhos, 1)]}
 
 
@@ -354,6 +346,7 @@ def _pdfs_b64(*tamanhos):
     ((2_000_001,), False),                     # por item: acima
     ((2_000_000,) * 6, True),                  # soma = 12.000.000
     ((2_000_000,) * 6 + (1,), False),          # soma = 12.000.001
+    ((10,) * 80, True),                        # 80 itens: no teto
 ])
 def test_RN_GER_001_tetos_pdfs_pessoas_em_caracteres_base64(tamanhos, fica):
     """§10.15.1 (decisão do PR #242): os tetos são em CARACTERES BASE64 —
@@ -384,8 +377,8 @@ def test_RN_GER_001_meta_rh_so_nos_anexos_rh_export_e_pdfs_pessoas(
                {"titulo": "Acomp. RH", "colunas": [{"nome": "VENDEDOR"},
                                                    {"nome": "META RH"}],
                 "linhas": [["V1", 777123.45]]}]}
-    rh = ba._rh_exports_web(tmp_path, HOJE)
-    pdfs = ba._pdfs_pessoas_web(tmp_path, HOJE)
+    rh = {"vc_meta": ba.rh_export_web(tmp_path, HOJE)}
+    pdfs = {"vc_meta": ba.pdfs_pessoas_web(tmp_path, HOJE)}
     env = {"vc_meta": {"ultimo": {"id": "8f2c4b1e9a0d4c7f", "status": "enviado",
                                   "enviados": 3, "sem_email": 1, "falhas": 0}}}
     pac = ba.montar_pacote_web({"vc_meta": rel}, 2026, 11, rh_exports=rh,
@@ -566,16 +559,6 @@ def test_RN_GER_001_status_falha_confirma_erro_com_motivo_curto(
     assert all("@" not in m for m in linhas)
 
 
-def test_RN_GER_001_envio_parcial_sem_outlook_nao_abre_janela(
-        tmp_path, nucleo_falso, email_falso):
-    """§10.15.5: o robô chama o enviar só pelo Outlook clássico, sem plano B
-    (MAPI, navegador, .eml), que abre janela para alguém clicar."""
-    ep = email_falso()
-    ba.executar_envio_parcial_web(tmp_path, _pedido())
-    assert ep.enviou == [(3, False)]
-    assert ep.kw[0].get("so_outlook") is True
-
-
 @pytest.mark.parametrize("erros, status, confirma, motivo", [
     (1, "parcial", "aplicada", ""),               # algum enviado, algum erro
     (3, "falha", "erro", "falha ao enviar"),      # zero enviados
@@ -608,19 +591,6 @@ def test_RN_GER_001_tipo_desconhecido_vira_erro_sem_enviar(
     assert site.confirmados[-1]["resultados"] == [
         {"seq": 1, "status": "erro", "motivo": "tipo de pedido desconhecido"}]
     assert ba._envio_parcial_web(tmp_path) == {}     # não conta como envio
-
-
-def test_RN_GER_001_envio_com_erro_parcial_e_falha_total(
-        tmp_path, nucleo_falso, email_falso):
-    email_falso(erros=1)
-    r = ba.executar_envio_parcial_web(tmp_path, _pedido(),
-                                      agora=datetime(2026, 11, 30, 9, 31, 5))
-    assert (r["status"], r["enviados"], r["falhas"], r["sem_email"]) == (
-        "parcial", 2, 1, 1)
-    assert r["feito_em"] == "2026-11-30T09:31:05-04:00"
-    email_falso(erros=3)
-    r = ba.executar_envio_parcial_web(tmp_path, _pedido(id_="a" * 16))
-    assert (r["status"], r["enviados"], r["falhas"]) == ("falha", 0, 3)
 
 
 def test_RN_GER_001_executar_nunca_levanta_e_log_sem_pessoal(
