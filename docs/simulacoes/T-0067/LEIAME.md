@@ -27,23 +27,55 @@ A T-0067 só muda **a tela onde se edita**. Os campos, as regras de conflito (`c
 **Aba 2 — só os dados da pessoa:**
 - saem o bloco de zonas e o de segmentos, e as colunas ZONAS e SEGMENTOS da tabela;
 - a tabela fica mais estreita e o painel mais alto, com a Admissão à vista;
-- a ajuda do Interior sai do meio da ficha e vai para baixo dela;
+- a ajuda do Interior vira uma linha só embaixo da ficha; a Admissão mostra só "DD/MM/AAAA";
 - uma barra só, fixa no rodapé: **SALVAR** · Novo cadastro · Replicar · Exportar · Importar … **Excluir** (à direita).
 
 **Aba 3 — zona + quem atende:**
 - a lista de zonas ganha a coluna **VENDEDOR** (zona dividida: "VENDEDOR UM +1") e o **filtro por vendedor** (inclui "(sem vendedor)");
 - o bloco **Atendimento da zona** fica logo abaixo do código e do nome:
-  - a tabela VENDEDOR · SUPERVISOR · SEGMENTOS;
+  - a tabela VENDEDOR · SEGMENTOS;
   - o editor: vendedor e os 8 segmentos;
-  - barra do bloco: "Pôr o vendedor na zona" / "Tirar o vendedor da zona";
+  - barra do bloco: "Aplicar vendedor e segmentos" / "Tirar o vendedor da zona" (só mudam a tela; quem grava é o SALVAR ZONA);
 - **Supervisor**:
   - o da equipe vem sozinho e travado ("pela equipe"), como é hoje;
   - só a zona sem vendedor de nenhuma equipe recebe um supervisor escolhido à mão (as antigas "zonas do supervisor"; continua valendo "um supervisor por zona");
 - "Limpar (nova zona)" e "Nova zona" faziam a mesma coisa: ficou só **Nova zona**;
-- uma barra fixa no rodapé: **SALVAR ZONA** (grava bairros + atendimento + supervisor de uma vez) · Nova zona · Sugerir zona para os bairros em vermelho · contagem de bairros e clientes … **Excluir zona** (à direita).
+- uma barra fixa no rodapé: **SALVAR ZONA** (grava bairros + atendimento + supervisor de uma vez) · Nova zona · Sugerir zona para os bairros em vermelho · clientes nos bairros marcados … **Excluir zona** (à direita).
 
 ## Pergunta ao Alexandre
 "Cadastrar a zona e o segmento" na aba 3: a recomendação do gerente é **a aba 3 ser o único lugar** para criar e editar a zona e para dizer quem a atende e com quais segmentos. A aba 2 fica só com a pessoa. Na tabela da equipe, as colunas ZONAS e SEGMENTOS saem, porque o filtro por vendedor da aba 3 mostra isso. Se quiser manter uma coluna ZONAS só de leitura na aba 2, é só dizer.
 
-## Pareceres
-(abaixo)
+## Pareceres (V1 → V2)
+**revisor-ux — aprovado com ressalvas, sem 🔴.** Os 🟡 corrigidos na V2:
+- supervisor duplicado (sai a coluna SUPERVISOR);
+- listas UF/CIDADE/BAIRRO (UF estreita, BAIRRO mais larga, nota do bloco curta);
+- "Pôr o vendedor na zona" vira "Aplicar vendedor e segmentos";
+- textos longos da aba 2.
+
+Dois 🟡 ficam para a implementação:
+- o aviso de "alterações não salvas" ao trocar de zona;
+- nomes cortados em 1366: a tela usa a Segoe UI no PC, e RESPONDE A passa a mostrar dois nomes.
+
+🟢 para outra tarefa: acentos nos rótulos de todas as abas e "Recalcular Planner" no topo das 8 abas.
+
+**corretor-redundancias — com achados; os de tela foram corrigidos na V2:**
+- RD-0299 supervisor duplicado;
+- RD-0300 ajuda do Atendimento;
+- RD-0301 ajuda do Interior;
+- RD-0302 ajuda da Admissão;
+- RD-0303 instrução da tabela;
+- RD-0304 título "Dados da pessoa";
+- RD-0305 contagem repetida no rodapé.
+
+Os de código entram na implementação:
+- RD-0306 função única do nome curto;
+- RD-0307 função única dos combos por cargo;
+- RD-0308 "sem vendedor" decidido por `vendedores_da_zona` (já corrigido no protótipo);
+- RD-0309 código morto: o trecho de zonas do `salvar_pessoa`; o `exportar_equipe` (colunas ZONAS e SEGMENTOS passam a vir do cfg).
+
+Cuidados que vão ao `testes`:
+- o `salvar_pessoa` não pode descartar `zonas_supervisor` nem tirar o vendedor das zonas;
+- o `salvar_zona` grava o atendimento e o supervisor, reusando `conflitos_de_atendimento` e `conflitos_de_zona_supervisor`;
+- o `nova_zona` limpa o atendimento.
+
+O protótipo (só tela) está em `prototipo/` (patches sobre o `bap_planner.py` do origin/main 88348e9).
