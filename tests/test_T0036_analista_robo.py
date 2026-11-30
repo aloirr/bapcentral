@@ -718,13 +718,11 @@ def test_RN_GER_006_numero_do_diretor_desconto_comercial_bate_com_o_saldo(
     assert set(barras) == set(uf_pct)
 
 
-@pytest.mark.xfail(strict=True, reason="DEFEITO ANTIGO fora da T-0036 "
-                   "(T-0048, tarefa à parte, com simulação; modulo-farois, "
-                   "painel_diretor.py): o Diretor lê o texto arredondado do "
-                   "cartão do Saldo ('15%') e mostra '15,0%' com 1 casa; a "
-                   "regra dá 15,1% (a barra do estado já usa o número cheio)")
 def test_RN_GER_006_numero_do_diretor_desconto_comercial_total_com_uma_casa(
         com_diretor):
+    """T-0048 (corrigido em painel_diretor.desconto_total_cheio): o total do
+    Diretor com 1 casa vem do número cheio do "Pedido a pedido" do Saldo, não
+    do texto arredondado do cartão ('15%' virava '15,0%')."""
     _rels, pac = com_diretor
     total, _dc = _desc_do_mes(_tab(pac["vc_saldo"], "Pedido a pedido"))
     assert _pct(_rrm_desc(pac)["valor"]) == round(total, 1)
