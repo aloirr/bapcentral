@@ -30,6 +30,28 @@ Fontes: R-20261120-091115-po, R-20261120-092851-gerente-projetos (texto literal 
 - **Boletim e decisões.** Enquanto houver subagentes em execução, informe a cada 15 minutos as tarefas, o que já foi confirmado e o que bloqueia a próxima etapa. Mostre a versão de produção, a versão em trabalho e a próxima planejada, com os estados de confirmação. Informe o próximo marco e a previsão em horário de Manaus. Se ainda não houver previsão, diga qual dependência precisa ser resolvida para estimar. Agrupe as decisões que dependem de Alexandre em um único bloco copiável de linhas curtas, com a recomendação e o efeito de cada escolha.
 - **Continuidade.** Registre no quadro e nos recados a decisão literal, o dono, o próximo passo e os links e SHAs dos artefatos. Mantenha as instruções equivalentes em `AGENTS.md` e `CLAUDE.md`. O dono das skills mantém os pares em `.agents/skills/` e `.claude/skills/` espelhados em um lote próprio de governança.
 
+## Particularidades do CI, do merge e do deploy (vale para Claude e Codex)
+Lições de 30/11/2026, a pedido do Alexandre: "Anote todas essas particularidades nos projeto para o codex pegar tambem".
+
+**Branch, trailer e donos**
+- Branch `<agente>/T-nnnn-<assunto>`, com o agente dono no começo (ex.: `modulo-web/T-0064-falso-cpf-horas`). Commit `T-nnnn: <resumo>` com o trailer `Agente: <dono>`, sempre com **um nome só**. Uma lista no trailer vira agente desconhecido.
+- O job `conferir` do CI roda o `verificar` **antes** dos testes. Se o `verificar` falha, os testes nem rodam: o PR fica vermelho sem dizer se o código passa.
+- **PR com commits de donos diferentes** reprova no `verificar` ("N de M arquivos fora das regras para <dono do branch>"). Ou separe um PR por dono, ou, quando a correção precisa sair junta (ex.: guarda do núcleo + guarda da web + teste de paridade), use o mesmo branch com um commit por dono e confira com `node scripts/coord.mjs verificar --por-commit origin/main..HEAD`.
+- Nesse caso o merge só sai com a frase do Alexandre: "autorizo o merge do PR #N no commit <sha> com o verificar vermelho", com o SHA completo e exato. Confira o SHA, caractere por caractere, antes de pedir e antes de fazer o merge (em 30/11 uma frase veio com o SHA errado e foi pedida de novo). Como o CI não rodou os testes, rode na sessão, no head, antes do merge: `python -m compileall -q .`, `pytest tests` e `python -m pytest web/tests`. No squash, o trailer leva só o dono principal; os outros donos e a frase vão no corpo.
+
+**Armadilhas conhecidas**
+- `pytest web/tests` **sem** `python -m` dá cerca de 22 falhas de `ModuleNotFoundError: relatorios_nucleo` (fixture de fretes), também no `main`. É a forma de chamar, não o código: use `python -m pytest web/tests`.
+- Guarda de dado pessoal (RN-VIS-007): data e hora do Excel gravadas como número com fração (ex.: `46352.46072916667`) têm 11 dígitos depois do ponto e casavam com o CPF cru. O padrão cru é `(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)` (e o mesmo com 14 para CNPJ), igual no `visitas_nucleo.py` e no `web/app/visitas.py`, com teste de paridade. Mudou uma guarda, mude a outra no mesmo PR.
+
+**Produção (Render e PC)**
+- A versão no `/saude` só prova o deploy quando o PR sobe a `VERSAO` de `web/app/__init__.py`. Sem isso, confira o commit do deploy no painel do Render (`bap-central` e o cron `bap-visitas-maxima`, que refaz a imagem quando muda `visitas_nucleo.py`).
+- Pausa da nuvem de visitas por DADO_PESSOAL: o "Retomar" do admin (/visitas/atualizar) exige o id de um recado do Alexandre (`R-AAAAMMDD-HHMMSS-alexandre`) que autorize a retomada. Retome só depois do deploy da correção, ou o mesmo dia pausa de novo. O diagnóstico volta a "pendente" e roda na próxima volta do cron (até 10 min, 06h–22h).
+- A agenda diária da nuvem fica sempre ligada (decisão do Alexandre, 30/11/2026, T-0063).
+
+**Sessões da nuvem**
+- Sessão filha sem `send_message`: leia o branch, a tarefa e os eventos (`list_events`, kind `result`), e abra o PR pela gerência.
+- Push de exclusão de branch remota é negado ao agente: peça à gerência ou ao Alexandre, e não contorne.
+
 ## Sessões e variáveis (claude.ai/code)
 
 | Ambiente | Variáveis | Uso |
