@@ -81,3 +81,5 @@ O token é fine-grained, só com "Contents: read and write" no `aloirr/bapcentra
 - `guarda-donos.mjs` (Edit/Write) e `guarda-bash.mjs` (Bash) identificam o agente:
   - subagente: pelo `agent_type`;
   - sessão principal: pela `BAP_AGENTE`, depois pelo branch `<agente>/T-nnnn`, depois pelo trailer.
+- **Melhor ainda: exceção de vários donos entra por merge SEM squash** (`merge_method=merge`), mantendo um commit por dono. O `verificar --por-commit` do push ao `main` ignora o commit de merge e confere cada commit contra o próprio trailer. O squash junta os donos num commit só, que reprova em todo push seguinte, porque a base do CI é o último push verde. Foi o que travou o `main` do ERP em 30/11 (#1123), resolvido pela lista `donos_por_commit` do `.github/governanca-retroativa.json` (#1127, governança, só com a frase do Alexandre).
+- **O trailer `Agente:` vai no ÚLTIMO bloco da mensagem do squash** (junto com Co-Authored-By/Claude-Session, sem linha em branco no meio). Na governança, "Agente: alexandre" fora do último bloco deixa o CI de push vermelho.
