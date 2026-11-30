@@ -163,7 +163,7 @@ def test_RN_VIS_010_com_problema_no_passo_3_fica_ate_pedir_de_novo_sem_ultimo_no
     p = passos(t)
     assert [p[i]["estado"] for i in range(1, 7)] == ["feito", "feito", "falhou", "espera", "espera", "espera"]
     assert p[1]["linhas"][0]["partes"][0]["txt"] == "Levou 8 s"
-    assert p[3]["erro"] == {"texto": "A tela da Máxima mudou. Use o Atualizar visitas do programa do PC (BAP Tools) por enquanto.",
+    assert p[3]["erro"] == {"texto": "A tela da Máxima mudou. Avise o suporte.",
                             "codigo": "Código para o suporte: TELA_MUDOU · etapa filtros"} and p[3]["linhas"] == []   # sem "Último" no ✗
     assert all(p[i]["linhas"][0]["partes"] == [{"txt": "Não chegou"}] for i in (4, 5, 6))
     # o tempo passa e ninguém pede de novo: continua "com problema" (não volta sozinho para a fila)
@@ -198,7 +198,7 @@ def test_RN_VIS_010_na_fila_mas_nao_roda_agora_ou_hoje(nome, e, quando, esperado
         assert t["diag"]["selo"]["cls"] == "selo-erro" and t["situacao"] == "Parado até amanhã" and t["situacao_cor"] == "alerta"
         assert t["agora"]["texto"].startswith("Nada rodando. Agenda e pedidos parados.")
         assert t["espera"] is False and "atualiza sozinha" not in t["agora"]["pe"]         # D5: o estado só muda amanhã, a tela não pede
-        assert ("Use o Atualizar visitas do programa do PC (BAP Tools)." in t["agora"]["texto"]) is (nome in ("login barrado", "teto de 8 logins"))
+        assert t["agora"]["texto"] == "Nada rodando. Agenda e pedidos parados."                # T-0066: sem saída pelo PC, nem no login barrado nem no teto de 8
         assert "amanhã" not in t["agora"]["texto"]                                          # o "amanhã" fica na faixa e no selo
     else:
         assert t["espera"] is True and t["agora"]["pe"].endswith("atualiza sozinha a cada 20 s")        # pausa e na fila: ainda pode mudar hoje
@@ -235,7 +235,7 @@ def test_RN_VIS_010_nada_rodando_em_dia_diz_a_proxima_rodada_e_nao_se_atualiza_s
     assert t["agora"]["texto"] == "Nada rodando. Próxima rodada: agenda de amanhã, a partir das 06h00."
     assert t["agora"]["pe"] == "Atualizada às 11h58" and t["espera"] is False and t["periodo"] == {"nota": "", "chave": "", "travado": False}
     limite = tela(estado("ok", total=8), [rodada()])
-    assert limite["agora"]["texto"] == f"Nada rodando. {visitas.LOGIN_BARRADO_TEXTO}" and limite["periodo"]["nota"] == visitas.TRAVADO["teto"]
+    assert limite["agora"]["texto"] == f"Nada rodando. {visitas.TETO_ACESSOS_TEXTO}" and limite["periodo"]["nota"] == visitas.TRAVADO["teto"]
 
 
 # ---------------------------------------------------------------- botões do Período: motivos, ordem e a mesma frase no 409

@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import VERSAO, acesso, cobranca, config, edicoes, exportar, leitura, marca, pacotes, render, tabelas, visitas
+from . import VERSAO, acesso, cobranca, config, edicoes, exportar, leitura, marca, pacotes, recados, render, tabelas, visitas
 from .usuarios import PERFIS, Erro, ErroGravacao, Usuarios, MAX_ERROS, MSG_LISTA_MUDOU
 
 log = logging.getLogger("bap_web")
@@ -117,7 +117,7 @@ def criar_app() -> FastAPI:
     diario.limpar()                                   # §10.6.5: também quando o app sobe
     fila_envios = edicoes.Fila(cfg.dados, "envios", "ENVIOS_WEB", "envio_parcial_meta")   # T-0038: pedidos de envio da parcial
     fila = edicoes.Fila(cfg.dados)                    # T-0021: edições da web, só acréscimo
-    vis = visitas.Visitas(cfg.dados, cfg.visitas_token)   # T-0045: visitas da Máxima no Render (ADR 0004)
+    vis = visitas.Visitas(cfg.dados, cfg.visitas_token, recados.Leitor(cfg.recados_token))   # T-0045: visitas da Máxima no Render (ADR 0004); T-0066: lê o recado de retomada
     try:
         vis.retencao()
     except Exception as e:                            # retenção atrasada não derruba a web
@@ -1380,8 +1380,10 @@ def criar_app() -> FastAPI:
         # a atualização automática (visitas.js) pede a própria página com este cabeçalho e não consome a mensagem da ação
         sozinha = request.headers.get("x-requested-with") == "fetch"
         flash = ({} if sozinha else request.session.pop("visitas_msg", None)) or {}
-        return pagina(request, "visitas.html", v=vis.tela(),
-                      pode_pedir=u["perfil"] in PODEM_PEDIR, admin=u["perfil"] in SO_ADMIN,
+        admin = u["perfil"] in SO_ADMIN
+        # T-0066: o admin com a pausa DADO_PESSOAL faz o site ler os recados (rede, no máximo 1 vez por minuto): fora do laço de eventos
+        return pagina(request, "visitas.html", v=await run_in_threadpool(vis.tela, None, admin),
+                      pode_pedir=u["perfil"] in PODEM_PEDIR, admin=admin,
                       msg=flash.get("msg", ""), erro=flash.get("erro", ""))
 
     async def acao_visitas(request: Request, perfis, fn):
@@ -1389,7 +1391,7 @@ def criar_app() -> FastAPI:
         exige(u, "vc_visitas")
         f = await formulario(request)
         try:
-            request.session["visitas_msg"] = {"msg": fn(f, u)}
+            request.session["visitas_msg"] = {"msg": await run_in_threadpool(fn, f, u)}     # o Retomar confere o recado no GitHub (rede)
         except visitas.ErroVisitas as e:
             request.session["visitas_msg"] = {"erro": e.corpo.get("erro", "Não foi possível.")}
         return RedirectResponse("/visitas/atualizar", status_code=303)

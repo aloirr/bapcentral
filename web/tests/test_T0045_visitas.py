@@ -767,7 +767,7 @@ def test_RN_VIS_005_o_botao_do_pedido_fica_travado_e_a_tela_explica(v, admin, re
     t = visitas.Visitas(v.app_dados).tela(relogio["t"])
     assert t["periodo"]["travado"] is True and t["periodo"]["nota"] == visitas.TRAVADO["login"]
     pag = admin.get("/visitas/atualizar").text
-    assert visitas.TRAVADO["login"] in pag and visitas.LOGIN_BARRADO_TEXTO in pag and "programa do PC (BAP Tools)" in pag
+    assert visitas.TRAVADO["login"] in pag and visitas.LOGIN_BARRADO_TEXTO in pag and "do PC" not in pag and "BAP Tools" not in pag   # T-0066: nenhuma saída pelo PC
     assert "recusou" not in pag.split("Últimas rodadas")[0]            # a faixa é neutra (vale também para a rodada parada no login)
     assert "disabled" in pag and "RN-" not in pag
     x = admin.post("/visitas/atualizar", data={"csrf": csrf, "de": "2026-11-26", "ate": "2026-11-27"}, follow_redirects=True)
@@ -980,7 +980,7 @@ def test_RN_VIS_007_pausa_diz_o_dia_e_o_tipo_sem_o_valor(v, admin, relogio):
     assert "CELULA" not in t and valor not in t and "12345678909" not in t and "coluna:" not in t
     texto = visitas.texto_do_codigo("DADO_PESSOAL", {"dia": "20261126", "achados": [{"coluna": "CELULA", "tipo": "cpf", "n": 1}]})
     assert texto.startswith("O Espelho da Máxima trouxe, no dia 26/11, uma célula que parecia CPF;")
-    assert texto.endswith(f"{visitas._PC}; o admin retoma aqui com o número do recado do Alexandre.")
+    assert texto.endswith("; o site não guarda esse dado. O admin retoma aqui com o número do recado do Alexandre.") and "PC" not in texto   # T-0066
 
 
 def test_RN_VIS_007_texto_da_pausa_por_tipo_e_por_coluna_real():
