@@ -1334,7 +1334,7 @@ def test_RN_VIS_010_diagnostico_manda_1_progresso_filtro_depois_do_robo_e_antes_
     fases = [p["fase"] for p in prog]
     # as fases do robô, na ordem, e o `filtro` uma vez só, no fim
     assert fases == ["inicio", "login", "maxgestao", "filtros", "grade", "grade", "grade", "filtro"]
-    assert prog[-1] == _FILTRO and fases.count("filtro") == 1
+    assert prog[-1] == _FILTRO
     assert all(f in vm.FASES for f in fases)
     # ordem no fio: último progresso (filtro) -> filtragem das sobras -> `fim`
     rotas = [c.rota for c in site.chamadas if c.rota in ("progresso", "fim")]
@@ -1357,7 +1357,6 @@ def test_RN_VIS_010_pedido_e_agenda_nao_mandam_o_progresso_filtro(tmp_path, moti
     r = _rodar(tmp_path, site, cfg={"plano": {ONTEM: ["ok", "ok"]}}, agora=_agora(9))
     assert site.json(site.de("rodada")[0])["motivo"] == motivo
     fases = [p["fase"] for p in site.progressos()]
-    assert "filtro" not in fases
     assert fases == ["inicio", "login", "maxgestao", "filtros", "grade", "grade", "grade"]   # só os do robô
     assert len(site.de("dia")) == 1 and site.fim()["codigo"] == "OK" and r.cod == 0
 
@@ -1375,10 +1374,3 @@ def test_RN_VIS_010_concessao_perdida_no_progresso_filtro_nao_filtra_nem_manda_f
     assert not any(x.startswith("DIAGNOSTICO ") for x in r.log)
     assert r.cod == 0
     _log_no_formato(r.log)
-
-
-def test_RN_VIS_010_a_fase_filtro_existe_no_robo_e_na_web(web_visitas):
-    """O site aceita o progresso `filtro`: a fase está em `vm.FASES` e em `web/app/visitas.py` FASES. A igualdade
-    das duas tuplas já é coberta por `test_RN_VIS_005_fases_iguais_no_robo_e_na_web`
-    (tests/test_T0045_paridade_visitas_web.py); o mapa fase -> passo é do modulo-web e fica fora daqui."""
-    assert "filtro" in vm.FASES and "filtro" in web_visitas.FASES
