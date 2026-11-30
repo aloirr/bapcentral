@@ -2792,7 +2792,7 @@ def positivou(ctx, cliente, quando) -> bool:
     if not hasattr(ctx, "_liq_cli_mes"):
         soma = defaultdict(float)
         for it in ctx.tabela["itens"]:
-            if it["dt_nf"]:
+            if it["dt_nf"] and _conta_valida(it):   # RN-GER-005
                 v = _liquido(it)
                 if v is not None:
                     soma[(it["cliente"], mes_de(it["dt_nf"]))] += v
@@ -8992,6 +8992,19 @@ def _fator_do_mes(ctx, ano, mes):
     return 1.0, du_tot, 0
 
 
+def _mes_corre(ctx, ano, mes, du_rest) -> bool:
+    """O mes ainda corre (T-0060 D14): ha DU a vencer OU hoje e DU do mes
+    (o ultimo DU conta como passado, mas o mes so fecha depois dele)."""
+    if not mes:
+        return False
+    ini = date(ano, mes, 1)
+    fim = date(ano + (mes == 12), mes % 12 + 1, 1) - timedelta(days=1)
+    if not ini <= ctx.hoje <= fim:
+        return False
+    return bool(du_rest) or bool(bd.dias_uteis_entre(
+        ctx.hoje - timedelta(days=1), ctx.hoje, ctx.fer))
+
+
 def _mom(vals):
     """% de um mes para o outro (o primeiro: sem)."""
     return [None] + [((b / a - 1) * 100.0) if a else None
@@ -9027,7 +9040,9 @@ def painel_executivo(ctx):
     item_ok, meta_de, cli_ok, txt = _filtro_painel(ctx, r, ac)
     if txt:
         r["subtitulo"] += f" · {txt}"
-    itens = [it for it in ctx.tabela["itens"] if item_ok(it)]
+    # RN-GER-005 (D16b): a conta 000040 (teste) fica fora de todo numero
+    itens = [it for it in ctx.tabela["itens"]
+             if item_ok(it) and _conta_valida(it)]
     # (06/10) VISAO PEDIDO: os pedidos em aberto (VEA) de hoje. Marcando a
     # caixa, eles somam no REAL do mes que esta correndo como se ja fossem
     # nota (data de hoje) - e na projecao entram inteiros (pedido nao se
@@ -9093,7 +9108,7 @@ def painel_executivo(ctx):
         _kpi_pedidos(ctx, abertos, flag_ped and corre_mes),
         kpi("Projeção", moeda(tend), "info",
             ("no ritmo de hoje" + (" + pedidos" if ped_v else ""))
-            if du_rest else "mês fechado"),
+            if _mes_corre(ctx, ano, mes, du_rest) else "mês fechado"),
         kpi("Ating. projetado", p(at_p) if meta else "—",
             _tom_ating(at_p) if at_p is not None else "neutro",
             (f"nec. {moeda(max(0, meta - real) / du_rest)}/dia"
@@ -9475,6 +9490,7 @@ def painel_executivo(ctx):
             "no_periodo": no_periodo, "vnd": vnd, "fator": fator,
             "custo": custo, "f_corre": f_corre, "meses": meses, "txt": txt,
             "tend": tend, "slim": slim, "meta_de": meta_de, "pv": pv,
+            "du_rest": du_rest,
             "lp": lp, "lm": lm, "tot_v": tot_v, "ac": ac, "mkp": mkp,
             "venda_c": venda_c, "custo_t": custo_t, "desc": desc,
             "g_fat": g_fat, "g_pos": g_pos, "g_tkm": g_tkm, "g_mkp": g_mkp,
@@ -9941,7 +9957,8 @@ def _abas_do_painel(ctx, r, d):
     kpis_vol = [
         kpi("Volume", br(vol), "ok", "unidades líquidas (venda − devolução)"),
         kpi("Projeção", br(vol_proj), "info",
-            "no ritmo de hoje" if fator > 1 else "mês fechado"),
+            "no ritmo de hoje" if fator > 1 or _mes_corre(
+                ctx, ano, mes, d.get("du_rest")) else "mês fechado"),
         kpi("M3M", br(m3_vol) if m3_vol is not None else "—", "neutro",
             "média dos 3 meses anteriores"),
         kpi("Var. x M3M", sinal(var_vol), tom_var(var_vol),

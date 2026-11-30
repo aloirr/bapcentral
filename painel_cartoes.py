@@ -152,7 +152,8 @@ def _da_tabela(ctx, ano, mes, ate):
     pecas = 0.0
     for it in ctx.tabela["itens"]:
         d = it.get("dt_nf")
-        if not d or d.year != ano or d.month != mes or d > ate:
+        if not d or d.year != ano or d.month != mes or d > ate \
+                or not rn._conta_valida(it):    # RN-GER-005 (D16c)
             continue
         v = rn._liquido(it)
         if v is None:                   # interno
@@ -179,7 +180,8 @@ def _liquido_por_cliente(ctx, meses, ate=None):
     s = defaultdict(float)
     for it in ctx.tabela["itens"]:
         d = it.get("dt_nf")
-        if d and (d.year, d.month) in meses and (ate is None or d <= ate):
+        if d and (d.year, d.month) in meses and (ate is None or d <= ate) \
+                and rn._conta_valida(it):       # RN-GER-005 (D16d)
             v = rn._liquido(it)
             if v is not None:
                 s[it["cliente"]] += v

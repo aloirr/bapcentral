@@ -689,8 +689,8 @@ def calcular(ctx, ano=None, mes=None, gravar_hist=True) -> dict:
     soma4 = defaultdict(float)
     for it in itens:
         d = it.get("dt_nf")
-        if d and (d.year, d.month) in meses4:
-            v = rn._liquido(it)
+        if d and (d.year, d.month) in meses4 and rn._conta_valida(it):
+            v = rn._liquido(it)           # RN-GER-005: sem a conta 000040
             if v is not None:
                 soma4[it["cliente"]] += v
     chave = {c for c, v in soma4.items() if v >= 10000}
