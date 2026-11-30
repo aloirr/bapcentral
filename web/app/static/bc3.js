@@ -103,4 +103,6 @@
   } else {
     document.querySelectorAll(".bc3-junta").forEach(function (d) { d.open = true; });
   }
+  // T-0039: o seletor de supervisor aplica ao escolher (o botão "Aplicar" fica só para quem está sem JS)
+  document.querySelectorAll("select[data-auto]").forEach(function (sel) { sel.addEventListener("change", function () { sel.form.submit(); }); });
 })();

@@ -10,6 +10,8 @@
 {% else %}{% include "_painel_cab.html" %}{% endif %}
 {% endblock %}
 {% block corpo %}
+{% if vi and vi.fechado and vi.montado %}<p class="aviso">Mês anterior montado às {{ vi.montado }}.</p>{% endif %}
+{% if aviso_sup %}<p class="aviso atencao">BAP inteira (o filtro não vale nesta aba). Seguem o supervisor: Resumo, Faturamento, Volume, Positivação, Itens e Markup.</p>{% endif %}
 {% if not tela and not tela_f %}
 {# sem pacote, o aviso é o da casca (base.html); com pacote que veio sem o painel, este #}
 {% if gerado_em %}<p class="aviso atencao">O painel não veio no último pacote do PC.</p>{% endif %}
@@ -57,5 +59,11 @@
 </article>
 {% endfor %}
 </section>
+{% endif %}
+{% if exportar_url %}
+{# T-0039 (regra 12): a única barra de botões da página, fixa no rodapé, ação principal à esquerda #}
+<div class="bc3-rodape" role="toolbar" aria-label="Ações da página">
+  <a class="bt-principal bc3-bt" href="{{ exportar_url }}" download>Exportar Excel</a>
+</div>
 {% endif %}
 {% endblock %}

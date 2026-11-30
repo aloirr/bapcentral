@@ -94,10 +94,14 @@ def _folha(t: dict) -> str:
     for ln in linhas[:400]:
         for j, v in enumerate(ln):
             larg[j] = min(48, max(larg[j], len(str(v)) + 2 if v is not None else 0))
-    xs = [f'<row r="1">' + "".join(
-        f'<c r="{_ref(j, 1)}" t="inlineStr" s="1"><is><t>{escape(_CTRL.sub("", n))}</t></is></c>'
-        for j, (n, _) in enumerate(cols)) + "</row>"]
-    r = 2
+    topo = t.get("topo") or []                    # T-0039: linhas de cabeçalho da folha (título, mês, filtro, data) antes das colunas
+    xs = [f'<row r="{k + 1}"><c r="A{k + 1}" t="inlineStr" s="{8 if k == 0 else 0}"><is><t xml:space="preserve">{escape(_CTRL.sub("", str(x)))}</t></is></c></row>'
+          for k, x in enumerate(topo)]
+    h = len(topo) + 1
+    xs.append(f'<row r="{h}">' + "".join(
+        f'<c r="{_ref(j, h)}" t="inlineStr" s="1"><is><t>{escape(_CTRL.sub("", n))}</t></is></c>'
+        for j, (n, _) in enumerate(cols)) + "</row>")
+    r = h + 1
     for ln in linhas:
         xs.append(f'<row r="{r}">' + "".join(_celula_xlsx(_ref(j, r), v, cols[j][1]) for j, v in enumerate(ln)) + "</row>")
         r += 1
@@ -108,10 +112,11 @@ def _folha(t: dict) -> str:
     ultima = _ref(max(len(cols) - 1, 0), max(r - 1, 1))
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+            '<sheetViews><sheetView workbookViewId="0">'
+            f'<pane ySplit="{h}" topLeftCell="A{h + 1}" activePane="bottomLeft" state="frozen"/>'
             '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>'
             + "".join(f'<col min="{j + 1}" max="{j + 1}" width="{w}" customWidth="1"/>' for j, w in enumerate(larg))
-            + '</cols><sheetData>' + "".join(xs) + f'</sheetData><autoFilter ref="A1:{_ref(max(len(cols) - 1, 0), max(len(linhas) + 1, 1))}"/></worksheet>')
+            + '</cols><sheetData>' + "".join(xs) + f'</sheetData><autoFilter ref="A{h}:{_ref(max(len(cols) - 1, 0), max(len(linhas) + h, h))}"/></worksheet>')
 
 
 _ESTILOS = (
@@ -180,6 +185,59 @@ def xlsx(tabelas: list[dict]) -> bytes:
         for k, t in enumerate(tabelas):
             z.writestr(f"xl/worksheets/sheet{k + 1}.xml", _folha(t))
     return buf.getvalue()
+
+
+# ------------------------------------------------------------------ Painel Executivo (T-0039, simulação)
+_SIT = {"ok": "BOM", "atencao": "ATENÇÃO", "alerta": "RUIM"}
+
+
+def _tab_xlsx(titulo: str, cols: list, linhas: list, total=None, topo=None) -> dict:
+    return {"titulo": titulo, "cols": cols, "linhas": linhas, "total": total, "textos": [], "centavos": False, "topo": topo or []}
+
+
+def painel_para_xlsx(rel: dict, aba: str, vi: dict, uf: str, gerado_em: str = "") -> list[dict]:
+    """Excel da ABA ATUAL do Painel no recorte em tela (mês e estado OU supervisor), espelhando `_rel_do_painel` do PC
+    (contrato §10.14.3): cartões, blocos tabela, placar, barras e frases de leitura. As `so_exportar` (Top 30 etc.) não entram."""
+    rrm = (rel.get("abas") or {}).get(aba)
+    pn = (rel.get("paineis") or {}).get(aba)
+    a = rrm or pn or {}
+    mes = f"{vi['mes_ant_rot']} (fechado)" if vi["fechado"] else vi["mes_atual_rot"]
+    segue = bool(vi["sup"]) and aba in ("resumo", "faturamento", "volume", "positivacao", "itens", "markup")   # as abas que seguem o supervisor
+    filtro = f"Supervisor: {vi['sup']}" if segue else ("BAP inteira (o filtro não vale nesta aba)" if vi["sup"] else (f"Estado: {uf}" if uf else "BAP inteira"))
+    topo = [a.get("titulo", aba), f"Mês: {mes}", filtro, f"Dados do PC de: {gerado_em}"]
+    fonte = ((pn or {}).get("recortes") or {}).get(uf) if (uf and pn) else None
+    fonte = fonte or a
+    tabs = []
+    if rrm:
+        cs = (((rrm.get("recortes") or {}).get("uf") or {}).get(uf, {}).get("cartoes") if uf else None)
+        ks = [[c.get("titulo", ""), c.get("valor", ""), c.get("legenda", "")] for c in cs] if cs else \
+             [[k.get("rotulo", ""), k.get("valor", ""), k.get("detalhe", "")] for k in rrm.get("kpis_export") or []]
+    else:
+        ks = [[k.get("rotulo", ""), k.get("valor", ""), k.get("detalhe", "")] for k in fonte.get("kpis") or []]
+    tabs.append(_tab_xlsx("Cartões", [("RÓTULO", "texto"), ("VALOR", "texto"), ("DETALHE", "texto")], ks, topo=topo))
+    insights = []
+    for b in ((fonte.get("painel") or {}).get("blocos") or []):
+        tp = b.get("tipo")
+        if tp == "tabela":
+            tabs.append(_tab_xlsx(b.get("titulo") or "Tabela", [(c["nome"], c["tipo"]) for c in b["colunas"]], b["linhas"], b.get("total"), topo))
+        elif tp == "placar":
+            tabs.append(_tab_xlsx(b.get("titulo") or "Placar",
+                                  [("FAROL", "texto"), ("SITUAÇÃO", "texto"), ("VALOR", "texto"), ("INDICADOR", "texto"), ("DETALHE", "texto"), ("IMPACTO R$", "moeda")],
+                                  [[c.get("farol", ""), _SIT.get(c.get("tom"), ""), c.get("valor", ""), c.get("rotulo", ""), c.get("detalhe", ""), c.get("impacto")]
+                                   for c in b.get("cartoes") or []], topo=topo))
+        elif tp == "barras":
+            g = b.get("grafico") or {}
+            ss = g.get("series") or []
+            tabs.append(_tab_xlsx(g.get("titulo") or "Gráfico", [("PERÍODO", "texto")] + [(x.get("nome", "Real"), g.get("formato", "num")) for x in ss],
+                                  [[r] + [x["valores"][i] for x in ss] for i, r in enumerate(g.get("rotulos") or [])], topo=topo))
+        elif tp == "hbarras":
+            tabs.append(_tab_xlsx(b.get("titulo") or "Gráfico", [("ITEM", "texto"), ("VALOR", b.get("formato", "num"))],
+                                  [[r, v] for r, v in zip(b.get("rotulos") or [], b.get("valores") or [])], topo=topo))
+        elif tp == "insights":
+            insights += [[ln[1]] for ln in b.get("linhas") or [] if len(ln) > 1]
+    if insights:
+        tabs.append(_tab_xlsx("Leitura", [("FRASE", "texto")], insights, topo=topo))
+    return tabs
 
 
 def xlsx_correcao(correcao: dict) -> bytes:
