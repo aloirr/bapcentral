@@ -3,6 +3,9 @@
 Só funções puras e constantes: sem rede, sem relógio, sem ambiente, sem disco. Importar este
 arquivo não faz nada. O relógio e o `trabalho` (resposta do `GET /api/visitas/trabalho`) vêm de fora.
 Fuso: America/Manaus (UTC-4 o ano todo); `agora` entra já em Manaus.
+
+T-0063: a agenda é sempre ligada (RN-VIS-009); sem interruptor e sem exigência do robô do PC novo.
+O cron ignora o campo `agenda` do `trabalho` (ausente, "ligada" ou "desligada" dão o mesmo resultado).
 """
 from __future__ import annotations
 
@@ -77,7 +80,7 @@ def deve_rodar(agora: datetime, trabalho: dict) -> str | None:
     diag = trabalho.get("diagnostico") or {}
     if diag.get("estado") == "pendente" and _abaixo_do_teto(trabalho, "diagnostico"):        # 4
         return "diagnostico"
-    if trabalho.get("agenda") == "desligada" or diag.get("estado") != "ok":                  # 5
+    if diag.get("estado") != "ok":                  # 5: agenda e pedido esperam o diagnóstico limpo (sem interruptor: T-0063)
         return None
     ped = trabalho.get("pedido")                                                             # 6
     if (ped and int(ped.get("rodadas", 0)) < PEDIDO_MAX_RODADAS and _abaixo_do_teto(trabalho, "pedido")
