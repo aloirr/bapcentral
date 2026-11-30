@@ -1752,6 +1752,7 @@ relatorios["vc_painel"] = {
             "volume": {"kpis": [...], "painel": {"blocos": [...]}}}}},
     "mes_anterior": {
         "ano": 2026, "mes": 10, "fechado": True, "rotulo": "OUT/2026",
+        "montado_em": "2026-11-30T06:41:00-04:00",
         "abas": {...}, "paineis": {...}, "avisos": [...],
         "supervisores": [...], "por_supervisor": {...}},
 }
