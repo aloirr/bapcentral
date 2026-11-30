@@ -1283,9 +1283,8 @@ def test_RN_VIS_007_foto_true_do_pc_tira_um_print(tmp_path):
 
 # =====================================================================================================================
 # T-0064 (B10, decisão de 30/11/2026): o cron manda o progresso "filtro" no diagnóstico (RN-VIS-010)
-# Contrato visitas-nuvem v1.4 §3.3: fase -> passo da tela (login/inicio=1, maxgestao/menu=2, filtros=3,
-# grade/espelho/salvar=4, filtro=5; o 6 fecha no `fim`). O mapa fase -> passo é da web (modulo-web) e NÃO é
-# testado aqui; aqui só o lado do cron: 1 progresso `filtro` antes do `fim`, só no diagnóstico.
+# Mapa fase → passo: contrato visitas-nuvem v1.4 §3.3 (da web; não testado aqui).
+# Aqui só o lado do cron: 1 progresso `filtro` antes do `fim`, só no diagnóstico.
 # =====================================================================================================================
 _FILTRO = {"fase": "filtro", "dia": None, "feitos": None, "total": None}
 
