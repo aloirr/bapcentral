@@ -9,26 +9,36 @@
     copiada: 'Imagem copiada: abra o WhatsApp e cole.',
     enviada: 'Parcial enviada.',
     baixada: 'Imagem baixada: anexe no WhatsApp.',
-    falha: 'Não consegui enviar: use Baixar imagem.'
+    falha: 'Não consegui enviar: use Baixar imagem.',
+    copiaFalha: 'Não consegui copiar: use Baixar imagem.'
   };
   function avisa(estado) { msg.textContent = TEXTOS[estado] || ''; }
   var pronto = fetch(cop.dataset.url, { credentials: 'same-origin' })
     .then(function (r) { if (!r.ok) throw new Error('http'); return r.blob(); });
-  pronto.catch(function () {});                         // a falha aparece só no clique
-  function copiar(blob) {
+  var img = document.querySelector('figure.parcial img[data-src]');
+  pronto.then(function (b) { if (img) img.src = URL.createObjectURL(b); })      // a mesma resposta serve à imagem
+    .catch(function () { if (img) img.src = img.dataset.src; });               // sem blob, o <img> carrega o PNG sozinho
+  function copiar() {                                  // síncrono no clique (Safari); sem Promise no ClipboardItem, usa o blob
     if (!(navigator.clipboard && window.ClipboardItem)) return Promise.resolve(false);
-    return navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(function () { return true; });
+    var ok = function () { return true; };
+    try {
+      return navigator.clipboard.write([new ClipboardItem({ 'image/png': pronto })]).then(ok).catch(function () {
+        return pronto.then(function (b) { return navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); }).then(ok);
+      });
+    } catch (e) {
+      return pronto.then(function (b) { return navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); }).then(ok);
+    }
   }
   function recurso(blob) {                              // copiar e, se não der, baixar
-    return copiar(blob).catch(function () { return false; }).then(function (ok) {
+    return copiar().catch(function () { return false; }).then(function (ok) {
       if (ok) { avisa('copiada'); return; }
       if (bai) { bai.click(); avisa('baixada'); } else avisa('falha');
     });
   }
   cop.addEventListener('click', function () {
     avisa('');
-    pronto.then(copiar).then(function (ok) { if (ok) avisa('copiada'); else avisa('falha'); })
-      .catch(function () { avisa('falha'); });
+    copiar().then(function (ok) { avisa(ok ? 'copiada' : 'copiaFalha'); })
+      .catch(function () { avisa('copiaFalha'); });
   });
   if (!env) return;
   var blobPng = null;

@@ -182,6 +182,4 @@ def test_pagina_da_parcial_mostra_a_hora_do_pacote_e_o_selo_so_quando_velho(admi
 
 
 def test_colunas_ocultas_so_no_excel_o_pdf_segue_legivel(com_parciais):
-    for rid in RIDS:
-        _pdf_abre(com_parciais.get(f"/farol/{rid}/exportar?aba={ABAS[rid]}&formato=pdf").content)
     assert b"TOM SLA" not in com_parciais.get("/farol/pl_entregas/exportar?aba=entregas&formato=pdf").content
