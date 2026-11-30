@@ -71,12 +71,12 @@ FASES_SEM_LOGIN = (None, "login")        # concessão vencida nestas fases = o l
 PEDE_FASE = ("TELA_MUDOU", "ERRO_INTERNO")
 TELA_MUDOU_SEGUIDAS = 2
 
-_RETOMA = "o admin retoma aqui depois"
+_RETOMA = "o admin retoma aqui"
 _SUPORTE = "Avise o suporte."
 NAO_PAUSADA = "A nuvem não está pausada."
 PAUSA_MUDOU = "A pausa mudou; confira a tela e aperte Retomar de novo."      # outra pausa chegou entre a tela e o clique (sem o token de leitura)
 TIPO_EM_PT = {"email": "e-mail", "cnpj": "CNPJ", "cpf": "CPF", "telefone": "telefone", "formato": "um valor fora do formato"}
-_CONF = "A Máxima pediu uma confirmação; o admin retoma aqui."        # T-0066: o texto diz o que houve e quem age; nenhuma saída pelo PC
+_CONF = f"A Máxima pediu uma confirmação; {_RETOMA}."        # T-0066: o texto diz o que houve e quem age; nenhuma saída pelo PC
 # T-0066 (RN-VIS-007): o fecho da pausa DADO_PESSOAL. Com o token de leitura o site acha o recado; sem ele o admin informa o número.
 FECHO_LIDO = "O admin retoma aqui quando o Alexandre autorizar."
 FECHO_MANUAL = "O admin retoma aqui com o número do recado do Alexandre."
@@ -89,10 +89,10 @@ CODIGOS = {
     "NADA_A_FAZER": ("ok", "Já estava em dia."),
     "PARCIAL_VENDEDOR": ("parcial", "Faltou a visita de {n} em {d}. Peça de novo esse dia."),
     "PARCIAL_TEMPO": ("parcial", "Parte dos dias veio; o resto vem na próxima atualização."),
-    "MAXIMA_SENHA": ("erro", f"A Máxima recusou a senha do site. Avise o Alexandre; {_RETOMA}."),
+    "MAXIMA_SENHA": ("erro", f"A Máxima recusou a senha do site. Avise o Alexandre; {_RETOMA} depois."),
     "MAXIMA_CONFIRMACAO": ("erro", _CONF),
     "MAXIMA_CAPTCHA": ("erro", _CONF),
-    "MAXIMA_BLOQUEIO": ("erro", "A Máxima bloqueou o acesso do site; o admin retoma aqui."),
+    "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site; {_RETOMA}."),
     "DADO_PESSOAL": ("erro", "O Espelho da Máxima trouxe{q}; o site não guarda esse dado. {f}"),
     "MAXIMA_FORA": ("erro", "A Máxima não respondeu. {t}"),
     "TELA_MUDOU": ("erro", f"A tela da Máxima mudou. {_SUPORTE}"),

@@ -1,9 +1,9 @@
 # ADR 0004 — "Atualizar visitas" da Máxima no Render: o navegador roda num cron job à parte, e a senha fica só nele
 
-- **Status:** **aceita** em 27/11/2026 (decisões D1 a D5, §0). **Nota de 30/11/2026 (T-0063):** a agenda é sempre ligada (§3.1, RN-VIS-009). O código está em construção pelos lotes da T-0045 (§9). O `render.yaml` muda num PR de governança à parte (§9). **Adendo 1** (27/11): a D4 foi revista (o mesmo login do notebook) e a governança 2 vem antes do código.
+- **Status:** **aceita** em 27/11/2026 (decisões D1 a D5, §0). **Nota de 30/11/2026 (T-0063):** a agenda é sempre ligada (§3.1, RN-VIS-009). **Nota de 30/11/2026 (T-0066):** o PC deixa de ser saída para o usuário (§3.2) e, com o token de leitura, o site confere o recado do "Retomar" (§6). O código está em construção pelos lotes da T-0045 (§9). O `render.yaml` muda num PR de governança à parte (§9). **Adendo 1** (27/11): a D4 foi revista (o mesmo login do notebook) e a governança 2 vem antes do código.
 - **Data:** 2026-11-27 (proposta, versão final e revisão do PR #137)
 - **Tarefa:** T-0045 · **Autor:** engenheiro-software
-- **Contrato:** `.coord/contratos/visitas-nuvem.md` **v1.3** (T-0063; a v1.2 veio do lote 2 da T-0045). Esta ADR diz **o porquê e as decisões**; o contrato diz **o como** (rotas, corpos, constantes, códigos e textos). Quando os dois parecerem dizer a mesma coisa, vale o contrato.
+- **Contrato:** `.coord/contratos/visitas-nuvem.md` **v1.5** (T-0066; a v1.3 veio da T-0063, a v1.4 da T-0064 e a v1.2 do lote 2 da T-0045). Esta ADR diz **o porquê e as decisões**; o contrato diz **o como** (rotas, corpos, constantes, códigos e textos). Quando os dois parecerem dizer a mesma coisa, vale o contrato.
 - **Depende de:**
   - ADR 0001: web no Render, modelo M2, perfis (§4.5), adendos 2, 4 e 5;
   - ADR 0002: rotina diária (regra 11) e o limite 3 (`/saude`);
@@ -144,9 +144,10 @@ O texto exato está em `docs/desenho/T-0045-governanca.diff` (adendo 1; substitu
 
 ### 3.2 Botão "Atualizar visitas" no site
 
-- Fica no Farol de Visita. Pede um período, com padrão "dias ainda abertos até hoje" e **no máximo 7 dias**; período maior continua no PC (até 93 dias).
+- Fica no Farol de Visita. Pede um período, com padrão "dias ainda abertos até hoje" e **no máximo 7 dias**; ~~período maior continua no PC (até 93 dias).~~ *Superado em 30/11/2026 (T-0066):* período maior vira mais de um pedido; o PC não é mais saída para o usuário (abaixo).
 - **Quem aperta:** `admin` e `gerente` (D3). Os outros perfis veem o estado e não veem o botão. O corte é feito no servidor, com teste de 403 por perfil (ADR 0001, §4.5).
-- **O botão do PC continua** (decisão do R-20261126-182728 até a entrega, e depois como reserva). O desligamento dele segue a T-0044: 2 semanas iguais e o "ok" do Alexandre.
+- ~~**O botão do PC continua** (decisão do R-20261126-182728 até a entrega, e depois como reserva). O desligamento dele segue a T-0044: 2 semanas iguais e o "ok" do Alexandre.~~
+  - *Superado em 30/11/2026 (T-0066):* o Alexandre decidiu «esqueça atualizar do pc. nao vai mais ter essa opção.» O site não oferece mais o "Atualizar visitas" do PC como saída para o usuário (nenhuma tela, mensagem ou documento manda usá-lo); o código do PC (robô de importação, `fechados_pc`) não muda com esta decisão, e o desligamento do botão local é outra decisão (T-0044).
 
 ### 3.3 Como o botão dispara uma rodada fora de hora: fila no site (escolhida) × API do Render
 
@@ -226,6 +227,8 @@ O atraso é o preço; montar o farol no Render fica para uma ADR futura, se o Pl
 Os códigos, o texto no site e o que acontece em seguida estão no contrato, §5. Aqui ficam só os casos que viram decisão:
 - **Confirmação, captcha ou bloqueio no diagnóstico:** o diagnóstico não fica `ok`, e o cron não roda a agenda nem o pedido (nota de 30/11/2026, §3.1; *texto original:* "a agenda não é ligada"); o caso vira ADR nova com duas saídas: a liberação, na Máxima, dos IPs de saída do Render (publicados por região), ou a volta à opção A do po (senha no cofre do notebook do robô).
 - **Dado pessoal no Espelho (`DADO_PESSOAL`, no diagnóstico ou numa rodada):** nada sobe, e o po leva ao Alexandre a coluna e o tipo (nunca o valor). A limpeza da RN-GER-011 já é o desenho (contrato §3.6); o achado é o que sobrou dela. As saídas: (a) a coluna sai da lista de permitidas, com o efeito no `montar_dia` medido pelo teste de igualdade; (b) a limpeza passa a cobrir aquela coluna; (c) o Alexandre aceita aquele tipo naquela coluna. As três mudam o contrato (v2) e o código do cron: retomar sem a mudança só acha o mesmo dado de novo. **O id do recado no "Retomar" é registro, não controle:** o site não confere se o recado existe nem quem o escreveu, e qualquer admin pode digitar um id bem formado. O controle é o diagnóstico de novo, rodado no código novo, antes de a agenda e o pedido voltarem.
+  - **Nota de 30/11/2026 (T-0066; RN-VIS-007; contrato v1.5, §4.5):** "o site não confere o recado" passa a valer **só sem o token de leitura**. Com `BAP_RECADOS_LEITURA_TOKEN`, o site acha e confere o recado (remetente `alexandre`, criado a partir do início da pausa, assunto com «retomar» e «visitas», sem «não/nao/nunca») e o admin só aperta "Retomar". Decisão literal do Alexandre: "SIM-T0066 aprovado / T1 sim / T2 sim / T3 sim / T4 sim". O controle continua sendo o diagnóstico de novo; a conferência só tira o "colar" do admin e o id digitado sem dono.
+  - **Nota de 30/11/2026 (T-0066):** a variável `BAP_RECADOS_LEITURA_TOKEN` não entra no `render.yaml`; o Alexandre a cria direto no painel do Render.
 - **O que o usuário nunca vê:** a senha, o usuário da Máxima, o texto cru do erro da Máxima, a URL com `PWE=` (o `url_limpa` já mascara) e o valor de qualquer célula do Espelho.
 
 ## 7. Segurança
@@ -293,7 +296,7 @@ Os códigos, o texto no site e o que acontece em seguida estão no contrato, §5
 ## 10. Consequências e riscos
 
 - **A Máxima pode estranhar o IP do Render** (EUA, Oregon) e pedir confirmação a cada login, ou bloquear. É o maior risco [SUPOSIÇÃO]. O diagnóstico mostra isso antes da primeira rodada (a agenda e o pedido esperam o diagnóstico `ok`; nota de 30/11/2026, §3.1); as saídas estão no §6.
-- **O Espelho pode trazer dado pessoal** que a limpeza não pega (num endereço, por exemplo). A nuvem para no primeiro achado, e o PC segue como reserva até a decisão do §6. Pode haver falso positivo (um número com cara de telefone); o custo é usar o PC por uns dias, nunca guardar o dado.
+- **O Espelho pode trazer dado pessoal** que a limpeza não pega (num endereço, por exemplo). A nuvem para no primeiro achado ~~, e o PC segue como reserva até a decisão do §6~~. Pode haver falso positivo (um número com cara de telefone); o custo é ~~usar o PC por uns dias~~ ficar sem visitas novas até o "Retomar" (*superado em 30/11/2026, T-0066:* o PC não é mais saída para o usuário, §3.2), nunca guardar o dado.
 - **`relatorios_nucleo.py` na imagem:** ele muda com frequência, e cada mudança refaz a imagem do cron (`buildFilter`). Se os minutos de build pesarem, as funções da RN-GER-011 vão para um módulo pequeno (pedido ao dono do `relatorios_nucleo`).
 - **Sessão única na Máxima** [SUPOSIÇÃO]: com o usuário próprio do robô, o PC e a nuvem usam logins diferentes. O aviso do §3.4 continua para quem usar o mesmo login. (Revista no adendo 1: o PC e a nuvem usam o mesmo login, e o aviso do §3.4 vale sempre.)
 - **Os termos de uso da Máxima** valem para a automação no Render como valem hoje no PC. Essa confirmação é do Alexandre.
@@ -329,5 +332,5 @@ Os códigos, o texto no site e o que acontece em seguida estão no contrato, §5
 - **A brecha foi fechada no lote 2 da T-0045.** Havia dois caminhos para um 2º login no mesmo dia depois de um login recusado: os 2 cliques do admin ("Retomar" e "Pedir diagnóstico", com o `TENTATIVAS_DIA["diagnostico"]` em 2) depois de um `MAXIMA_*`; e o `fim` de um `MAXIMA_*` perdido, que o site gravava como `RODADA_INTERROMPIDA` (código de `NOVA_TENTATIVA`) e levava a novo login às 06h30. Os dois somem com uma marca só no site, o `login_barrado` (contrato v1.2, §3.1, §3.2, §4.5, §5 e §7):
   - o que a marca faz (quando é gravada, o 429 da concessão, o 409 do botão): contrato v1.2, §3.1, §3.2 e §4.5;
   - **por que uma marca do dia e não o recado no "Retomar":** a regra é "nunca um 2º login no mesmo dia, sem exceção", e um recado digitado não é controle (o site não confere o recado, §6). A marca vale para os dois caminhos, inclusive o que não passa por clique nenhum (o `fim` perdido). Por isso a proposta antiga (o "Retomar" dos `MAXIMA_*` pedir o recado do Alexandre) não foi adotada;
-  - **o custo:** uma rodada que cai na fase `login` por outro motivo (o Chromium caiu, o processo foi morto, o site ficou fora do ar ou reiniciou durante o login) também fica sem nova tentativa no dia. É aceito: sem a confirmação do login, não dá para saber se a Máxima recusou, e o botão do PC continua.
+  - **o custo:** uma rodada que cai na fase `login` por outro motivo (o Chromium caiu, o processo foi morto, o site ficou fora do ar ou reiniciou durante o login) também fica sem nova tentativa no dia. É aceito: sem a confirmação do login, não dá para saber se a Máxima recusou ~~, e o botão do PC continua~~ (*superado em 30/11/2026, T-0066:* o site volta sozinho no dia seguinte; o PC não é mais saída para o usuário, §3.2).
 - **Também no lote 2 (contrato v1.2, §2 e §4.5):** a `JANELA` inclui o minuto 21h59 inteiro; e o pedido do botão sem dia a baixar sai da fila com `NADA_A_FAZER`, sem login, em vez de ficar parado e barrar o pedido novo com 409.

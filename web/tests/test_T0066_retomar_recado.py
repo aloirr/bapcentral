@@ -489,7 +489,7 @@ def test_RN_VIS_007_as_outras_pausas_nao_mudam_e_nunca_chamam_o_github(ambiente,
         assert "BAP Tools" not in pag
     assert ambiente.chamadas == []
     pausar(ambiente, "MAXIMA_SENHA")
-    assert "O admin retoma" not in pag and f"Avise o Alexandre; {visitas._RETOMA}." in abrir(admin)
+    assert "O admin retoma" not in pag and f"Avise o Alexandre; {visitas._RETOMA} depois." in abrir(admin)
     retomar(admin)
     assert pausa_atual(ambiente) is None and ambiente.chamadas == []                     # sem recado e sem GitHub
     assert pedidos(ambiente)[-1]["retomar"] is True and "origem" not in pedidos(ambiente)[-1]
