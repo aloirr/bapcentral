@@ -1847,10 +1847,14 @@ relatorios["vc_painel"] = {
 
 **Limite proposto** (o robô aplica; constantes em `bap_automation.py`):
 1. `WEB_PAINEL_POR_SUPERVISOR = True`: o `por_supervisor` do mês atual em toda rodada (+ ≈ 2 min).
-2. `WEB_PAINEL_MES_ANTERIOR = True`: o `mes_anterior` inteiro (com estados e supervisores) é **montado 1 vez por dia**, na primeira rodada do dia, e guardado pelo robô num JSON local, já na forma do pacote (sem callable), numa pasta de cache do PC fora do repositório. As outras rodadas do dia reaproveitam o JSON. Assim o custo extra fica em ≈ 2 min na rodada comum e ≈ 7 min na primeira.
+2. `WEB_PAINEL_MES_ANTERIOR = True`: o `mes_anterior` inteiro (com estados e supervisores) é **montado 1 vez por dia**, na primeira rodada do dia, e guardado pelo robô num JSON local, já na forma do pacote (sem callable). As outras rodadas do dia reaproveitam o JSON. Assim o custo extra fica em ≈ 2 min na rodada comum e ≈ 7 min na primeira.
    - **Chave do cache:** `(dia de Manaus, ano, mes, WEB_PAINEL_MES_ANTERIOR_MARCA, versao_contrato)`, gravada dentro do JSON. `WEB_PAINEL_MES_ANTERIOR_MARCA` é uma constante de texto do robô (ex.: `"t0039-1"`), trocada sempre que muda a forma do `mes_anterior` ou a regra que o monta (como a marca na assinatura do bloco do cache do núcleo). Qualquer parte diferente, JSON ilegível ou sem a chave: o robô refaz. O JSON é dado do próprio robô, nunca pickle.
+   - **Pasta de dados na chave:** a chave leva também um hash do caminho resolvido da pasta de dados (`raiz`): os 12 primeiros hex do sha256 de `str(Path(raiz).resolve())`. O hash vai no nome do arquivo, `painel_mes_anterior_<hash>.json`, e dentro do JSON. Duas pastas de dados (a da EMPRESA e a cópia pessoal, por exemplo) nunca dividem o cache.
+   - **Onde fica:** em `SISTEMA BAP/CACHE_WEB/` da pasta de produção do robô (caminho com `pathlib`), fora do `%TEMP%` e **nunca no repositório**. A pasta é criada se faltar.
+   - **Simulação:** a `simular_pacote_farol` não lê nem grava o cache; monta o mês anterior sempre do zero.
+   - **Gravação inteira ou nada:** o JSON só é gravado com o `mes_anterior` completo (abas, paineis, recortes por estado e supervisores que montaram), num arquivo temporário na mesma pasta, trocado com `os.replace`. Cache incompleto nunca é gravado.
    - **Defasagem aceita:** se a base do mês anterior mudar no dia (NF ou devolução lançada tarde no ERP), o `mes_anterior` da web fica atrás do PC até a primeira rodada do dia seguinte. Para a tela mostrar isso, o robô grava `mes_anterior.montado_em` (§10.14.1), e a web mostra o carimbo com `AVISO_MES_ANTERIOR_HORA` (§10.7.6). O robô não põe esse texto em `avisos`.
-3. **Trava de tempo:** se a montagem extra do Painel (supervisores + mês anterior) passar de 10 min na rodada, o robô para o que falta e manda o pacote sem essa parte, com o aviso do corte (abaixo, `{motivo}` = "tempo"). O mês atual nunca espera o mês anterior.
+3. **Trava de tempo:** se a montagem extra do Painel (supervisores + mês anterior) passar de 10 min na rodada, o robô para o que falta e manda o pacote sem essa parte, com o aviso do corte (abaixo, `{motivo}` = "tempo"). A parte parada no meio sai **inteira**: o `mes_anterior` inteiro, ou o `por_supervisor` e os `supervisores` do mês inteiros; nunca vai pela metade, e o cache do mês anterior não é gravado (o JSON anterior, se houver, fica como estava). O mês atual nunca espera o mês anterior.
 4. Falha em qualquer `montar` extra: a chave (ou o supervisor) fica fora e o pacote segue (log como na §10.14.4).
 
 **Tamanho.** O `vc_painel` medido na T-0014 tinha 41 KB (§10.7.8); com os `paineis` e os `recortes` por estado da T-0022 ele cresceu. Cada supervisor soma o tamanho de um recorte por estado das 6 abas de `_PAINEIS_UF_WEB` (§10.14.1); o `mes_anterior` soma um `vc_painel` inteiro, mais os supervisores dele. [SUPOSIÇÃO: estimativa] O `vc_painel` fica entre 2 e 3 vezes o tamanho de hoje, bem abaixo do teto de 8 MB do farol (`WEB_FAROL_TETO_MB`, formato 2). A simulação do robô mede e registra o número no PR.
@@ -1871,6 +1875,9 @@ relatorios["vc_painel"] = {
   - `test_por_supervisor_so_nas_abas_do_filtro`;
   - `test_corte_vc_painel_ordem` (nos dois formatos);
   - `test_cache_mes_anterior_refaz_com_marca_nova` (e com outro dia, outro mês ou outra `versao_contrato`);
+  - `test_cache_mes_anterior_separado_por_pasta_de_dados`;
+  - `test_simulacao_nao_usa_cache_mes_anterior` (não lê nem grava);
+  - `test_trava_no_meio_tira_a_parte_inteira_e_nao_grava_cache`;
   - `test_supervisores_acima_de_30_corta_e_avisa`;
   - `test_log_sem_nome_de_supervisor`.
 - **Web:**
