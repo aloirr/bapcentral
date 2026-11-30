@@ -1,4 +1,6 @@
-# SIMULAÇÃO AGUARDANDO O ALEXANDRE
+# SIMULAÇÃO APROVADA
+
+Aprovada em 30/11/2026, ~09h05 de Manaus, com a resposta "D1 sim" (desconto comercial total com 1 casa do número cheio, 15,1%), repassada pelo gerente sênior.
 
 Código da correção: branch `modulo-farois/T-0048-desconto-uma-casa`, head b6902c1dda23e9f8bb1032d3cba75a132e9b18ce (`painel_diretor.desconto_total_cheio`).
 
