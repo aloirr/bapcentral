@@ -1764,7 +1764,10 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
   - Os anexos no pior caso: `pdfs_pessoas` 12.000.000 + `rh_export` 3.000.000 = 15.000.000 caracteres, mais menos de 20 KB de chaves e rótulos.
   - Sobram cerca de 10.145.000 bytes para o farol sem anexos. O `FAROL_JSON_MAX` do site (10 MiB = 10.485.760) **sozinho não garante**.
   - **O teto que garante é o do robô:** `WEB_FAROL_TETO_MB = 8` (8 MiB = 8.388.608 bytes, §10.8.7), medido no JSON do `vc_meta` sem anexos. Total no pior caso: cerca de 23,4 MB, com cerca de 1,7 MB de folga.
-  - O robô corta o farol pelo §10.8.7 **antes** de pôr os anexos e confere o total antes de mandar (≤ `FAROL_CORPO_MAX`). Se não couber, sai primeiro o `pdfs_pessoas`, depois o `rh_export` (log só com contagens).
+  - **Cortes no robô (como o `e06c495` faz):**
+    - **anexo acima do próprio teto:** sai só ele, com uma linha no log (o corte de anexos do §10.8.7);
+    - **pacote grande demais:** no **passo 0** do `bap_automation._cortar_pacote_web`, o mesmo das imagens das parciais e antes de qualquer corte de tabela, o `rh_export` e o `pdfs_pessoas` saem **juntos**. Isso fica só no log: sem aviso no farol, sem nome e sem número.
+  - No formato 2, cada anexo dentro do próprio teto e o farol sem anexos dentro dos 8 MiB do §10.8.7 garantem o `FAROL_CORPO_MAX` pela conta acima.
 - **Rótulos:** valem para o `rotulo` e para cada `itens[].rotulo` as mesmas proibições do `rh_export`: nenhum `@` e nenhuma sequência de 8 dígitos ou mais depois de tirar `.`, `-`, espaço e parênteses. Sem CPF/CNPJ, e-mail ou telefone (regra 6).
 - **No PC (robô):**
   - `ctx` com `params_farol_web("vc_meta", ano, mes)`;
