@@ -5,7 +5,8 @@
 - **Escopo:** o dicionário que `relatorios_nucleo.montar(rid, raiz, hoje=None, log=None, params=None, tela=False)` devolve (`relatorios_nucleo.py:19130`). É a ponte entre os núcleos e qualquer tela: Tkinter (`bap_relatorios.py`) hoje, web amanhã.
 - **Regra de versão:** acrescentar chave opcional = v1 continua. Renomear, mudar tipo ou tirar chave = **v2**, com ADR em `docs/decisoes/` e recado aos consumidores (seção 9).
 - **Como a versão é lida:** hoje o dicionário **não tem** chave de versão. A versão sai da chave de topo opcional `versao_contrato` (`int`): **ausente = 1**. Acrescentar a chave não muda a v1. Ela passa a ser obrigatória na v2: o `montar` grava `rel["versao_contrato"]` a partir de uma constante do núcleo (proposta: `relatorios_nucleo.VERSAO_CONTRATO = 1`; pedido ao modulo-farois na T-0006). A web lê essa chave e recusa, com aviso, versão maior que a que conhece (ADR 0001, §4.6). Não confundir com `bap_dados.VERSAO` (27), que é a versão do cache.
-- **Acréscimos compatíveis de 27/11/2026:** faróis do Analista Comercial (`vc_saldo`, `vc_markup`, `vc_preco`, `an_divergencias`; T-0036), §10.11; Farol de Fretes (`pl_fretes`, T-0037), §10.13. **De 30/11/2026:** Painel Executivo com filtro por supervisor, mês anterior fechado e Exportar Excel (`vc_painel.supervisores`, `por_supervisor`, `mes_anterior`; T-0039), §10.14.
+- **Acréscimos compatíveis de 27/11/2026:** faróis do Analista Comercial (`vc_saldo`, `vc_markup`, `vc_preco`, `an_divergencias`; T-0036), §10.11; Farol de Fretes (`pl_fretes`, T-0037), §10.13.
+- **Acréscimo compatível de 30/11/2026:** Painel Executivo com filtro por supervisor, mês anterior fechado e Exportar Excel (`vc_painel.supervisores`, `por_supervisor`, `mes_anterior`; T-0039), §10.14.
 - **Formato do pacote** (o transporte, ADR 0003): 1 = um JSON com todos os faróis; 2 = um arquivo por farol e um índice (§10.8, T-0035, 26/11/2026). O formato não muda o `versao_contrato`.
 - Exemplos com **valores fictícios**. Nenhum dado de cliente ou vendedor.
 
@@ -1754,7 +1755,7 @@ relatorios["vc_painel"] = {
 
 | Chave | Tipo | Regra |
 |---|---|---|
-| `supervisores` | `list[str]` | opcional. As opções da caixa SUPERVISOR do PC (`rel["parametros"]`, nome `"SUPERVISOR"`, montada por `relatorios_nucleo._filtro_painel` sobre `FILTROS_PAINEL`), na ordem do PC, **sem** `TODOS_RECORTE` ("(todos)"). `"(SEM SUPERVISOR)"` vai se o PC o lista. Até `MAX_RECORTES` (30) itens; cada um com 1 a 60 caracteres, sem `_` no começo. Sem a chave (ou com lista vazia), a web não mostra o filtro |
+| `supervisores` | `list[str]` | opcional. As opções da caixa SUPERVISOR do PC (`rel["parametros"]`, nome `"SUPERVISOR"`, montada por `relatorios_nucleo._filtro_painel` sobre `FILTROS_PAINEL`), na ordem do PC, **sem** `TODOS_RECORTE` ("(todos)"). `"(SEM SUPERVISOR)"` vai se o PC o lista. Até `MAX_RECORTES` (30) itens; cada um com 1 a 60 caracteres, sem `_` no começo. Com mais de 30 no PC, o robô manda os 30 primeiros da ordem do PC (com o `por_supervisor` só deles) e põe nos `avisos` do `vc_painel` (ou do `mes_anterior`) "Filtro por supervisor só com os 30 primeiros. Veja os outros no PC." (`AVISO_SUPERVISORES_CORTADOS`); a web recusa lista com mais de 30. Sem a chave (ou com lista vazia), a web não mostra o filtro |
 | `por_supervisor` | `{str: {"paineis": {chave: CorpoPainel}}}` | opcional. Chave = um item de `supervisores`. Valor = o `vc_painel` montado no PC com `params = {ANO, MÊS, SUPERVISOR: <nome>}`, passado pelo mesmo `_corpo_painel_web` dos recortes por estado: `CorpoPainel` = `{"kpis", "painel": {"blocos"}}`, **a mesma forma de `paineis[chave].recortes[UF]`** (T-0022). Só as chaves de `_PAINEIS_UF_WEB` (resumo, faturamento, volume, positivacao, itens, markup): as outras três (visitas, preco, inadimplencia) são da BAP inteira no PC e seguem com `so_bap`. Supervisor que não montou fica fora (e sai também de `supervisores`) |
 | `mes_anterior` | objeto (abaixo) | opcional. O `vc_painel` do mês anterior ao do pacote, já fechado |
 
@@ -1765,7 +1766,7 @@ relatorios["vc_painel"] = {
 | Chave | Tipo | Regra |
 |---|---|---|
 | `ano`, `mes` | `int` | o mês anterior ao `ano`/`mes` do topo do pacote. Em JAN, DEZ do ano anterior (função pura do robô, com teste) |
-| `fechado` | `true` | sempre `true`: o mês acabou (a web não mostra "hoje", "até agora" nem projeção). A web recusa só o `mes_anterior` (o resto do `vc_painel` fica) se vier `false`, ou se `(ano, mes)` não for anterior ao do topo |
+| `fechado` | `true` | sempre `true`: o mês acabou (a web não mostra "hoje", "até agora" nem projeção). A web recusa só o `mes_anterior` (o resto do `vc_painel` fica) se vier `false`, ou se `(ano, mes)` não for **exatamente** o mês anterior ao do topo do pacote (`(ano, mes - 1)`, ou `(ano - 1, 12)` quando o topo é JAN) |
 | `titulo` | `str` | `"<titulo do vc_painel> · <MMM>/<AAAA>"` (MMM de `relatorios_nucleo.MESES_CURTOS`) |
 | `abas` | igual a `vc_painel.abas` | `selecionar_abas_web` do `vc_painel` montado com `params = {ANO, MÊS: mês anterior}`, com os `recortes` por estado de `recortes_por_uf` |
 | `paineis` | igual a `vc_painel.paineis` | `selecionar_paineis_web` desse `vc_painel`, com `recortes[UF]` de `montar_por_uf_web` no mesmo mês |
@@ -1783,7 +1784,7 @@ relatorios["vc_painel"] = {
 - **Supervisor e estado são exclusivos:** com supervisor escolhido, o seletor de estado fica desligado (o supervisor já define a carteira), e vice-versa. Supervisor sem corpo numa aba de `_PAINEIS_UF_WEB`: "—" nos cartões, nunca o número da BAP inteira (a regra do estado, §10.1).
 - **Validação** (`web/app/pacotes.py`, `validar_relatorio`):
   - `supervisores`: lista de `str`, com os limites acima;
-  - `por_supervisor`: chaves contidas em `supervisores`; cada `paineis[chave]` com `chave` em `render.PAINEIS` e corpo pelo `_corpo_erro`;
+  - `por_supervisor`: chaves contidas em `supervisores`; cada `paineis[chave]` com `chave` numa das 6 abas de `_PAINEIS_UF_WEB` (resumo, faturamento, volume, positivacao, itens, markup) e corpo pelo `_corpo_erro`. A web recusa (só aquele supervisor) `chave` fora dessas 6 ou de aba que no `paineis` do mesmo mês leva `so_bap`;
   - `mes_anterior`: as regras da tabela, e `abas`/`paineis` pelas mesmas regras do `vc_painel`.
   - Erro numa chave nova tira **só aquela chave** (com aviso na tela), não o `vc_painel`. A web de hoje já ignora chave de topo que não conhece no `vc_painel`.
 - **Proibido** em qualquer nível das chaves novas: chave com `_`, callable, `edicao`, `editar`, `abrir`, `tabelas`, `juntas` (as regras do §10.1).
@@ -1791,13 +1792,25 @@ relatorios["vc_painel"] = {
 #### 10.14.3 Exportar Excel do Painel (na web, a partir do pacote)
 
 - **Quem gera:** a web, em `web/app/exportar.py` (`xlsx`), só com o que está no pacote. **Nada é recalculado:** o Excel leva os valores do recorte em tela, então bate com a tela e com o PC.
-- **O que leva:** a **aba atual** do Painel, no recorte em tela (mês, e estado **ou** supervisor), espelhando o "Exportar" da aba de painel do PC (`bap_relatorios._rel_do_painel`):
-  1. **Cartões:** uma folha com RÓTULO, VALOR e DETALHE. Nas abas RRM, de `abas[chave].kpis_export`; nos painéis, de `kpis` (os do recorte, quando há). O `valor` vai como texto, como veio (já formatado, §10, item 3);
-  2. **cada bloco `tabela`** do painel: uma folha com as `colunas` e `linhas` do bloco, no `tipo` de cada coluna, e o `total` quando há;
-  3. **cada bloco `placar`:** uma folha com as colunas do PC (FAROL, SITUAÇÃO, VALOR, INDICADOR, DETALHE, IMPACTO R$; SITUAÇÃO = BOM, ATENÇÃO ou RUIM, pelo `tom`);
-  4. **cada bloco `barras`/`hbarras`:** uma folha com o rótulo e uma coluna por série (`grafico.rotulos` × `series[].valores`, ou `rotulos` × `valores` no `hbarras`), no `formato` do gráfico;
-  5. **Leitura:** as frases dos blocos `insights`, numa folha só.
-  - Cabeçalho de cada folha: o título da aba, o mês (com "(fechado)" no mês anterior), o filtro em uso ("Estado: AM" ou "Supervisor: <nome>") e o `gerado_em` do pacote.
+- **O que leva:** a **aba atual** do Painel, no recorte em tela (mês, e estado **ou** supervisor), com base no "Exportar" da aba de painel do PC (`bap_relatorios._rel_do_painel`):
+  1. **Cartões:** uma folha com RÓTULO, VALOR e DETALHE, sempre os **mesmos cartões da tela**:
+
+     | Aba e filtro | De onde saem os cartões |
+     |---|---|
+     | aba RRM, sem filtro | `abas[chave].kpis_export` (`rotulo`, `valor`, `detalhe`) |
+     | aba RRM, com estado | `abas[chave].recortes.uf[UF].cartoes` (`titulo` → RÓTULO, `valor` → VALOR, `legenda` → DETALHE). O `kpis_export` é sempre da BAP inteira e **não** vale aqui |
+     | painel de `_PAINEIS_UF_WEB`, sem filtro | `paineis[chave].kpis` |
+     | painel de `_PAINEIS_UF_WEB`, com estado | `paineis[chave].recortes[UF].kpis` |
+     | painel de `_PAINEIS_UF_WEB`, com supervisor | `por_supervisor[S].paineis[chave].kpis` |
+     | aba que não segue o filtro (RRM com supervisor; painel `so_bap` com estado ou supervisor) | os da linha "sem filtro", com o cabeçalho de BAP inteira (abaixo) |
+
+     O `valor` vai como texto, como veio (já formatado, §10, item 3). Recorte sem corpo: "—", como na tela;
+  2. **cada bloco `tabela`** do painel em tela: uma folha com as `colunas` e `linhas` do bloco, no `tipo` de cada coluna, e o `total` quando há (espelho do PC);
+  3. **cada bloco `placar`:** uma folha com as colunas do PC (FAROL, SITUAÇÃO, VALOR, INDICADOR, DETALHE, IMPACTO R$; SITUAÇÃO = BOM, ATENÇÃO ou RUIM, pelo `tom`) (espelho do PC);
+  4. **cada bloco `barras`:** uma folha com o rótulo e uma coluna por série (`grafico.rotulos` × `series[].valores`), no `formato` do gráfico. No PC o `barras` vai ao Excel como gráfico; na web vai como tabela;
+  5. **cada bloco `hbarras`:** uma folha com `rotulos` × `valores`. **Acréscimo da web:** o Exportar do PC não leva o `hbarras`;
+  6. **Leitura:** as frases dos blocos `insights`, numa folha só (no PC elas vão como avisos).
+  - **Cabeçalho de cada folha:** o título da aba, o mês (com "(fechado)" no mês anterior), o filtro e o `gerado_em` do pacote. O filtro é "Estado: AM" ou "Supervisor: <nome>" **só quando a aba segue o filtro**. Na aba que não segue (RRM com supervisor, painel `so_bap` com estado ou supervisor), o cabeçalho diz "BAP inteira (o filtro não vale nesta aba)", nunca o nome do filtro.
 - **O que não leva:** as `tabelas` `so_exportar` do "Excel de todas as abas" do PC (Equipe, Top 30 clientes, Por UF...). Elas não estão no pacote (§10.1, "Filtro"), e a "Top 30 clientes" tem nome de cliente (regra 6, D1). Ficam no PC; levá-las à web pede ADR própria.
 - **Nome do arquivo:** `PAINEL_EXECUTIVO_<ABA>_<AAAA-MM>[_<UF>|_SUPERVISOR].xlsx`. **Sem nome de supervisor no nome do arquivo**; o nome fica só dentro da folha, para quem baixou.
 - O botão "Exportar Excel" fica na barra do rodapé da página (regra 12 do `CLAUDE.md`).
@@ -1823,13 +1836,15 @@ relatorios["vc_painel"] = {
 
 **Limite proposto** (o robô aplica; constantes em `bap_automation.py`):
 1. `WEB_PAINEL_POR_SUPERVISOR = True`: o `por_supervisor` do mês atual em toda rodada (+ ≈ 2 min).
-2. `WEB_PAINEL_MES_ANTERIOR = True`: o `mes_anterior` inteiro (com estados e supervisores) é **montado 1 vez por dia**, na primeira rodada do dia, e guardado pelo robô num JSON local, já na forma do pacote (sem callable), numa pasta de cache do PC fora do repositório. As outras rodadas do dia reaproveitam o JSON. Ele é refeito se for de outro dia ou de outro `(ano, mes)`. Assim o custo extra fica em ≈ 2 min na rodada comum e ≈ 7 min na primeira.
+2. `WEB_PAINEL_MES_ANTERIOR = True`: o `mes_anterior` inteiro (com estados e supervisores) é **montado 1 vez por dia**, na primeira rodada do dia, e guardado pelo robô num JSON local, já na forma do pacote (sem callable), numa pasta de cache do PC fora do repositório. As outras rodadas do dia reaproveitam o JSON. Assim o custo extra fica em ≈ 2 min na rodada comum e ≈ 7 min na primeira.
+   - **Chave do cache:** `(dia de Manaus, ano, mes, WEB_PAINEL_MES_ANTERIOR_MARCA, versao_contrato)`, gravada dentro do JSON. `WEB_PAINEL_MES_ANTERIOR_MARCA` é uma constante de texto do robô (ex.: `"t0039-1"`), trocada sempre que muda a forma do `mes_anterior` ou a regra que o monta (como a marca na assinatura do bloco do cache do núcleo). Qualquer parte diferente, JSON ilegível ou sem a chave: o robô refaz. O JSON é dado do próprio robô, nunca pickle.
+   - **Defasagem aceita:** se a base do mês anterior mudar no dia (NF ou devolução lançada tarde no ERP), o `mes_anterior` da web fica atrás do PC até a primeira rodada do dia seguinte. Para a tela mostrar isso, o robô põe a hora da montagem nos `avisos` do `mes_anterior` ("Mês anterior montado às HHhMM.").
 3. **Trava de tempo:** se a montagem extra do Painel (supervisores + mês anterior) passar de 10 min na rodada, o robô para o que falta e manda o pacote sem essa parte, com o aviso (abaixo). O mês atual nunca espera o mês anterior.
 4. Falha em qualquer `montar` extra: a chave (ou o supervisor) fica fora, com uma linha no log sem nome, e o pacote segue (como o `montar_por_uf_web` faz hoje).
 
 **Tamanho.** O `vc_painel` medido na T-0014 tinha 41 KB (§10.7.8); com os `paineis` e os `recortes` por estado da T-0022 ele cresceu. Cada supervisor soma o tamanho de um recorte por estado das 6 abas de `_PAINEIS_UF_WEB`; o `mes_anterior` soma um `vc_painel` inteiro, mais os supervisores dele. [SUPOSIÇÃO: estimativa] O `vc_painel` fica entre 2 e 3 vezes o tamanho de hoje, bem abaixo do teto de 8 MB do farol (`WEB_FAROL_TETO_MB`, formato 2). A simulação do robô mede e registra o número no PR.
 
-**Corte** (formato 2: `_CORTES_FAROL_WEB["vc_painel"]`; formato 1: um passo novo no `_cortar_pacote_web`, antes do passo 0), nesta ordem, até caber:
+**Corte** (formato 2: `_CORTES_FAROL_WEB["vc_painel"]`; formato 1: um passo novo no `_cortar_pacote_web`, **depois do passo 0** (imagens das parciais) e antes do passo 1, porque as imagens pesam mais e o PC as tem, e o mês anterior e os supervisores valem mais na web que as linhas das tabelas só no fim), nesta ordem, até caber:
 1. `mes_anterior.por_supervisor` e `mes_anterior.supervisores` saem, com `AVISO_SUPERVISOR_FORA` ("Filtro por supervisor fora desta atualização (pacote grande). Veja no PC.") nos `avisos` do `mes_anterior`;
 2. o `mes_anterior` sai, com `AVISO_MES_ANTERIOR_FORA` ("Mês anterior fora desta atualização (pacote grande). Veja no PC.") nos `avisos` do `vc_painel`;
 3. `por_supervisor` e `supervisores` saem, com `AVISO_SUPERVISOR_FORA` nos `avisos` do `vc_painel`.
@@ -1842,9 +1857,15 @@ relatorios["vc_painel"] = {
   - `test_mes_anterior_nao_grava_hist_do_diretor`;
   - `test_mes_anterior_de_janeiro_e_dezembro`;
   - `test_por_supervisor_so_nas_abas_do_filtro`;
-  - `test_corte_vc_painel_ordem`;
+  - `test_corte_vc_painel_ordem` (nos dois formatos);
+  - `test_cache_mes_anterior_refaz_com_marca_nova` (e com outro dia, outro mês ou outra `versao_contrato`);
+  - `test_supervisores_acima_de_30_corta_e_avisa`;
   - `test_log_sem_nome_de_supervisor`.
-- **Web:** pacote sem as chaves continua válido; chave nova inválida sai sozinha; supervisor e estado exclusivos; o Excel tem os valores da tela (aba RRM, painel com `tabela`, `placar` e `barras`), sem `tabelas` `so_exportar` e sem nome de supervisor no nome do arquivo.
+- **Web:**
+  - pacote sem as chaves continua válido; chave nova inválida sai sozinha; `mes_anterior` fora do mês exatamente anterior sai; `por_supervisor` com aba fora das 6 ou `so_bap` sai;
+  - supervisor e estado exclusivos;
+  - o Excel tem os cartões da tela: aba RRM com estado = `recortes.uf[UF].cartoes` (nunca o `kpis_export`); aba RRM com supervisor e painel `so_bap` com filtro = cabeçalho "BAP inteira (o filtro não vale nesta aba)", sem o nome do filtro; painel com `tabela`, `placar`, `barras` e `hbarras`;
+  - o Excel não leva `tabelas` `so_exportar` nem nome de supervisor no nome do arquivo.
 - O filtro por supervisor não tem RN própria no `03-regras.md`. Se o po a registrar antes do PR dos testes, o teste passa a citá-la.
 
 #### 10.14.7 Ordem de publicação
