@@ -20,6 +20,16 @@
 
 Fontes: R-20261120-091115-po, R-20261120-092851-gerente-projetos (texto literal do Alexandre), R-20261120-092924-alexandre e R-20261120-093725-alexandre.
 
+## Coordenação entre Codex e Claude
+
+- **Orquestração.** O orquestrador delega ao gerente do projeto. O gerente distribui tarefas por dono e toca em paralelo até três frentes independentes. Quando a plataforma estiver cheia, conserva a fila e retoma a partir dos recados e do quadro.
+- **Pesquisa de código.** Gerente, agentes e subagentes começam a exploração de código consultando o Graphify da revisão em trabalho. O gerente repassa essa obrigação na delegação. Com o índice ausente ou desatualizado, prepare-o ou atualize-o pelo fluxo compartilhado. Se isso estiver bloqueado, registre o motivo e avance nas partes independentes que não exigem leitura do código.
+- **Pareceres.** Abra as frentes de Engenharia, Testes, Redundância, UX e Marca nas etapas pertinentes. Registre a triagem de UX e Marca para alterações sem impacto visual. Cada parecer informa tarefa, escopo, revisão avaliada, achados e resultado. A aprovação final usa o head SHA do PR.
+- **PR e merge comuns.** Conforme R-20261128-170058-gerente-projetos, o gerente abre o PR após testes, verificação de donos, aprovação da simulação quando aplicável e pareceres locais. Faz o squash automaticamente com o CI verde e os pareceres liberados no head SHA do PR. Commits e PRs seguem um dono por lote.
+- **Governança e produção.** Todo merge de governança exige a autorização literal com o número do PR e o SHA completo do head, conforme o item 5 e os guardiões. O Render publica o site ao receber o merge no main. Para rotinas e instalações manuais, preserve a autorização e os limites de produção do projeto.
+- **Boletim e decisões.** Enquanto houver subagentes em execução, informe a cada 15 minutos as tarefas, o que já foi confirmado e o que bloqueia a próxima etapa. Mostre a versão de produção, a versão em trabalho e a próxima planejada, com os estados de confirmação. Informe o próximo marco e a previsão em horário de Manaus. Se ainda não houver previsão, diga qual dependência precisa ser resolvida para estimar. Agrupe as decisões que dependem de Alexandre em um único bloco copiável de linhas curtas, com a recomendação e o efeito de cada escolha.
+- **Continuidade.** Registre no quadro e nos recados a decisão literal, o dono, o próximo passo e os links e SHAs dos artefatos. Mantenha as instruções equivalentes em `AGENTS.md` e `CLAUDE.md`. O dono das skills mantém os pares em `.agents/skills/` e `.claude/skills/` espelhados em um lote próprio de governança.
+
 ## Sessões e variáveis (claude.ai/code)
 
 | Ambiente | Variáveis | Uso |

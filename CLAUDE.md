@@ -50,8 +50,8 @@ Python 3.12; as telas atuais são Tkinter (Windows). Tudo em **português do Bra
 4. **Datas:**
    - fuso America/Manaus;
    - dia útil = seg a sex, menos os feriados do Planner do mês;
-   - **hoje fica fora do DU e da projeção**;
-   - projeção = real ÷ DU fechados × DU do mês.
+   - **hoje conta** no faturamento, no volume, na positivação, nos pedidos e no ticket e no que sai deles (UF, Farol de Metas, Painel do Diretor e a parcial de faturamento): projeção = real até agora ÷ DU passados (com hoje) × DU do mês;
+   - nos outros indicadores (inclusive RV, meta RH e parcial de RV) **hoje fica fora do DU e da projeção**, com o período no rótulo: projeção = real ÷ DU fechados × DU do mês. A lista completa e o que não tem projeção estão na RN-GER-007 (`docs/produto/03-regras.md`; decisões 43 e 48, R-20261127-182025-alexandre e R-20261127-182711-alexandre).
 5. **Segredos só em variável de ambiente ou no cofre do Windows.** Nunca no código, em log, em recado ou em commit. **Proibido** ler `tomtom_config*.json`, `google_maps_config*.json`, `visitas_config.json`, `**/auth/**` e `.env`.
 6. **Dados pessoais:** sem CNPJ, nome, telefone ou e-mail de cliente ou vendedor em log, fixture ou print de recado.
 7. **Dado digitado é intocável:**
@@ -69,8 +69,11 @@ Python 3.12; as telas atuais são Tkinter (Windows). Tudo em **português do Bra
 9. **TI da empresa:** nada que dependa de registro de aplicativo no Microsoft 365/Graph.
 10. **"Simule" = mostrar antes.** Tela, PDF, e-mail ou número do Diretor: primeiro a simulação (PNG/PDF), depois o PR.
 11. **Produção no PC:** a rotina diária (`atualizar_do_github.py --diario`, tarefa agendada às 06h30 no notebook do robô) leva os `.py`/`.bat` da raiz do `main` para a pasta de produção (a da EMPRESA, compartilhada com as assistentes, R-20261125-090000-alexandre; a pessoal ficou só como cópia), com backup `SISTEMA BAP\BACKUP_RELATORIOS\ANTES_DIARIO_<MÊS><ANO>` e conferência byte a byte. Só instala se: (1) o commit tiver 2 h ou mais no `main`; (2) o PR de origem teve CI verde no head SHA; (3) a versão da web no `main` for igual à do `/saude`; (4) estiver na janela 06h00–07h30 de Manaus, com o robô parado; (5) a trava "instalado por fora" não tiver disparado. Falha = nada trocado + uma linha no log; pausa por `SISTEMA BAP\PAUSAR_ATUALIZACAO`. Os `.bat` de instalação, o `atualizar_do_github.py`, o `tarefa_bap.xml` e as configs continuam com o **"instale" do Alexandre** (ADR 0002).
+12. **"MENOS É MAIS" (R-20261127-174849-alexandre, vale para todos os agentes):** toda página (tela da web, tela do PC, PDF, e-mail) fica **totalmente preenchida na horizontal antes de descer**: cartões, tabelas e blocos ocupam a largura útil, sem coluna vazia nem bloco solto, e só depois quebram para a linha de baixo. As páginas usam **tamanhos padrão** (mesma largura útil, grade, alturas de cartão, fontes e espaçamentos em todas) e seguem **padrão de mercado, a marca BAP AUTOPARTS (manual), sem redundância** e com o design do time. Toda simulação (regra 10) é conferida contra esta regra pelo designer-ux/revisor-ux, design-de-marca e corretor-redundancias; a de tela da web mostra 1366 px e 390 px, e a de tela do PC, PDF ou e-mail mostra o tamanho real. **Botões sempre embaixo e juntos** (R-20261127-175849-alexandre): cada bloco tem uma barra de botões só, no rodapé, com todos juntos (ação principal à esquerda, destrutivos à direita); as ações da página ficam na barra do rodapé da página; fora dela, só a busca e os links de linha. Vale também nos PDFs, onde couber. Na tela, a barra do rodapé da página fica **fixa, sempre à vista**; numa grade de cartões, a **última linha estica os cartões até preencher a largura**, também no Painel do Diretor (decisões 49 e 50, R-20261127-182559-alexandre).
 
 ## Git e PR
+- O gerente abre PRs comuns após testes, verificação de donos, pareceres locais e aprovação de simulação quando aplicável. Faz merges comuns automaticamente com CI verde e pareceres finais, conforme R-20261128-170058-gerente-projetos. A [coordenação entre Codex e Claude](docs/produto/07-time-e-coordenacao.md#coordenação-entre-codex-e-claude) registra os papéis, a continuidade e o formato dos boletins.
+- Todos os agentes e subagentes consultam o Graphify da revisão em trabalho antes de explorar código.
 - Branch `<agente>/T-nnnn-<assunto>`. Commit `T-nnnn: <resumo>` + trailer `Agente: <dono>`.
 - **Um PR por dono e por lote.** Merge (squash) só pelo gerente-projetos, com:
   - CI verde no head SHA;

@@ -5,7 +5,7 @@
 {% block faixa %}{{ faixa_simples(acao ~ " · " ~ farol_nome) }}{% endblock %}
 {% block cabeca %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block corpo %}
-<form method="post" action="/farol/{{ rid }}/editar" class="caixa ed-form{{ ' ed-largo' if campos|length > 6 }}">
+<form method="post" action="/farol/{{ rid }}/editar" class="caixa ed-form{{ ' ed-largo' if campos|length > 6 }}{{ ' ed-fretes' if rid == 'pl_fretes' }}">
   <p class="sub">{{ tab }}</p>
   {% if resumo %}<p class="ed-resumo">{{ resumo|join(" · ") }}</p>{% endif %}
   {% if sit and sit.status == "pendente" %}<p class="aviso atencao">Aguardando o PC: edição de {{ sit.quando[11:16] }} ({{ sit.quando[8:10] }}/{{ sit.quando[5:7] }}) por {{ sit.usuario }}.</p>
