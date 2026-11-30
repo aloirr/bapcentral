@@ -149,6 +149,11 @@ _AMOSTRAS = (
     "123.456.789-09", "12345678909", "123456789090", "cpf:12345678909.",
     "(92) 99123-4567", "92 99123-4567", "9299123-4567", "(92)991234567", "(92) 3233-4444",
     "99123-4567", "R$ 1.234,56", "16/10/2026", "08:30:00", "000123 FULANO", "", "[removido]",
+    # T-0065: fração decimal (serial de data e hora do Excel) × CPF/CNPJ cru em contextos diferentes
+    "46352.46072916667", "0.45833333333", "0,45833333333", "0.45833333333333", "0,45833333333333",
+    "3.14159265358979", "12345678901", "CPF 12345678901.", "CPF 12345678901, fim", "a12345678901",
+    "12345678000195", "CNPJ 12345678000195.", "123.456.789-09", "12.345.678/0001-95",
+    "1.12345678901", "12345678901.5", "12345678901,5", "x 12345678000195,0",
 )
 
 
@@ -165,6 +170,61 @@ def test_RN_VIS_007_rede_de_dado_pessoal_igual_na_rota_e_na_web(web_visitas):
         r = next((t for t, rx in rede if rx.search(s)), None)
         w = next((t for t, rx in web.items() if rx.search(s)), None)
         assert r == w, s
+
+
+def test_RN_VIS_007_fracao_decimal_valor_x_regra_nos_dois(web_visitas):
+    """T-0065, valor × regra: o que é fração decimal não é documento; o cru e o formatado continuam."""
+    esperado = {"46352.46072916667": None, "0.45833333333": None, "0,45833333333": None,
+                "3.14159265358979": None, "12345678901": "cpf", "CPF 12345678901.": "cpf",
+                "a12345678901": "cpf", "12345678000195": "cnpj", "123.456.789-09": "cpf",
+                "12.345.678/0001-95": "cnpj"}
+    for s, tipo in esperado.items():
+        assert next((t for t, rx in vn._REDE if rx.search(s)), None) == tipo, s
+        assert next((t for t, rx in web_visitas.RE_PESSOAL.items() if rx.search(s)), None) == tipo, s
+
+
+# ------------------------------------------------------------------ ponta a ponta: filtro do cron → 2ª guarda da web
+# RN-VIS-007 (T-0065): o XLSX que o `filtrar_espelho` grava no `destino` (o que o cron manda) passa na
+# `achar_no_excel` da web quando o Espelho só tem datas, horas e números (o openpyxl grava data e hora como serial,
+# `46352.46072916667`). O CPF cru em ENDERECO (texto livre que o filtro só confere; o limpar_texto da RN-GER-011 é
+# só para JUSTIFICATIVA) continua recusado pelos dois. Dados fictícios.
+def _espelho_e2e(tmp_path, endereco):
+    from datetime import time
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["RCA:", "000123 FULANO"])
+    ws.append(["Tempo deslocamento:", time(1, 23, 45)])
+    ws.append(["Valor vendido:", 1234.56])
+    ws.append(["KM total:", 0.45833333333])
+    ws.append(["DATA", "INICIO", "FIM", "ATEND", "CODIGO", "CLIENTE", "ENDERECO", "PEDIDO"])
+    ws.append([datetime(2026, 11, 26, 11, 3, 27), time(11, 0), datetime(2026, 11, 26, 11, 3, 27),
+               time(0, 3, 27), "123456", "LOJA A", endereco, 46352.46072916667])
+    org, dst = tmp_path / "o.xlsx", tmp_path / "d.xlsx"
+    wb.save(org)
+    return org, dst
+
+
+def test_RN_VIS_007_ponta_a_ponta_datas_e_horas_passam_no_cron_e_na_web(web_visitas, tmp_path):
+    import re
+    import zipfile
+    org, dst = _espelho_e2e(tmp_path, "RUA FICTICIA 10")
+    rel = vn.filtrar_espelho(org, dst)                       # limpeza padrão do cron (relatorios_nucleo)
+    assert rel["achados"] == []
+    dados = dst.read_bytes()
+    assert web_visitas.achar_no_excel(dados) == []
+    # o cenário reproduz o falso positivo: o serial está no XML e o padrão antigo do CPF cru casava com ele
+    with zipfile.ZipFile(dst) as z:
+        xml = "".join(z.read(n).decode("utf-8") for n in z.namelist() if n.startswith("xl/worksheets/"))
+    assert "46352.46072916667" in xml
+    assert re.search(r"(?<!\d)\d{11}(?!\d)", "46352.46072916667")
+
+
+def test_RN_VIS_007_ponta_a_ponta_cpf_cru_em_texto_livre_recusado_nos_dois(web_visitas, tmp_path):
+    org, dst = _espelho_e2e(tmp_path, "RUA FICTICIA 10 CPF 12345678901")
+    rel = vn.filtrar_espelho(org, dst)
+    assert {(a["coluna"], a["tipo"]) for a in rel["achados"]} == {("ENDERECO", "cpf")}
+    assert ("cpf", "") in web_visitas.achar_no_excel(dst.read_bytes())
 
 
 def test_RN_VIS_007_tipos_achado_iguais_e_na_mesma_ordem(web_visitas):
