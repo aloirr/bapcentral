@@ -142,7 +142,7 @@ def criar_app() -> FastAPI:
         if request.url.path.startswith("/static/fontes/"):
             r.headers["Cache-Control"] = "public, max-age=31536000, immutable"      # a Inter hospedada (MC-0020) não muda
         r.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+            "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
         return r
 
     @app.exception_handler(Redireciona)

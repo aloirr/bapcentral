@@ -183,3 +183,8 @@ def test_pagina_da_parcial_mostra_a_hora_do_pacote_e_o_selo_so_quando_velho(admi
 
 def test_colunas_ocultas_so_no_excel_o_pdf_segue_legivel(com_parciais):
     assert b"TOM SLA" not in com_parciais.get("/farol/pl_entregas/exportar?aba=entregas&formato=pdf").content
+
+
+def test_csp_da_parcial_aceita_blob_na_imagem(com_parciais):
+    csp = com_parciais.get("/farol/pv_pedidos/parcial").headers["content-security-policy"]
+    assert "img-src 'self' blob:" in csp and "default-src 'self'" in csp and "frame-ancestors 'none'" in csp

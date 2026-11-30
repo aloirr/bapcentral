@@ -16,20 +16,24 @@
   var pronto = fetch(cop.dataset.url, { credentials: 'same-origin' })
     .then(function (r) { if (!r.ok) throw new Error('http'); return r.blob(); });
   var img = document.querySelector('figure.parcial img[data-src]');
-  pronto.then(function (b) { if (img) img.src = URL.createObjectURL(b); })      // a mesma resposta serve à imagem
-    .catch(function () { if (img) img.src = img.dataset.src; });               // sem blob, o <img> carrega o PNG sozinho
-  function copiar() {                                  // síncrono no clique (Safari); sem Promise no ClipboardItem, usa o blob
+  function direto() { if (img) { img.onerror = null; img.src = img.dataset.src; } }      // uma vez só, sem laço
+  if (img) img.onerror = direto;                                                        // o blob não carregou: o PNG direto
+  pronto.then(function (b) { if (img) img.src = URL.createObjectURL(b); })              // a mesma resposta serve à imagem
+    .catch(direto);                                                                     // sem blob, o <img> carrega o PNG sozinho
+  function copiaBlob() {                                // plano B: o blob já baixado no lugar da promise
+    return pronto.then(function (b) { return navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); })
+      .then(function () { return true; });
+  }
+  function copiar() {                                   // síncrono no clique (Safari); sem Promise no ClipboardItem, usa o blob
     if (!(navigator.clipboard && window.ClipboardItem)) return Promise.resolve(false);
-    var ok = function () { return true; };
     try {
-      return navigator.clipboard.write([new ClipboardItem({ 'image/png': pronto })]).then(ok).catch(function () {
-        return pronto.then(function (b) { return navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); }).then(ok);
-      });
+      return navigator.clipboard.write([new ClipboardItem({ 'image/png': pronto })])
+        .then(function () { return true; }).catch(copiaBlob);
     } catch (e) {
-      return pronto.then(function (b) { return navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); }).then(ok);
+      return copiaBlob();
     }
   }
-  function recurso(blob) {                              // copiar e, se não der, baixar
+  function recurso() {                              // copiar e, se não der, baixar
     return copiar().catch(function () { return false; }).then(function (ok) {
       if (ok) { avisa('copiada'); return; }
       if (bai) { bai.click(); avisa('baixada'); } else avisa('falha');
@@ -52,10 +56,10 @@
         .then(function () { avisa('enviada'); })
         .catch(function (e) {
           if (e && e.name === 'AbortError') return;     // a pessoa cancelou: não é erro
-          recurso(blobPng);                             // NotAllowedError etc.: copiar e, por fim, baixar
+          recurso();                             // NotAllowedError etc.: copiar e, por fim, baixar
         });
       return;
     }
-    recurso(blobPng);
+    recurso();
   });
 })();
