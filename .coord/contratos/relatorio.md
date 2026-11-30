@@ -808,7 +808,7 @@ Visita não tem recorte por estado (RN-GER-006: a tabela não traz a UF do clien
 | `AVISO_SUPERVISORES_CORTADOS` | o robô, em `avisos` do `vc_painel` ou do `mes_anterior` (§10.14.1) | `Filtro por supervisor só com os 30 primeiros. Veja os outros no PC.` |
 | `AVISO_SUPERVISOR_FORA` | o robô, em `avisos` do `vc_painel` ou do `mes_anterior` (§10.14.5) | `Filtro por supervisor fora desta atualização ({motivo}). Veja no PC.` `{motivo}` = `pacote grande`, `tempo` ou `falha` |
 | `AVISO_MES_ANTERIOR_FORA` | o robô, em `avisos` do `vc_painel` (§10.14.5) | `Mês anterior fora desta atualização ({motivo}). Veja no PC.` `{motivo}` como acima |
-| `AVISO_MES_ANTERIOR_HORA` | o robô, em `avisos` do `mes_anterior` (§10.14.5) | `Mês anterior montado às {HH}h{MM}.` (hora de Manaus) |
+| `AVISO_MES_ANTERIOR_HORA` | a web, a partir de `mes_anterior.montado_em` (§10.14.1, §10.14.5): o carimbo da faixa do mês anterior mostra a data e a hora (Manaus) e o texto completo vai no `title` do carimbo, nunca numa linha solta no corpo | `Mês anterior montado em {DD}/{MM} às {HH}h{MM}.` (hora de Manaus) |
 | `AVISO_FILTRO_NAO_VALE` | a web, na aba que não segue o filtro e no cabeçalho do Excel dela (§10.14.1, §10.14.3) | `BAP inteira: o filtro não vale nesta aba.` |
 
 **Ordem dos avisos do farol** (decisão do gerente, achado 13; o robô grava `avisos` já nesta ordem, nos três `rid`):
@@ -1775,6 +1775,7 @@ relatorios["vc_painel"] = {
 | `ano`, `mes` | `int` | o mês anterior ao `ano`/`mes` do topo do pacote, por `painel_diretor._mes_ant(ano, mes)` (a função que já existe; o robô não cria outra) |
 | `fechado` | `true` | sempre `true`: o mês acabou (a web não mostra "hoje", "até agora" nem projeção). A web recusa só o `mes_anterior` (o resto do `vc_painel` fica) se vier `false`, ou se `(ano, mes)` não for **exatamente** o mês anterior ao do topo do pacote (`(ano, mes - 1)`, ou `(ano - 1, 12)` quando o topo é JAN) |
 | `rotulo` | `str` | `"<MMM>/<AAAA>"` (ex.: `"OUT/2026"`; MMM de `relatorios_nucleo.MESES_CURTOS`). A web compõe com ele o título, o seletor de mês e o cabeçalho do Excel |
+| `montado_em` | `str` ISO 8601 com fuso de Manaus (`-04:00`) | **obrigatória** no `mes_anterior`: a hora em que o robô montou o mês anterior (a do JSON do cache diário, §10.14.5), não o `gerado_em` do pacote. A web a mostra como carimbo da faixa, com `AVISO_MES_ANTERIOR_HORA` (§10.7.6) no `title`. Sem ela, ou fora do formato, a web recusa só o `mes_anterior` |
 | `abas` | igual a `vc_painel.abas` | `selecionar_abas_web` do `vc_painel` montado com `params = {ANO, MÊS: mês anterior}`, com os `recortes` por estado de `recortes_por_uf` |
 | `paineis` | igual a `vc_painel.paineis` | `selecionar_paineis_web` desse `vc_painel`, com `recortes[UF]` de `montar_por_uf_web` no mesmo mês |
 | `avisos` | `list[str]` | opcional, como no `vc_painel` |
@@ -1783,6 +1784,7 @@ relatorios["vc_painel"] = {
 - **Sem `mes_anterior` aninhado:** a web recusa o `mes_anterior` que trouxer um.
 - **Pedido futuro (depois da T-0060, que mexe no Painel agora):** ao modulo-farois, tornar pública a `painel_diretor._mes_ant` e tirar a cópia `painel_cartoes._mes_ant`. Até lá o robô chama a `painel_diretor._mes_ant`.
 - **Mês fechado** é o que o núcleo já faz com um `MÊS` passado: a projeção é o próprio real (RN-GER-007).
+- **Legenda dos cartões RRM no mês fechado:** o `como_ler` e as legendas dos cartões de `mes_anterior.abas` vêm do `montar` do PC no mês passado, sem "projeção". A web não reescreve legenda. Se uma legenda do mês fechado trouxer "projeção", o ajuste é no núcleo (T-0060), e o `test_RN_GER_007_mes_anterior_fechado_sem_hoje` do robô confere.
 - **Histórico do Diretor:** montar o mês anterior **não** grava o `painel_diretor_hist.json`. O `painel_diretor.calcular` só grava quando o mês do corte é o mês de hoje (bloco "historico", condição `corte.month == hoje.month`). O robô não precisa de parâmetro novo; o teste do robô confirma que o arquivo não muda (conteúdo) depois de montar o mês anterior.
 - **Número do Diretor:** o mês anterior na web bate com o `vc_painel` do PC no mesmo mês (definição de pronto), porque é o mesmo `montar`.
 
@@ -1846,7 +1848,7 @@ relatorios["vc_painel"] = {
 1. `WEB_PAINEL_POR_SUPERVISOR = True`: o `por_supervisor` do mês atual em toda rodada (+ ≈ 2 min).
 2. `WEB_PAINEL_MES_ANTERIOR = True`: o `mes_anterior` inteiro (com estados e supervisores) é **montado 1 vez por dia**, na primeira rodada do dia, e guardado pelo robô num JSON local, já na forma do pacote (sem callable), numa pasta de cache do PC fora do repositório. As outras rodadas do dia reaproveitam o JSON. Assim o custo extra fica em ≈ 2 min na rodada comum e ≈ 7 min na primeira.
    - **Chave do cache:** `(dia de Manaus, ano, mes, WEB_PAINEL_MES_ANTERIOR_MARCA, versao_contrato)`, gravada dentro do JSON. `WEB_PAINEL_MES_ANTERIOR_MARCA` é uma constante de texto do robô (ex.: `"t0039-1"`), trocada sempre que muda a forma do `mes_anterior` ou a regra que o monta (como a marca na assinatura do bloco do cache do núcleo). Qualquer parte diferente, JSON ilegível ou sem a chave: o robô refaz. O JSON é dado do próprio robô, nunca pickle.
-   - **Defasagem aceita:** se a base do mês anterior mudar no dia (NF ou devolução lançada tarde no ERP), o `mes_anterior` da web fica atrás do PC até a primeira rodada do dia seguinte. Para a tela mostrar isso, o robô põe `AVISO_MES_ANTERIOR_HORA` (§10.7.6) nos `avisos` do `mes_anterior`.
+   - **Defasagem aceita:** se a base do mês anterior mudar no dia (NF ou devolução lançada tarde no ERP), o `mes_anterior` da web fica atrás do PC até a primeira rodada do dia seguinte. Para a tela mostrar isso, o robô grava `mes_anterior.montado_em` (§10.14.1), e a web mostra o carimbo com `AVISO_MES_ANTERIOR_HORA` (§10.7.6). O robô não põe esse texto em `avisos`.
 3. **Trava de tempo:** se a montagem extra do Painel (supervisores + mês anterior) passar de 10 min na rodada, o robô para o que falta e manda o pacote sem essa parte, com o aviso do corte (abaixo, `{motivo}` = "tempo"). O mês atual nunca espera o mês anterior.
 4. Falha em qualquer `montar` extra: a chave (ou o supervisor) fica fora e o pacote segue (log como na §10.14.4).
 
@@ -1871,7 +1873,7 @@ relatorios["vc_painel"] = {
   - `test_supervisores_acima_de_30_corta_e_avisa`;
   - `test_log_sem_nome_de_supervisor`.
 - **Web:**
-  - pacote sem as chaves continua válido; chave nova inválida sai sozinha; `mes_anterior` fora do mês exatamente anterior sai; `por_supervisor` com aba fora das 6 ou `so_bap` sai;
+  - pacote sem as chaves continua válido; chave nova inválida sai sozinha; `mes_anterior` fora do mês exatamente anterior ou sem `montado_em` sai; o `montado_em` aparece só no carimbo da faixa, com o texto no `title`; `por_supervisor` com aba fora das 6 ou `so_bap` sai;
   - supervisor e estado exclusivos;
   - o Excel tem os cartões da tela: aba RRM com estado = `recortes.uf[UF].cartoes` (nunca o `kpis_export`); aba que não segue o filtro (§10.14.1) = cabeçalho com `AVISO_FILTRO_NAO_VALE`, sem o nome do filtro; painel com `tabela`, `placar`, `barras` e `hbarras`;
   - o Excel não leva `tabelas` `so_exportar` nem nome de supervisor no nome do arquivo.
