@@ -1764,10 +1764,19 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
   - Os anexos no pior caso: `pdfs_pessoas` 12.000.000 + `rh_export` 3.000.000 = 15.000.000 caracteres, mais menos de 20 KB de chaves e rótulos.
   - Sobram cerca de 10.145.000 bytes para o farol sem anexos. O `FAROL_JSON_MAX` do site (10 MiB = 10.485.760) **sozinho não garante**.
   - **O teto que garante é o do robô:** `WEB_FAROL_TETO_MB = 8` (8 MiB = 8.388.608 bytes, §10.8.7), medido no JSON do `vc_meta` sem anexos. Total no pior caso: cerca de 23,4 MB, com cerca de 1,7 MB de folga.
-  - **Cortes no robô (como o `e06c495` faz):**
-    - **anexo acima do próprio teto:** sai só ele, com uma linha no log (o corte de anexos do §10.8.7);
-    - **pacote grande demais:** no **passo 0** do `bap_automation._cortar_pacote_web`, o mesmo das imagens das parciais e antes de qualquer corte de tabela, o `rh_export` e o `pdfs_pessoas` saem **juntos**. Isso fica só no log: sem aviso no farol, sem nome e sem número.
+  - **Anexo acima do próprio teto:** sai só ele, com uma linha no log (o corte de anexos do §10.8.7).
   - No formato 2, cada anexo dentro do próprio teto e o farol sem anexos dentro dos 8 MiB do §10.8.7 garantem o `FAROL_CORPO_MAX` pela conta acima.
+- **Ordem de corte do pacote acima do teto** (`bap_automation._cortar_pacote_web`, `WEB_PACOTE_TETO_MB`; decisão do gerente sênior de 30/11, com o formato 1 em cerca de 19,1 MB de 20):
+  - **Como corta:** um passo de cada vez, medindo o pacote de novo depois de cada um; para no primeiro passo em que o pacote cabe.
+  - **A ordem:**
+    1. **(a)** sai o `pdfs_pessoas` (só log);
+    2. **(b)** sai o `rh_export` (só log);
+    3. **(c)** só então saem as parciais em imagem dos faróis, como hoje (`AVISO_PARCIAIS_FORA`);
+    4. depois, os demais passos atuais (§10.7.8 e §10.8.7).
+  - **Prioridade:** as parciais de Pedidos, Visita e Entregas e o envio por e-mail da Meta (`envio_parcial`, §10.15.3) ficam até o fim.
+  - **Os logs** dos passos (a) e (b) não levam aviso no farol, nome nem número.
+  - **Com a T-0039 no `main`:** os extras do Painel (§10.14) saem **antes** do passo (a).
+  - Este item **substitui** o "passo 0 com os dois anexos juntos" do `e06c495`.
 - **Rótulos:** valem para o `rotulo` e para cada `itens[].rotulo` as mesmas proibições do `rh_export`: nenhum `@` e nenhuma sequência de 8 dígitos ou mais depois de tirar `.`, `-`, espaço e parênteses. Sem CPF/CNPJ, e-mail ou telefone (regra 6).
 - **No PC (robô):**
   - `ctx` com `params_farol_web("vc_meta", ano, mes)`;
@@ -1798,7 +1807,10 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
 
 - **Botão "Enviar parcial":**
   - fica na barra fixa do rodapé do Farol de Metas e na página `/farol/vc_meta/pdfs` (regra 12), só para `admin` e `gerente`;
-  - `POST /farol/vc_meta/envio` (sessão + CSRF, como as edições) com confirmação na tela ("Enviar a parcial de <mês> para N pessoas com e-mail cadastrado?");
+  - **depende da chave `envio_parcial`, não do anexo:** o botão aparece e o POST é aceito quando o `vc_meta` do lote vigente tem a chave `envio_parcial` (§10.15.3). Sem a chave (robô antigo ou chave inválida), o botão fica escondido e o POST responde 409. O anexo `pdfs_pessoas` não conta para isso;
+  - `POST /farol/vc_meta/envio` (sessão + CSRF, como as edições), com confirmação na tela:
+    - com o anexo `pdfs_pessoas`: "Enviar a parcial de <mês> para N pessoas com e-mail cadastrado?";
+    - sem o anexo (cortado ou ausente): "Enviar a parcial de <mês> para cada colaborador com e-mail cadastrado?". O "PDF de cada pessoa" (botão e página) só aparece com o anexo;
   - **não duplica:** com um pedido do mesmo `mes` ainda sem confirmação do robô, a web responde 409 e a tela mostra "Já há um envio pedido para este mês, aguardando o PC";
   - depois de confirmado, um pedido novo do mesmo mês é aceito (reenvio consciente).
 - **Registro na fila** (arquivo só de acréscimo, no padrão da `edicoes.Fila`):
@@ -1849,15 +1861,16 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
 
 | Chave | Regra |
 |---|---|
-| `ultimo` | o último pedido que o robô começou (qualquer mês); ausente = nenhum ainda |
+| `ultimo` | o último pedido que o robô começou (qualquer mês), ou `null` quando nunca houve envio |
 | `id`, `pedido_em`, `login_pediu` | copiados do registro da fila (`id`, `quando`, `login`) |
 | `feito_em` | ISO 8601 de Manaus, quando o robô terminou; `null` com `em_andamento` |
 | `status` | `"em_andamento"` (o robô gravou o `id` e ainda não terminou; as contagens vão em 0), `"enviado"` (todos), `"parcial"` (algum na lista de erros do `enviar`), `"falha"` (nenhum enviado, ou interrompido) ou `"sem_outlook"`. A web aceita os cinco; outro valor = ignora a chave |
 | `enviados`, `sem_email`, `falhas` | `int` ≥ 0: os enviados pelo Outlook, os destinatários sem e-mail cadastrado e os erros |
 
+- **Sempre presente:** o robô novo manda a chave **em todo** `vc_meta`, com `{"ultimo": null}` quando nunca houve envio, e ela **nunca é cortada** (nem no teto do farol nem no do pacote). A presença dela no lote vigente é o que liga o "Enviar parcial" (§10.15.2).
 - Sem nome, e-mail ou lista de pessoas.
-- **Quem vê:** a web mostra a linha ("Último envio: 30/11 09h31 · 27 enviados · 2 sem e-mail") só para admin e gerente, na página `/farol/vc_meta/pdfs`, junto com o pedido em espera, se houver.
-- **Inválida:** a web ignora a chave e aceita o farol.
+- **Quem vê:** só admin e gerente veem a linha "Último envio: 30/11 09h31 · 27 enviados · 2 sem e-mail" e o pedido em espera, se houver. Ela aparece na confirmação do "Enviar parcial" e, com o anexo, na página `/farol/vc_meta/pdfs`.
+- **Inválida:** a web ignora a chave e aceita o farol. Sem a chave válida, o botão fica escondido e o POST responde 409.
 
 #### 10.15.4 Anexo `rh_export` no `vc_meta` (o Exportar para o RH, só admin e gerente)
 
@@ -1910,6 +1923,8 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
    - `test_envio_parcial_idempotente_pelo_id` (inclui o `em_andamento` não reenviado);
    - `test_envio_parcial_409_pendente_mesmo_mes`;
    - `test_envio_parcial_sem_outlook_nao_abre_janela`;
+   - `test_corte_pacote_ordem_pdfs_rh_parciais` (um passo por vez, para quando cabe; o `envio_parcial` nunca sai);
+   - `test_enviar_parcial_depende_da_chave_envio_parcial` (sem a chave: botão escondido e 409; sem `pdfs_pessoas`: botão presente e o texto "para cada colaborador com e-mail cadastrado");
    - a validação: `%PDF`, `PK`, tetos, `id` `pNN` e rótulo sem documento.
 
 #### 10.15.6 Etapa 2 (depois)
