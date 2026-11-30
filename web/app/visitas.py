@@ -72,6 +72,7 @@ TELA_MUDOU_SEGUIDAS = 2
 
 _PC = "Use o Atualizar visitas do PC"
 _RETOMA = "o admin retoma aqui depois"
+TIPO_EM_PT = {"email": "e-mail", "cnpj": "CNPJ", "cpf": "CPF", "telefone": "telefone", "formato": "um valor fora do formato"}
 _PC_RETOMA = f"{_PC}; {_RETOMA}"       # pausa: o texto de ação num lugar só
 _CONF = f"A Máxima pediu uma confirmação. {_PC_RETOMA}."
 _CONFIG = "A atualização pelo site está desligada por configuração. Avise o Alexandre."
@@ -87,7 +88,7 @@ CODIGOS = {
     "MAXIMA_CONFIRMACAO": ("erro", _CONF),
     "MAXIMA_CAPTCHA": ("erro", _CONF),
     "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site. {_PC_RETOMA}."),
-    "DADO_PESSOAL": ("erro", f"O Espelho da Máxima trouxe um dado que o site não pode guardar (coluna: {{c}}). {_PC}; o admin retoma aqui com o número do recado do Alexandre."),
+    "DADO_PESSOAL": ("erro", f"O Espelho da Máxima trouxe{{q}}; o site não guarda esse dado. {_PC}; o admin retoma aqui com o número do recado do Alexandre."),
     "MAXIMA_FORA": ("erro", "A Máxima não respondeu. {t}"),
     "TELA_MUDOU": ("erro", f"A tela da Máxima mudou. {_PC} por enquanto."),
     "NAVEGADOR_FALHOU": ("erro", "O navegador do site parou. {t}"),
@@ -125,11 +126,14 @@ RE_ROTULO = re.compile(r"^[A-Z0-9% ]{1,40}$")
 RE_SHA = re.compile(r"^[0-9a-f]{64}$")
 RE_PASTA_MAL = re.compile(r"[\\/\x00-\x1f\x7f]|\.\.")
 RE_NOME_ARQ = re.compile(r"^VISITA-(?P<pasta>.+)-(?P<d>\d{2})-(?P<m>\d{2})-(?P<a>\d{4})-\d{2}-\d{2}(?:-\d+)?\.xlsx$")
-# varredura (RN-VIS-007): a mesma rede do cron (contrato §3.6), repetida aqui antes de gravar
+# varredura (RN-VIS-007): a mesma rede do cron (contrato §3.6), repetida aqui antes de gravar. Padrão IDÊNTICO ao de
+# `visitas_nucleo._RX_CPF/_RX_CNPJ` (o teste de paridade confere). O ramo cru (11 ou 14 dígitos) não vale colado a
+# outro dígito nem a uma fração decimal: data e hora do Excel são número com ponto (`46352.46072916667`) e os dígitos
+# depois do ponto não são CPF.
 RE_PESSOAL = {
     "email": re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"),
-    "cnpj": re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)\d{14}(?!\d)"),
-    "cpf": re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)\d{11}(?!\d)"),
+    "cnpj": re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)(?<!\d[.,])\d{14}(?!\d)(?![.,]\d)"),
+    "cpf": re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)"),
     "telefone": re.compile(r"\(?\d{2}\)?\s?9?\d{4}-\d{4}|\(\d{2}\)\s?\d{8,9}"),
 }
 # colunas do Espelho que nunca saem do contêiner (contrato §3.6): o rótulo no Excel é motivo de recusa
@@ -399,17 +403,28 @@ def decodificar_arquivos(corpo: dict) -> tuple[list[tuple[int, bytes]], list[str
     return out, er[:10]
 
 
+def _trecho_dado_pessoal(d: date | None, achados: list) -> str:
+    """O trecho da pausa por DADO_PESSOAL: o dia e o TIPO do que apareceu (nunca o valor). "CELULA" é o rótulo fixo do
+    lote recusado, não uma coluna: sem coluna real o texto diz só "uma célula"."""
+    a = achados[0] if achados and isinstance(achados[0], dict) else {}
+    tipo = TIPO_EM_PT.get(a.get("tipo"), "dado pessoal")
+    col = a.get("coluna") or ""
+    quando = f", no dia {dia_br(dia_ymd(d))}," if d else ""
+    o_que = f"uma célula que parecia {tipo}" if col in ("", "CELULA") else f"dado que parecia {tipo} na coluna {col}"
+    return f"{quando} {o_que}" if quando else f" {o_que}"
+
+
 def texto_do_codigo(codigo: str, r: dict) -> str:
     """O texto da tela para uma rodada do `rodadas.jsonl` (sem nome de vendedor nem de cliente)."""
     _, modelo = CODIGOS.get(codigo, ("erro", "Código desconhecido."))
-    dias = r.get("dias_faltando") or r.get("dias") or []
+    dias = r.get("dias_faltando") or r.get("dias") or ([r["dia"]] if r.get("dia") else [])
     d = dia_valido(dias[0]) if dias else None
     achados = r.get("achados") or []
     n = int(r.get("erros_vendedor") or 0)
     prox = r.get("proxima") or ""
     return modelo.format(
         h=hhmm_h(_dt(r.get("em"))), d=dia_br(dia_ymd(d)) if d else "?",
-        n=f"{n} vendedor" + ("es" if n != 1 else ""), c=(achados[0].get("coluna") if achados else "") or "?",
+        n=f"{n} vendedor" + ("es" if n != 1 else ""), q=_trecho_dado_pessoal(d, achados) if codigo == "DADO_PESSOAL" else "",
         t=f"Tentamos de novo às {prox}." if prox else "Tente mais tarde.").strip()
 
 
@@ -1046,14 +1061,30 @@ class Visitas:
             txt = "Entrando na Máxima"
         return txt + (f" ({ra.get('feitos') or 0} de {ra['total']})" if ra.get("total") else "")
 
-    @staticmethod
-    def _texto_pausa(e: dict, rod: list[dict]) -> str:
+    def _evento_da_pausa(self, codigo: str) -> dict:
+        """O último evento do `rodadas.jsonl` com o código da pausa (inclui o LOTE_RECUSADO, que não é rodada fechada)."""
+        try:
+            linhas = (self.pasta / "rodadas.jsonl").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return {}
+        for ln in reversed(linhas):
+            try:
+                r = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("codigo") == codigo:
+                return r
+        return {}
+
+    def _texto_pausa(self, e: dict, rod: list[dict]) -> str:
         p = e["pausado"]
         if not p:
             return ""
-        ref = next((r for r in rod if r["codigo"] == p["codigo"]), {})
+        ref = self._evento_da_pausa(p["codigo"]) or next((r for r in rod if r["codigo"] == p["codigo"]), {})
         return texto_do_codigo(p["codigo"], {"em": p["desde"], "fase": e["falhas_seguidas"].get("fase"),
-                                             "achados": ref.get("achados")})
+                                             "achados": ref.get("achados"),
+                                             "dias_faltando": ref.get("dias_faltando"), "dias": ref.get("dias"),
+                                             "dia": ref.get("dia")})
 
     def saude(self, agora_: datetime | None = None) -> dict:
         """Bloco `visitas` do /saude: estado sem dado sensível (contrato §4.5)."""

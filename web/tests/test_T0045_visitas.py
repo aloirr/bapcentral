@@ -916,3 +916,69 @@ def test_RN_VIS_004_mensagem_de_outra_acao_nao_apaga_o_texto_do_pedido_sem_dia(v
     admin.post("/visitas/atualizar", data={"csrf": csrf, "de": "2026-11-24", "ate": "2026-11-25"})
     outra = admin.post("/visitas/diagnostico", data={"csrf": csrf}, follow_redirects=True).text
     assert "Diagnóstico pedido." in outra and "Pedido de 24/11 a 25/11: nada a baixar." in outra
+
+
+# ---------------------------------------------------------------- T-0065: data e hora do Excel não são CPF (RN-VIS-007)
+def _xlsx_numeros(celulas):
+    """Excel de verdade (openpyxl) com as células dadas; o `<v>` de data e hora vira o serial do Excel."""
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for k, c in enumerate(celulas, 1):
+        ws.cell(row=k, column=1, value=c)
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def _lote_com(rid, ex):
+    return lote(rid, mudar=lambda c: c["arquivos"][0].update(sha256=hashlib.sha256(ex).hexdigest(), bytes=len(ex),
+                                                              b64=base64.b64encode(ex).decode()))
+
+
+def test_RN_VIS_007_data_e_hora_do_excel_nao_sao_dado_pessoal():
+    ex = _xlsx_numeros([datetime(2026, 11, 26, 11, 3, 27), datetime(2026, 11, 27, 6, 30, 0), 0.45833333333,
+                        46352.46072916667, 46352.0, "RCA", 12.5])
+    folha = zipfile.ZipFile(io.BytesIO(ex)).read("xl/worksheets/sheet1.xml").decode()
+    assert re.search(r"<v>\d{5}\.\d{11}</v>", folha)                    # o serial com 11 dígitos depois do ponto está lá
+    assert visitas.achar_no_excel(ex) == []
+
+
+def test_RN_VIS_007_cpf_e_cnpj_de_verdade_continuam_pegos():
+    assert visitas.achar_no_excel(_xlsx_numeros([12345678901])) == [("cpf", "")]
+    assert visitas.achar_no_excel(_xlsx_numeros(["123.456.789-09"])) == [("cpf", "")]
+    assert visitas.achar_no_excel(_xlsx_numeros([12345678000195])) == [("cnpj", "")]
+    assert visitas.achar_no_excel(_xlsx_numeros(["12.345.678/0001-95"])) == [("cnpj", "")]
+
+
+def test_RN_VIS_007_lote_com_data_e_hora_no_espelho_nao_pausa(v, relogio):
+    r = conceder(v).json()
+    ex = _xlsx_numeros(["RCA", datetime(2026, 11, 26, 11, 3, 27), 0.45833333333, 46352.46072916667])
+    x = enviar(v, r["id"], _lote_com(r["id"], ex))
+    assert x.status_code == 200, x.text
+    assert v.get("/api/visitas/trabalho", headers=H).json()["pausado"] is None
+
+
+def test_RN_VIS_007_pausa_diz_o_dia_e_o_tipo_sem_o_valor(v, admin, relogio):
+    r = conceder(v).json()
+    valor = "123.456.789-09"
+    x = enviar(v, r["id"], lote(r["id"], textos=("RCA", "CLIENTE", valor)))
+    assert x.status_code == 422
+    t = admin.get("/visitas/atualizar").text
+    assert "trouxe, no dia 26/11, uma célula que parecia CPF; o site não guarda esse dado." in t
+    assert "CELULA" not in t and valor not in t and "12345678909" not in t and "coluna:" not in t
+    texto = visitas.texto_do_codigo("DADO_PESSOAL", {"dia": "20261126", "achados": [{"coluna": "CELULA", "tipo": "cpf", "n": 1}]})
+    assert texto.startswith("O Espelho da Máxima trouxe, no dia 26/11, uma célula que parecia CPF;")
+    assert texto.endswith(f"{visitas._PC}; o admin retoma aqui com o número do recado do Alexandre.")
+
+
+def test_RN_VIS_007_texto_da_pausa_por_tipo_e_por_coluna_real():
+    f = visitas.texto_do_codigo
+    col = f("DADO_PESSOAL", {"dias_faltando": ["20261126"], "dias": ["20261101"],
+                             "achados": [{"coluna": "KM DIST", "tipo": "formato", "n": 1}]})
+    assert "trouxe, no dia 26/11, dado que parecia um valor fora do formato na coluna KM DIST;" in col
+    for tipo, nome in (("email", "e-mail"), ("cnpj", "CNPJ"), ("cpf", "CPF"), ("telefone", "telefone")):
+        txt = f("DADO_PESSOAL", {"dias": ["20261126"], "achados": [{"coluna": "CELULA", "tipo": tipo}]})
+        assert f"uma célula que parecia {nome};" in txt
+    sem_dia = f("DADO_PESSOAL", {"achados": [{"coluna": "CELULA", "tipo": "cpf"}]})
+    assert sem_dia.startswith("O Espelho da Máxima trouxe uma célula que parecia CPF; o site") and "no dia" not in sem_dia
