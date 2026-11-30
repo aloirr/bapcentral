@@ -839,7 +839,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 @media(prefers-reduced-motion:no-preference){.u-farois[open]>form{animation:f-abre .16s ease-out}}
 @keyframes f-abre{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 
-/* T-0039 (simulação): filtros da faixa do Painel (mês, supervisor, estado), rodapé fixo e última linha de cartões esticada */
+/* T-0039: filtros da faixa do Painel (mês, supervisor, estado), rodapé fixo e última linha de cartões esticada */
 .bc3-filtros{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .bc3-filtros .bc3-uf{margin-left:0}
 .bc3-sel{margin:0;padding:0;display:flex;background:none;border:0;box-shadow:none}

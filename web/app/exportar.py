@@ -16,7 +16,7 @@ from datetime import date, datetime
 from io import BytesIO
 from xml.sax.saxutils import escape
 
-from . import marca
+from . import marca, pacotes
 from .render import RE_DATA
 
 MAX_LINHAS_PDF = 3000                      # a tabela é para olhar; o resto vai no Excel
@@ -201,7 +201,7 @@ def xlsx(tabelas: list[dict]) -> bytes:
     return buf.getvalue()
 
 
-# ------------------------------------------------------------------ Painel Executivo (T-0039, simulação)
+# ------------------------------------------------------------------ Painel Executivo (T-0039, contrato §10.14.3)
 _SIT = {"ok": "BOM", "atencao": "ATENÇÃO", "alerta": "RUIM"}
 # Textos do §10.7.6 do contrato (uma constante só, usada na tela e no cabeçalho do Excel)
 AVISO_FILTRO_NAO_VALE = "BAP inteira: o filtro não vale nesta aba."
@@ -220,7 +220,7 @@ def painel_para_xlsx(rel: dict, aba: str, vi: dict, uf: str, gerado_em: str = ""
     pn = (rel.get("paineis") or {}).get(aba)
     a = rrm or pn or {}
     mes = f"{vi['rotulo_ant']} (fechado)" if vi["fechado"] else vi["rotulo"]
-    segue_sup = bool(vi["sup"]) and aba in ("resumo", "faturamento", "volume", "positivacao", "itens", "markup")   # as que seguem o supervisor
+    segue_sup = bool(vi["sup"]) and aba in pacotes.PAINEIS_SUPERVISOR                       # as que seguem o supervisor
     so_bap = bool(pn and pn.get("so_bap"))                       # painel só da BAP: não segue estado nem supervisor
     if uf and so_bap:
         uf = ""

@@ -123,6 +123,8 @@ def test_T0039_supervisor_sem_entrada_em_por_supervisor_sai_da_lista():
     lambda m: m.update(ano=2026, mes=11, rotulo="NOV/2026"),                      # é o próprio mês do pacote
     lambda m: m.pop("montado_em"),
     lambda m: m.update(montado_em="ontem"),
+    lambda m: m.update(montado_em="2026-11-30T06:12:00"),                          # sem fuso
+    lambda m: m.update(montado_em="2026-11-30T06:12:00+00:00"),                    # fuso que não é o de Manaus
     lambda m: m.update(rotulo="OUT/26"),
     lambda m: m.update(mes_anterior={"fechado": True}),                           # aninhado
     lambda m: m["abas"].pop("resultado"),
@@ -181,14 +183,14 @@ def test_T0039_seletor_de_mes_usa_o_rotulo_e_o_fechado_leva_selo_e_carimbo_unico
     assert not re.search(r'<p class="aviso[^>]*>[^<]*montado', _corpo(ant))              # nunca numa linha solta do corpo
 
 
-def test_T0039_mes_fechado_sem_hoje_e_sem_projecao(com_painel39):
+def test_RN_GER_007_T0039_mes_fechado_sem_hoje_e_sem_projecao(com_painel39):
     c = _corpo(com_painel39.get("/painel?mes=ant").text)
     assert "FATURAMENTO LÍQUIDO" in c and "R$ 1,48 mi" in c
     assert "proj" not in c.lower() and "hoje" not in c.lower() and ">MTD<" not in c
     assert "real ÷ meta" in c and "set" in c and "ago" in c and "jul (bench.)" in c       # comparações vêm do PC (set/ago/jul)
 
 
-def test_T0039_mes_fechado_tem_o_seletor_de_estado_do_mes_anterior(com_painel39):
+def test_RN_GER_006_T0039_mes_fechado_tem_o_seletor_de_estado_do_mes_anterior(com_painel39):
     h = com_painel39.get("/painel?mes=ant").text
     assert 'aria-label="Filtro por estado"' in h and re.search(r'href="/painel\?[^"]*(uf=AM[^"]*mes=ant|mes=ant[^"]*uf=AM)', h)
     c = _corpo(com_painel39.get("/painel?mes=ant&uf=AM").text)
@@ -207,7 +209,7 @@ def test_T0039_supervisor_vai_pelo_indice_e_o_nome_nunca_na_url(com_painel39):
     assert "SUP" not in _corpo(com_painel39.get("/painel?aba=faturamento&sup=9").text)             # índice fora da lista: ignorado
 
 
-def test_T0039_supervisor_esconde_o_estado_e_estado_desliga_o_supervisor(com_painel39):
+def test_RN_GER_006_T0039_supervisor_esconde_o_estado_e_estado_desliga_o_supervisor(com_painel39):
     com_sup = com_painel39.get("/painel?aba=faturamento&sup=1").text
     assert 'aria-label="Filtro por estado"' not in com_sup and "bc3-uf-off" not in com_sup           # escondido, não aceso
     com_uf = com_painel39.get("/painel?aba=resultado&uf=AM").text
@@ -275,7 +277,7 @@ def test_T0039_excel_da_aba_atual_com_supervisor_leva_cartoes_do_supervisor_e_ca
     assert all(s.split()[1] not in nome for s in SUPS)                                   # nome do arquivo sem supervisor
 
 
-def test_T0039_excel_rrm_com_estado_usa_os_cartoes_do_recorte_e_nunca_o_kpis_export(com_painel39):
+def test_RN_GER_006_T0039_excel_rrm_com_estado_usa_os_cartoes_do_recorte_e_nunca_o_kpis_export(com_painel39):
     r, f = _baixar(com_painel39, "aba=resultado&uf=AM")
     assert "Estado: AM" in f["Cartões"][:4] and any("UF-AM" in t for t in f["Cartões"])
     assert "EXPORT-BAP" not in f["Cartões"]
@@ -351,9 +353,63 @@ def test_T0039_excel_sem_as_chaves_novas_ainda_sai_com_mes_atual(admin):
 def test_T0039_nome_de_supervisor_fora_do_log_de_acesso_e_de_erro(com_painel39, caplog):
     import logging
     with caplog.at_level(logging.DEBUG):
-        com_painel39.get("/painel?aba=faturamento&sup=1")
+        assert com_painel39.get("/painel?aba=faturamento&sup=1").status_code == 200
         _baixar(com_painel39, "aba=faturamento&sup=1")
         p = pacote39()
         p["relatorios"]["vc_painel"]["por_supervisor"][SUPS[0]]["paineis"]["resumo"]["edicao"] = {"x": 1}
-        postar(com_painel39, p)
+        assert postar(com_painel39, p).status_code == 200                      # o supervisor com erro sai sozinho; o pacote entra
     assert not any(s.split()[1] in caplog.text for s in SUPS)
+
+
+# ------------------------------------------------------------------ revisão: entradas da URL, estado e supervisor exclusivos
+@pytest.mark.parametrize("sup", ["%C2%B2", "%D9%A1", "-1", "99", "1e1", "abc", "1%20", ""])
+def test_T0039_sup_que_nao_e_indice_valido_da_BAP_inteira_sem_erro(com_painel39, sup):
+    h = com_painel39.get(f"/painel?aba=faturamento&sup={sup}")
+    assert h.status_code == 200 and "SUP" not in _corpo(h.text) and 'aria-label="Filtro por estado"' in h.text
+    r = com_painel39.get(f"/painel/exportar?aba=faturamento&sup={sup}")
+    assert r.status_code == 200 and "BAP inteira" in _folhas(r.content)["Cartões"][2] and "_SUPERVISOR" not in r.headers["content-disposition"]
+
+
+@pytest.mark.parametrize("uf", ["ZZ", "MA", "A%22B", "AM%22", "a", "AMX", "%C3%81M", "AM%0D%0AX-Evil:1"])
+def test_RN_GER_006_T0039_excel_com_estado_que_a_aba_nao_tem_sai_como_BAP_inteira(com_painel39, uf):
+    r = com_painel39.get(f"/painel/exportar?aba=resultado&uf={uf}")
+    cab = r.headers["content-disposition"]
+    assert r.status_code == 200 and cab == 'attachment; filename="PAINEL_EXECUTIVO_RESULTADO_2026-11.xlsx"'
+    f = _folhas(r.content)["Cartões"]
+    assert f[2] == "BAP inteira" and "EXPORT-BAP" in f and not any("UF-" in t for t in f)
+    assert "UF-" not in _corpo(com_painel39.get(f"/painel?aba=resultado&uf={uf}").text)            # a tela faz o mesmo
+
+
+def test_RN_GER_006_T0039_estado_em_minuscula_vale_como_a_tela(com_painel39):
+    f = _folhas(com_painel39.get("/painel/exportar?aba=resultado&uf=am").content)["Cartões"]
+    assert f[2] == "Estado: AM" and any("UF-AM" in t for t in f)
+    assert "UF-AM" in _corpo(com_painel39.get("/painel?aba=resultado&uf=am").text)
+
+
+def test_RN_GER_006_T0039_supervisor_e_estado_juntos_na_aba_rrm_vale_a_BAP_inteira_na_tela_e_no_excel(com_painel39):
+    h = com_painel39.get("/painel?aba=resultado&sup=0&uf=AM").text
+    c = _corpo(h)
+    assert "UF-AM" not in c and c.count(exportar.AVISO_FILTRO_NAO_VALE) == 1 and 'aria-label="Filtro por estado"' not in h
+    assert "uf=AM" not in h.split('class="bc3-rodape"')[1]                                       # o botão do Excel também não leva o estado
+    r = com_painel39.get("/painel/exportar?aba=resultado&sup=0&uf=AM")
+    f = _folhas(r.content)["Cartões"]
+    assert f[2] == exportar.AVISO_FILTRO_NAO_VALE and "EXPORT-BAP" in f and not any("UF-" in t for t in f)
+    assert "_AM" not in r.headers["content-disposition"] and "_SUPERVISOR" not in r.headers["content-disposition"]
+
+
+def test_T0039_troca_de_mes_com_supervisor_mapeia_pelo_nome_sem_pôr_nome_na_url(admin):
+    p = pacote39()
+    ma = p["relatorios"]["vc_painel"]["mes_anterior"]
+    ma["supervisores"] = SUPS[1:]                                  # no mês anterior o primeiro supervisor não existe
+    del ma["por_supervisor"][SUPS[0]]
+    assert postar(admin, p).status_code == 200
+    h = admin.get("/painel?aba=faturamento&sup=1").text            # Beta: índice 1 hoje, índice 0 no mês anterior
+    assert re.search(r'href="/painel\?[^"]*sup=0[^"]*mes=ant"|href="/painel\?[^"]*mes=ant[^"]*sup=0"', h)
+    alfa = admin.get("/painel?aba=faturamento&sup=0").text         # Alfa não existe no mês anterior: o link zera o supervisor
+    assert not re.search(r'href="/painel\?[^"]*mes=ant[^"]*sup=', alfa) and not re.search(r'href="/painel\?[^"]*sup=[^"]*mes=ant', alfa)
+    volta = admin.get("/painel?aba=faturamento&sup=0&mes=ant").text    # Beta no mês anterior: o link do atual leva o índice 1
+    nav = re.search(r'<nav class="bc3-uf" aria-label="Mês">(.*?)</nav>', volta, re.S).group(1)
+    assert "sup=1" in re.search(r'href="([^"]*)"[^>]*>Nov/26', nav).group(1)
+    assert "sup=0" in re.search(r'href="([^"]*)"[^>]*>Out/26', nav).group(1)
+    for nome in SUPS:
+        assert nome.split()[1] not in "".join(re.findall(r'href="[^"]*"', h))

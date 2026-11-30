@@ -11,7 +11,7 @@ import hashlib
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -506,9 +506,11 @@ def _mes_anterior_erro(ma, esperado: tuple[int, int] | None) -> str | None:
     if ma.get("rotulo") != f"{MESES_CURTOS[esperado[1] - 1]}/{esperado[0]}":
         return "rótulo inválido"
     try:
-        datetime.fromisoformat(str(ma.get("montado_em")))
+        quando = datetime.fromisoformat(str(ma.get("montado_em")))
     except (TypeError, ValueError):
         return "montado_em inválido"
+    if quando.utcoffset() != timedelta(hours=-4):                  # hora de Manaus, com o fuso (−04:00)
+        return "montado_em sem o fuso de Manaus"
     if _chave_proibida({k: v for k, v in ma.items() if k not in ("abas", "paineis", "por_supervisor")}):
         return "chave não aceita"
     erros = _abas_erros("mes_anterior", ma.get("abas"))

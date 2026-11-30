@@ -14,7 +14,7 @@
        com estado o supervisor fica neutro e desligado #}
     <div class="bc3-filtros">
       {% if vi and vi.tem_mes %}<nav class="bc3-uf" aria-label="Mês">
-        <a href="{{ purl(mes='') }}" class="{{ 'on' if not vi.fechado }}">{{ vi.mes_atual_rot }}</a><a href="{{ purl(mes='ant') }}" class="{{ 'on' if vi.fechado }}">{{ vi.mes_ant_rot }}</a>
+        <a href="{{ purl(mes='', sup=vi.sup_i_atual) }}" class="{{ 'on' if not vi.fechado }}">{{ vi.mes_atual_rot }}</a><a href="{{ purl(mes='ant', sup=vi.sup_i_ant) }}" class="{{ 'on' if vi.fechado }}">{{ vi.mes_ant_rot }}</a>
       </nav>{% endif %}
       {% if vi and vi.sups %}<form method="get" action="/painel" class="bc3-sel{{ ' off' if uf }}">
         <input type="hidden" name="aba" value="{{ aba }}">{% if vi.mes %}<input type="hidden" name="mes" value="{{ vi.mes }}">{% endif %}

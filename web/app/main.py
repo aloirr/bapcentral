@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from datetime import date, datetime
@@ -322,12 +323,15 @@ def criar_app() -> FastAPI:
         destino = render.pagina_inicial(u["perfil"], vistos, com_painel, acesso.padrao_do_perfil(u["perfil"]))
         return RedirectResponse(destino, status_code=302)
 
-    # T-0039 (SIMULAÇÃO, protótipo): supervisor e mês anterior fechado. A tela só ESCOLHE a visão pronta que o PC mandou
+    # T-0039 (contrato §10.14): supervisor e mês anterior fechado. A tela só ESCOLHE a visão pronta que o PC mandou
     # (`supervisores`, `por_supervisor`, `mes_anterior` em vc_painel); nada é recalculado aqui.
-    MES3 = ["", "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-
     SEM_DADO_SUPERVISOR = "Sem dados deste supervisor nesta aba."
-    PAINEIS_SUP = ("resumo", "faturamento", "volume", "positivacao", "itens", "markup")   # _PAINEIS_UF_WEB (contrato §10.14.1)
+    PAINEIS_SUP = pacotes.PAINEIS_SUPERVISOR                  # as 6 abas que seguem o supervisor: uma fonte só
+
+    def uf_da_url(uf: str) -> str:
+        """Estado da URL: só duas letras maiúsculas; o resto é ignorado (a tela e o Excel usam a mesma conferência)."""
+        uf = (uf or "").upper()
+        return uf if re.fullmatch(r"[A-Z]{2}", uf) else ""
 
     def visao_painel(rel0, sup: str, mes: str):
         """O supervisor vem pelo ÍNDICE na lista `supervisores` (o nome não vai à URL: contrato §10.14.4). Só os 6 painéis de
@@ -339,7 +343,7 @@ def criar_app() -> FastAPI:
         sups = [str(x) for x in (base.get("supervisores") or [])]
         vis = base
         sup_nome, sup_i = "", ""
-        if sup.isdigit() and int(sup) < len(sups) and isinstance((base.get("por_supervisor") or {}).get(sups[int(sup)]), dict):
+        if re.fullmatch(r"[0-9]{1,2}", sup) and int(sup) < len(sups) and isinstance((base.get("por_supervisor") or {}).get(sups[int(sup)]), dict):
             sup_i, sup_nome = str(int(sup)), sups[int(sup)]
             corpos = base["por_supervisor"][sup_nome].get("paineis") or {}
             ps = dict(base.get("paineis") or {})
@@ -357,7 +361,11 @@ def criar_app() -> FastAPI:
             r = str(r or "")
             return f"{r[:1]}{r[1:3].lower()}/{r[-2:]}" if len(r) == 8 and r[3] == "/" else ""
         quando_ma = fmt_manaus(ma.get("montado_em")) if ma and fechado and ma.get("montado_em") else ""      # "DD/MM/AAAA HH:MM"
-        info = {"sups": sups, "sup": sup_nome, "sup_i": sup_i, "mes": "ant" if fechado else "", "fechado": fechado,
+        def indice_em(lista, nome):
+            return str(lista.index(nome)) if nome and nome in lista else ""
+        sups_atual = [str(x) for x in (rel.get("supervisores") or [])]
+        sups_ant = [str(x) for x in ((ma or {}).get("supervisores") or [])]
+        info = {"sup_i_atual": indice_em(sups_atual, sup_nome), "sup_i_ant": indice_em(sups_ant, sup_nome), "sups": sups, "sup": sup_nome, "sup_i": sup_i, "mes": "ant" if fechado else "", "fechado": fechado,
                 "tem_mes": bool(ma), "mes_ant_rot": curto((ma or {}).get("rotulo")) or "Mês anterior",
                 "mes_atual_rot": curto(rel.get("rotulo")) or "Mês atual",
                 "rotulo": str(rel.get("rotulo") or "Mês atual"), "rotulo_ant": str((ma or {}).get("rotulo") or ""),
@@ -373,6 +381,7 @@ def criar_app() -> FastAPI:
     async def painel(request: Request, aba: str = "resultado", uf: str = "", sup: str = "", mes: str = ""):
         exige(usuario(request), PAINEL_RID)
         rel, vi = visao_painel(ind.farol(PAINEL_RID), sup, mes)
+        uf = "" if vi["sup"] else uf_da_url(uf)             # supervisor e estado são exclusivos: com supervisor, a tela e o Excel ignoram o estado
 
         def pg(**kw):
             if vi["sup"]:                                    # supervisor e estado são exclusivos: com supervisor o estado SOME
@@ -399,7 +408,7 @@ def criar_app() -> FastAPI:
         p_atual = next((p for p in paineis if p["chave"] == aba), None)
         if p_atual:
             dados = rel["paineis"][p_atual["chave"]]
-            escolhido = uf.upper()[:2] if (not p_atual["so_bap"] and uf.upper()[:2] in p_atual["ufs"]) else ""
+            escolhido = uf if (not p_atual["so_bap"] and uf in p_atual["ufs"]) else ""
             tela_f = render.farol_para_tela(dados, escolhido or None)
             return pg(abas=nav, aba=p_atual["chave"], tela=None, tela_f=tela_f,
                       faixa_ks=render.faixa_painel(tela_f), uf=escolhido, du=du,
@@ -410,7 +419,7 @@ def criar_app() -> FastAPI:
             return pg(abas=nav, aba=nav[0]["chave"], tela=None, tela_f=tela_f,
                       faixa_ks=render.faixa_painel(tela_f), filtros=None, uf="", du=du)
         atual = next((a for a in abas if a["chave"] == aba), abas[0])
-        escolhido = render.escolher_uf(atual, uf[:4] or None)
+        escolhido = render.escolher_uf(atual, uf or None)
         tela = render.aba_para_tela(atual, escolhido)
         return pg(abas=nav, aba=atual["chave"], tela=tela, tela_f=None,
                   faixa_ks=[], sub_painel=tela["sub"], du=du,
@@ -418,14 +427,19 @@ def criar_app() -> FastAPI:
 
     @app.get("/painel/exportar")
     async def painel_exportar(request: Request, aba: str = "resultado", uf: str = "", sup: str = "", mes: str = ""):
-        """T-0039 (simulação): o Excel da ABA ATUAL no recorte em tela (contrato §10.14.3). Nome sem supervisor."""
+        """T-0039 (§10.14.3): o Excel da ABA ATUAL no recorte em tela. O estado e o supervisor são conferidos como na tela;
+        o nome do arquivo não leva nome de supervisor."""
         u = usuario(request)
         exige(u, PAINEL_RID)
         rel, vi = visao_painel(ind.farol(PAINEL_RID), sup, mes)
         if aba not in (rel.get("abas") or {}) and aba not in (rel.get("paineis") or {}):
             return JSONResponse({"erro": "aba inválida"}, status_code=400)
-        uf = "" if vi["sup"] else uf.upper()[:2]
-        vi["uf_pedido"] = uf
+        uf = "" if vi["sup"] else uf_da_url(uf)
+        vi["uf_pedido"] = uf                                  # o estado pedido (a aba só da BAP o ignora, com o aviso)
+        a_rrm = next((a for a in render.localizar_abas(rel) if a["chave"] == aba), None)
+        a_pn = next((q for q in render.localizar_paineis(rel) if q["chave"] == aba), None)
+        if uf not in (render.filtros(a_rrm)["ufs"] if a_rrm else (a_pn["ufs"] if a_pn and not a_pn["so_bap"] else [])):
+            uf = ""                                           # estado que a aba não tem: BAP inteira, como a tela
         tabs = exportar.painel_para_xlsx(rel, aba, vi, uf, gerado_em=fmt_manaus(vi["montado_iso"] or ind.gerado_em(PAINEL_RID)))
         so_bap = bool((rel.get("paineis") or {}).get(aba, {}).get("so_bap"))
         suf = "_SUPERVISOR" if (vi["sup"] and aba in PAINEIS_SUP) else (f"_{uf}" if (uf and not so_bap) else "")
