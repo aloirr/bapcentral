@@ -71,9 +71,9 @@ def chip(pai, txt, estado="off", cmd=None):
     """botao de alternar: on = verde da marca; off = contorno; ocupado = cinza"""
     cores = {"on": (VERDE_ESC, "white", VERDE_ESC),
              "off": (PAPEL, TEXTO, "#C9CFC8"),
-             "ocupado": (FUNDO, CINZA, BORDA)}[estado]
+             "ocupado": (FUNDO, SUAVE, FUNDO)}[estado]
     w = tk.Label(pai, text=txt, bg=cores[0], fg=cores[1], font=(F, 9),
-                 padx=12, pady=4, highlightthickness=1,
+                 padx=12, pady=5, highlightthickness=1,
                  highlightbackground=cores[2], cursor="hand2")
     if cmd:
         w.bind("<Button-1>", lambda _: cmd())
@@ -104,14 +104,44 @@ def limpar(aba):
 
 
 # ============================================================================ 2
+def lista_com_rolagem(pai, colunas, arvore=False):
+    """Treeview com barra de rolagem fina e altura em linhas inteiras."""
+    q = tk.Frame(pai, bg=PAPEL, highlightthickness=1, highlightbackground=BORDA)
+    t = ttk.Treeview(q, columns=[c[0] for c in colunas], show="tree headings")
+    sb = ttk.Scrollbar(q, orient="vertical", command=t.yview)
+    t.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    t.pack(side="top", fill="x", anchor="n")
+    for k, h, w, al, st in colunas:
+        t.heading(k, text=h, anchor=al)
+        t.column(k, width=w, minwidth=w, stretch=st, anchor=al)
+    t.tag_configure("zebra", background="#F7F8F6")
+
+    def linhas_inteiras(ev):
+        # a ultima linha nunca aparece pela metade
+        rh = 26
+        t.configure(height=max(3, (ev.height - 2 - 28) // rh))
+    q.bind("<Configure>", linhas_inteiras)
+    return q, t
+
+
+def escolha(pai, opcoes, ligada):
+    """par de botoes de alternar que ocupa a coluna inteira"""
+    fr = tk.Frame(pai, bg=PAPEL)
+    for i, o in enumerate(opcoes):
+        chip(fr, o, "on" if o == ligada else "off").pack(
+            side="left", fill="x", expand=True, padx=(0 if i == 0 else 6, 0))
+    return fr
+
+
 def aba2(app, cod):
     f = app.aba_pessoas
     limpar(f)
     pe = barra_rodape(f)
     ttk.Button(pe, text="Salvar", style="Big.TButton").pack(side="left")
     ttk.Button(pe, text="Novo").pack(side="left", padx=(8, 0))
-    mais(pe, ["Replicar equipe do mês anterior", "Exportar equipe do mês",
-              "Importar vendedores da base", "Recalcular Planner"]).pack(side="left", padx=(8, 0))
+    mais(pe, ["Recalcular Planner", "Duplicar para JAN/2027", "Exportar equipe do mês",
+              "Importar vendedores da base"]).pack(side="left", padx=(8, 0))
     ttk.Button(pe, text="Excluir").pack(side="right")
 
     corpo = tk.Frame(f, bg=PAPEL)
@@ -122,54 +152,49 @@ def aba2(app, cod):
     esq = tk.Frame(corpo, bg=PAPEL)
     esq.pack(side="left", fill="both", expand=True)
 
-    # busca + filtro por cargo (chips)
     topo = tk.Frame(esq, bg=PAPEL)
     topo.pack(fill="x", pady=(0, 10))
     busca = ttk.Entry(topo, width=28)
     busca.insert(0, "🔍  Buscar")
     busca.configure(foreground=CINZA)
-    busca.pack(side="left")
-    for i, (t, e) in enumerate((("Todos", "on"), ("Supervisores", "off"), ("Vendedores", "off"))):
-        chip(topo, t, e).pack(side="left", padx=(12 if i == 0 else 6, 0))
+    busca.pack(side="left", fill="y")
+    for i, (t_, e) in enumerate((("Todos", "on"), ("Supervisores", "off"), ("Vendedores", "off"))):
+        chip(topo, t_, e).pack(side="left", fill="y", padx=(12 if i == 0 else 6, 0))
 
-    img = {"ATIVO": bolinha(VERDE), "INATIVO": bolinha(CINZA), "PROV": bolinha(AMBAR)}
+    img = {"ATIVO": bolinha(VERDE), "INATIVO": bolinha(CINZA)}
     app._img_v3 = img
-    q = tk.Frame(esq, bg=PAPEL, highlightthickness=1, highlightbackground=BORDA)
-    q.pack(fill="both", expand=True)
-    t = ttk.Treeview(q, columns=("nome", "cargo", "sup", "uf"), show="tree headings")
+    q, t = lista_com_rolagem(esq, (("nome", "NOME", 250, "w", True), ("cargo", "CARGO", 110, "w", False),
+                                   ("sup", "SUPERVISOR", 200, "w", True), ("uf", "UF", 44, "center", False)))
     t.heading("#0", text="")
-    t.column("#0", width=34, minwidth=34, stretch=False, anchor="center")
-    for k, h, w, al, st in (("nome", "NOME", 250, "w", True), ("cargo", "CARGO", 110, "w", False),
-                            ("sup", "SUPERVISOR", 200, "w", True), ("uf", "UF", 44, "center", False)):
-        t.heading(k, text=h, anchor=al)
-        t.column(k, width=w, minwidth=w, stretch=st, anchor=al)
-    t.tag_configure("zebra", background="#F7F8F6")
-    t.pack(fill="both", expand=True)
+    t.column("#0", width=34, minwidth=34, stretch=False)
+    q.pack(fill="both", expand=True)
     ordem = {"GERENTE": 0, "SUPERVISOR": 1, "VENDEDOR": 2}
-    pessoas = sorted(app.cfg["pessoas"], key=lambda p: (ordem[p["cargo"]], p["nome"]))
-    for i, p in enumerate(pessoas):
-        chefe = nu.chefe_de(app.cfg, p["cod_protheus"]).get("nome", "") or "—"
+    for i, p in enumerate(sorted(app.cfg["pessoas"], key=lambda p: (ordem[p["cargo"]], p["nome"]))):
+        chefe = nu.chefe_de(app.cfg, p["cod_protheus"]).get("nome", "")
         est = "INATIVO" if p.get("ativo") is False else "ATIVO"
         t.insert("", "end", iid=p["cod_protheus"], image=img[est], tags=("zebra",) if i % 2 else (),
-                 values=(p["nome"], p["cargo"].capitalize(), chefe, p["uf_base"]))
+                 values=(p["nome"].title(), p["cargo"].capitalize(), chefe.title() or "—", p["uf_base"]))
     t.selection_set(cod)
 
-    # ficha: rotulo pequeno em cima, campo embaixo, grade de 2 colunas
+    # ficha: rotulo pequeno em cima, campo embaixo, grade de 2 colunas,
+    # da altura da lista
     p = nu.pessoa_por_codigo(app.cfg, cod)
     ficha = tk.Frame(dir_, bg=PAPEL, highlightthickness=1, highlightbackground=BORDA)
-    ficha.pack(fill="x")
+    ficha.pack(fill="both", expand=True)
     g = tk.Frame(ficha, bg=PAPEL)
-    g.pack(fill="x", padx=20, pady=18)
+    g.pack(fill="x", padx=20, pady=16)
     g.columnconfigure(0, weight=1, uniform="c")
     g.columnconfigure(1, weight=1, uniform="c")
-    tk.Label(g, text=p["nome"], bg=PAPEL, fg=VERDE_ESC, font=(F, 13, "bold"),
-             anchor="w").grid(row=0, column=0, columnspan=2, sticky="we", pady=(0, 14))
 
-    def campo(lin, col, rot, valor, combo=False, span=1):
+    def bloco(lin, col, rot, span=1):
         c = tk.Frame(g, bg=PAPEL)
         c.grid(row=lin, column=col, columnspan=span, sticky="we",
-               padx=(0 if col == 0 else 10, 0), pady=(0, 10))
+               padx=(0 if col == 0 else 12, 0), pady=(0, 14))
         rotulo(c, rot).pack(anchor="w")
+        return c
+
+    def campo(lin, col, rot, valor, combo=False, span=1):
+        c = bloco(lin, col, rot, span)
         if combo:
             w = ttk.Combobox(c, values=[valor], state="readonly")
             w.set(valor)
@@ -177,32 +202,18 @@ def aba2(app, cod):
             w = ttk.Entry(c)
             w.insert(0, valor)
         w.pack(fill="x", pady=(2, 0))
-        return c
 
+    campo(0, 0, "Nome", p["nome"].title(), span=2)
     campo(1, 0, "Cargo", p["cargo"].capitalize(), True)
-    sit = tk.Frame(g, bg=PAPEL)
-    sit.grid(row=1, column=1, sticky="we", padx=(10, 0), pady=(0, 10))
-    rotulo(sit, "Situação").pack(anchor="w")
-    s2 = tk.Frame(sit, bg=PAPEL)
-    s2.pack(anchor="w", pady=(2, 0))
-    chip(s2, "Ativo", "on").pack(side="left")
-    chip(s2, "Inativo", "off").pack(side="left", padx=(6, 0))
+    escolha(bloco(1, 1, "Situação"), ("Ativo", "Inativo"), "Ativo").pack(fill="x", pady=(2, 0))
     campo(2, 0, "Cód. Protheus", p["cod_protheus"])
     campo(2, 1, "Cód. Máxima", p["cod_maxima"])
     campo(3, 0, "UF base", p["uf_base"], True)
-    campo(3, 1, "Cidade base", p["cidade_base"], True)
-    chefe = nu.chefe_de(app.cfg, cod)
-    campo(4, 0, "Supervisor" if p["cargo"] == "VENDEDOR" else "Gerente",
-          chefe.get("nome", ""), True, span=2)
+    campo(3, 1, "Cidade base", p["cidade_base"].title(), True)
+    campo(4, 0, "Supervisor", nu.chefe_de(app.cfg, cod).get("nome", "").title(), True, span=2)
     campo(5, 0, "E-mail", "ana.lima@exemplo.com.br", span=2)
     campo(6, 0, "Admissão", "01/03/2025")
-    it = tk.Frame(g, bg=PAPEL)
-    it.grid(row=6, column=1, sticky="we", padx=(10, 0), pady=(0, 10))
-    rotulo(it, "Rota").pack(anchor="w")
-    s3 = tk.Frame(it, bg=PAPEL)
-    s3.pack(anchor="w", pady=(2, 0))
-    chip(s3, "Capital", "on").pack(side="left")
-    chip(s3, "Interior", "off").pack(side="left", padx=(6, 0))
+    escolha(bloco(6, 1, "Rota"), ("Capital", "Interior"), "Capital").pack(fill="x", pady=(2, 0))
 
 
 # ============================================================================ 3
@@ -214,11 +225,11 @@ def aba3(app, zid):
     f = app.aba_zonas
     limpar(f)
     pe = barra_rodape(f)
-    ttk.Button(pe, text="Salvar zona", style="Big.TButton").pack(side="left")
-    ttk.Button(pe, text="Nova zona").pack(side="left", padx=(8, 0))
-    mais(pe, ["Sugerir zona para os bairros sem zona"]).pack(side="left", padx=(8, 0))
-    ttk.Button(pe, text="Excluir zona").pack(side="right")
-    ttk.Button(pe, text="↻  Recalcular Planner").pack(side="right", padx=(0, 8))
+    ttk.Button(pe, text="Salvar", style="Big.TButton").pack(side="left")
+    ttk.Button(pe, text="Nova").pack(side="left", padx=(8, 0))
+    ttk.Button(pe, text="↻  Recalcular Planner").pack(side="left", padx=(8, 0))
+    mais(pe, ["Sugerir zona para os bairros sem zona", "Duplicar para JAN/2027"]).pack(side="left", padx=(8, 0))
+    ttk.Button(pe, text="Excluir").pack(side="right")
 
     corpo = tk.Frame(f, bg=PAPEL)
     corpo.pack(fill="both", expand=True, pady=(0, 12))
@@ -228,61 +239,55 @@ def aba3(app, zid):
     dir_ = tk.Frame(corpo, bg=PAPEL)
     dir_.pack(side="left", fill="both", expand=True)
 
-    # ---- lista de zonas: busca + filtro de vendedor ---------------------
     topo = tk.Frame(esq, bg=PAPEL)
     topo.pack(fill="x", pady=(0, 10))
     b = ttk.Entry(topo, width=16)
     b.insert(0, "🔍  Buscar")
     b.configure(foreground=CINZA)
     b.pack(side="left")
-    cb = ttk.Combobox(topo, state="readonly", width=20,
-                      values=["Todos os vendedores", "Sem vendedor"])
+    cb = ttk.Combobox(topo, state="readonly", width=20, values=["Todos os vendedores", "Sem vendedor"])
     cb.set("Todos os vendedores")
     cb.pack(side="right")
     img = {"ok": bolinha(VERDE), "sem": bolinha(AMBAR), "fora": bolinha(ERRO)}
     app._img_v3z = img
-    q = tk.Frame(esq, bg=PAPEL, highlightthickness=1, highlightbackground=BORDA)
-    q.pack(fill="both", expand=True)
-    t = ttk.Treeview(q, columns=("cod", "nome", "vend", "cli"), show="tree headings")
+    q, t = lista_com_rolagem(esq, (("cod", "ZONA", 66, "w", False), ("nome", "NOME", 104, "w", True),
+                                   ("vend", "VENDEDOR", 120, "w", True), ("cli", "CLI.", 44, "e", False)))
     t.heading("#0", text="")
     t.column("#0", width=30, minwidth=30, stretch=False)
-    for k, h, w, al, st in (("cod", "ZONA", 66, "w", False), ("nome", "NOME", 112, "w", True),
-                            ("vend", "VENDEDOR", 128, "w", True), ("cli", "CLI.", 44, "e", False)):
-        t.heading(k, text=h, anchor=al)
-        t.column(k, width=w, minwidth=w, stretch=st, anchor=al)
-    t.tag_configure("zebra", background="#F7F8F6")
     t.tag_configure("fora", foreground=ERRO)
-    t.pack(fill="both", expand=True)
+    q.pack(fill="both", expand=True)
     nomes = {p["cod_protheus"]: p["nome"] for p in app.cfg["pessoas"]}
-
-    def curto(cod):
-        return nomes.get(cod, cod).title()
-
     for i, z in enumerate(sorted(app.cfg["zonas"], key=lambda x: x["codigo"])):
         vs = nu.vendedores_da_zona(z)
-        quem = (curto(vs[0]) + (f"  +{len(vs) - 1}" if len(vs) > 1 else "")) if vs else ""
+        quem = (nomes[vs[0]].title() + (f"  +{len(vs) - 1}" if len(vs) > 1 else "")) if vs else ""
         t.insert("", "end", iid=z["id"], image=img["ok" if vs else "sem"],
                  tags=("zebra",) if i % 2 else (),
                  values=(z["codigo"], z["nome"].title(), quem, app.contagem_zona.get(z["id"], 0)))
-    t.insert("", "end", iid="fora", image=img["fora"], tags=("fora",),
-             values=("AM-100", "Sem zona", "", 92))
+    t.insert("", "end", iid="fora", image=img["fora"], tags=("fora",), values=("AM-100", "Sem zona", "", 92))
     t.selection_set(zid)
-    t.see(zid)
     z = next(x for x in app.cfg["zonas"] if x["id"] == zid)
     at = nu.atendimento_da_zona(z)
 
-    # ---- cabecalho da zona: codigo, nome, supervisor, sabado -------------
+    # ---- codigo, nome, supervisor, sabado --------------------------------
     cab = tk.Frame(dir_, bg=PAPEL)
     cab.pack(fill="x")
     cab.columnconfigure(1, weight=1)
     cab.columnconfigure(2, weight=1)
 
-    def campo(col, rot, w, valor, combo=False, estado="normal", px=(0, 12)):
+    def bloco(col, rot, px=(0, 12)):
         c = tk.Frame(cab, bg=PAPEL)
         c.grid(row=0, column=col, sticky="we", padx=px)
-        rotulo(c, rot).pack(anchor="w")
+        r = tk.Frame(c, bg=PAPEL)
+        r.pack(anchor="w", fill="x")
+        rotulo(r, rot).pack(side="left")
+        return c, r
+
+    def campo(col, rot, w, valor, combo=False, travado=False):
+        c, r = bloco(col, rot)
+        if travado:
+            tk.Label(r, text="🔒", bg=PAPEL, fg=SUAVE, font=(F, 9)).pack(side="left", padx=(4, 0))
         if combo:
-            e = ttk.Combobox(c, values=[valor], state="readonly" if estado == "normal" else "disabled", width=w)
+            e = ttk.Combobox(c, values=[valor], width=w, state="disabled" if travado else "readonly")
             e.set(valor)
         else:
             e = ttk.Entry(c, width=w)
@@ -291,72 +296,62 @@ def aba3(app, zid):
 
     campo(0, "Código", 9, z["codigo"])
     campo(1, "Nome", 20, z["nome"].title())
-    sups = {nu.chefe_de(app.cfg, a["vendedor"]).get("nome", "") for a in at}
+    sups = sorted({nu.chefe_de(app.cfg, a["vendedor"]).get("nome", "").title() for a in at})
     if sups:
-        campo(2, "Supervisor  🔒", 20, " + ".join(s.title() for s in sorted(sups)), True, "disabled")
+        campo(2, "Supervisor", 20, " + ".join(sups), True, travado=True)
     else:
-        campo(2, "Supervisor", 20, "Igor Paes", True)
-    sab = tk.Frame(cab, bg=PAPEL)
-    sab.grid(row=0, column=3, sticky="w")
-    rotulo(sab, "Sábado").pack(anchor="w")
-    chip(sab, "Só excedente", "off").pack(anchor="w", pady=(2, 0))
+        campo(2, "Supervisor", 20, "Helena Reis", True)
+    c, _ = bloco(3, "Sábado", px=(0, 0))
+    chip(c, "Só excedente", "off").pack(fill="x", pady=(2, 0), ipady=2)
 
-    # ---- quem atende: uma linha por vendedor, segmentos em chips ---------
+    # ---- quem atende: uma linha por vendedor, segmentos em chips --------
     atend = tk.Frame(dir_, bg=PAPEL)
-    atend.pack(fill="x", pady=(18, 0))
-    rotulo(atend, "Vendedores e segmentos").pack(anchor="w", pady=(0, 4))
+    atend.pack(fill="x", pady=(16, 0))
     linhas = at or [{"vendedor": "", "segmentos": []}]
     for a in linhas:
         lin = tk.Frame(atend, bg=PAPEL, highlightthickness=1, highlightbackground=BORDA)
         lin.pack(fill="x", pady=(0, 6))
         dentro = tk.Frame(lin, bg=PAPEL)
         dentro.pack(fill="x", padx=10, pady=8)
-        v = ttk.Combobox(dentro, state="readonly", width=24,
-                         values=[nomes[c].title() for c in nomes])
-        v.set(nomes.get(a["vendedor"], "").title() if a["vendedor"] else "Escolha o vendedor")
-        v.grid(row=0, column=0, rowspan=2, sticky="nw", padx=(0, 12))
+        v = ttk.Combobox(dentro, state="readonly", width=24, values=[n.title() for n in nomes.values()])
+        v.set(nomes[a["vendedor"]].title() if a["vendedor"] else "")
+        v.grid(row=0, column=0, sticky="nw", padx=(0, 12))
         outros = {s for o in at if o is not a for s in o["segmentos"]}
         segs = set(a["segmentos"])
-        todos_on = not segs
-        grade = tk.Frame(dentro, bg=PAPEL)
-        grade.grid(row=0, column=1, sticky="w")
-        itens = [("Todos", "on" if todos_on else ("ocupado" if outros else "off"))]
+        itens = [("Todos", "on" if not segs else "off")]
         for s in nu.SEGMENTOS:
-            est = "on" if s in segs else ("ocupado" if s in outros else "off")
-            itens.append((SEG_CURTO.get(s, s.title()), est))
-        for i, (txt, est) in enumerate(itens):
-            chip(grade, txt, est).grid(row=i // 5, column=i % 5, sticky="we", padx=(0, 6), pady=(0, 6))
-        for c in range(5):
-            grade.columnconfigure(c, uniform="seg")
-        x = tk.Label(dentro, text="✕", bg=PAPEL, fg=SUAVE, font=(F, 11), cursor="hand2")
-        x.grid(row=0, column=2, sticky="ne", padx=(8, 0))
+            itens.append((SEG_CURTO.get(s, s.title()), "on" if s in segs else ("ocupado" if s in outros else "off")))
+        grade = tk.Frame(dentro, bg=PAPEL)
+        grade.grid(row=0, column=1, sticky="we")
+        for ini, fim in ((0, 5), (5, 9)):
+            fila = tk.Frame(grade, bg=PAPEL)
+            fila.pack(fill="x", pady=(0, 6 if ini == 0 else 0))
+            for i, (txt, est) in enumerate(itens[ini:fim]):
+                chip(fila, txt, est).pack(side="left", fill="x", expand=True, padx=(0 if i == 0 else 6, 0))
+        tk.Label(dentro, text="✕", bg=PAPEL, fg=SUAVE, font=(F, 11), cursor="hand2").grid(
+            row=0, column=2, sticky="ne", padx=(10, 0))
         dentro.columnconfigure(1, weight=1)
-    add = tk.Label(atend, text="＋  Vendedor", bg=PAPEL, fg=VERDE_ESC, font=(F, 9, "bold"), cursor="hand2")
-    add.pack(anchor="w", pady=(2, 0))
+    tk.Label(atend, text="＋  Vendedor", bg=PAPEL, fg=VERDE_ESC, font=(F, 9, "bold"),
+             cursor="hand2").pack(anchor="w", pady=(2, 0))
 
-    # ---- onde fica: UF em abas pequenas + cidade/bairro numa arvore ------
+    # ---- onde fica: UF em botoes pequenos + cidade/bairro numa arvore ----
     onde = tk.Frame(dir_, bg=PAPEL)
     onde.pack(fill="both", expand=True, pady=(14, 0))
     tp = tk.Frame(onde, bg=PAPEL)
     tp.pack(fill="x", pady=(0, 8))
-    for i, (uf, e) in enumerate((("AM", "on"), ("PA", "off"), ("RR", "off"))):
-        chip(tp, uf, e).pack(side="left", padx=(0, 6))
+    for uf, e in (("AM", "on"), ("PA", "off"), ("RR", "off")):
+        chip(tp, uf, e).pack(side="left", fill="y", padx=(0, 6))
     bb = ttk.Entry(tp, width=22)
     bb.insert(0, "🔍  Buscar bairro")
     bb.configure(foreground=CINZA)
     bb.pack(side="right")
-    q2 = tk.Frame(onde, bg=PAPEL, highlightthickness=1, highlightbackground=BORDA)
-    q2.pack(fill="both", expand=True)
-    tr = ttk.Treeview(q2, columns=("zona", "cli"), show="tree headings")
+    q2, tr = lista_com_rolagem(onde, (("zona", "ZONA", 90, "w", False), ("cli", "CLI.", 60, "e", False)))
     tr.heading("#0", text="CIDADE / BAIRRO", anchor="w")
-    tr.heading("zona", text="ZONA", anchor="w")
-    tr.heading("cli", text="CLI.", anchor="e")
     tr.column("#0", width=300, stretch=True)
-    tr.column("zona", width=90, stretch=False)
-    tr.column("cli", width=60, stretch=False, anchor="e")
     tr.tag_configure("fora", foreground=ERRO)
     tr.tag_configure("outra", foreground=SUAVE)
     tr.tag_configure("cidade", font=(F, 9, "bold"))
+    q2.pack(fill="both", expand=True)
     ck = {True: caixa_marcar(True), False: caixa_marcar(False), "meio": caixa_parcial()}
     app._img_v3c = ck
     codz = {x["id"]: x["codigo"] for x in app.cfg["zonas"]}
@@ -371,7 +366,6 @@ def aba3(app, zid):
             tag = ("fora",) if not dono else (() if dono == zid else ("outra",))
             tr.insert(cid, "end", text=f"  {a['bairro'].title()}", image=ck[dono == zid],
                       tags=tag, values=(codz.get(dono, "") if dono and dono != zid else "", a["clientes"]))
-    tr.pack(fill="both", expand=True)
 
 
 # ---- dados ficticios de bairro (a base vem do robo) -------------------------
@@ -405,6 +399,10 @@ _s = ttk.Style(app)
 _s.map("TCombobox", fieldbackground=[("readonly", PAPEL), ("disabled", FUNDO)],
        foreground=[("disabled", SUAVE)], selectbackground=[("readonly", PAPEL)],
        selectforeground=[("readonly", TEXTO)])
+_s.configure("Big.TButton", background=VERDE_ESC)
+_s.map("Big.TButton", background=[("pressed", "#1B4D1F"), ("active", "#276A2A")])
+app.bt_duplicar.pack_forget()
+app.bt_mes.configure(text="DEZ/2026  ▾")
 app.minsize(100, 100)
 app.geometry(f"{L}x{A}+0+0")
 
