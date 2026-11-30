@@ -459,7 +459,7 @@ def calcular(ctx, ano, mes, dd=None, dc=None) -> dict:
          "venda ÷ custo − 1 (Farol de Markup); mínimo 15%; estado = "
          "Farol de Markup Por UF (filial da nota)")
     ds = V["desc"][at]
-    mes_txt = f"{MESES_C[at[1]].upper()}/{str(at[0])[2:]}"
+    mes_txt = pcx.mes_txt(at[0], at[1])
     card(res, "desc", "Desconto comercial", pc(ds, 1), "",
          [("MÊS", META_DESC / ds * 100, "teto 15%")] if ds else [],
          faixa("desc", v_pp, lambda v: pc(v, 1), bom=False),
