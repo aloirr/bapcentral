@@ -725,7 +725,7 @@ body.uma-tela .painel-corpo .graf .gb{flex:1;height:auto;min-height:120px}
 .vz-linha input,.vz-recado input{min-height:36px}
 .vz-faixa{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-radius:12px;padding:10px 16px;background:var(--c-eef4ec);border:1px solid var(--borda)}
 .vz-faixa div{display:grid;gap:2px}.vz-faixa b{font-size:var(--t-corpo)}
-.vz-pausa{background:var(--alerta-claro);border-color:var(--alerta)}.vz-teto{background:var(--atencao-claro)}
+.vz-pausa{background:var(--alerta-claro);border-color:var(--alerta)}
 .vz-nota{margin:0;font-size:13px;color:var(--suave)}
 .vz-lista{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .vz-lista li{display:grid;grid-template-columns:96px max-content minmax(0,1fr);gap:4px 12px;align-items:center;padding:6px 0;border-top:1px solid var(--borda)}
@@ -738,11 +738,38 @@ button:disabled{opacity:.5;cursor:not-allowed}
   .vz-linha{align-items:stretch}.vz-linha .bt-principal,.vz-linha .bt-neutro{flex:1 1 100%}
   .vz-linha input,.vz-linha button{min-height:var(--alvo)}
 }
-.vz-cod{display:block;font-size:12px;font-weight:400;color:var(--suave);margin-top:2px}
-.vz-diag{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:6px 12px;margin:0}
-.vz-diag div{display:grid;gap:1px}.vz-diag dt{font-size:12px;color:var(--suave)}.vz-diag dd{margin:0;font-weight:600}
-@media(min-width:701px){.vz-adm:has(.vz-det[open]) .vz-lista{max-height:max(150px,calc(100vh - 620px));overflow:auto}}   /* a tela do admin não rola: o que sobra rola dentro da caixa */
-.vz-det>summary{cursor:pointer;font-size:13px;color:var(--suave);margin-bottom:8px}
+.vz-cod,.vz-nr small,.vz-ult,.vz-ult small{font-weight:400;font-size:12px;color:var(--suave)}
+.vz-cod{display:block;margin-top:2px}
+
+/* T-0064 (RN-VIS-010, simulação aprovada): Agora, Período, Diagnóstico em 6 passos. Tudo escopado em .vz (nada global). */
+.vz-slot{display:contents}                                   /* o slot que a atualização automática troca não vira linha da grade */
+.vz-agora{gap:8px}
+.vz-agora-txt{margin:0;font-weight:600;font-size:var(--t-corpo)}
+.vz-agora-pe{display:flex;justify-content:space-between;gap:2px 16px;flex-wrap:wrap}
+.vz-form{display:grid;gap:10px;margin:0}
+.vz-cab{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.vz-cab p{margin:0;flex:1 1 100%}.vz-cab p b{color:var(--texto);font-weight:600}
+.vz .selo-cinza{color:var(--texto)}                          /* contraste do selo cinza (Na fila, Diagnóstico no histórico) */
+.vz .selo-roda{background:var(--branco);color:var(--c-1b5e20);border:1px solid var(--verde-escuro)}   /* "rodando": contorno verde, texto 8:1 */
+.vz button:disabled{opacity:1;background:var(--fundo);border:1px solid var(--borda);color:var(--suave);cursor:not-allowed}   /* um só botão apagado, texto legível (só nesta tela) */
+.vz-passos{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(3,auto);gap:4px 28px}
+.vz-passos li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:0 10px;align-items:start;padding:7px 8px;border-radius:8px}
+.vz-passos li>div{display:grid;gap:1px;min-width:0}.vz-passos li b{font-size:var(--t-corpo)}
+.vz-passos .vz-nota,.vz-passos .vz-nr,.vz-passos .vz-ult,.vz-passos .vz-cod{overflow-wrap:anywhere}
+.vz-ic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;line-height:1;box-sizing:border-box;background:var(--borda);color:var(--suave)}
+.vz-ic:empty{background:none;border:2px solid var(--suave)}  /* ainda não: círculo vazio, contraste 3:1 ou mais */
+.vz-feito .vz-ic{background:var(--c-d3f9d8);color:var(--c-1b5e20)}
+.vz-andando{background:var(--verde-claro)}
+.vz-andando .vz-ic:empty{border:2px solid var(--verde-escuro);background:radial-gradient(circle,var(--verde-escuro) 0 4px,transparent 5px)}
+.vz-falhou{background:var(--alerta-claro)}.vz-falhou .vz-ic{background:var(--alerta);color:var(--branco)}
+.vz-nr{font-size:13px;font-weight:600}
+.vz-erro-txt{margin:4px 0 0;display:grid;gap:2px;font-size:13px}.vz-erro-txt .vz-cod{margin-top:0}.vz-erro-txt b{font-size:var(--t-corpo);color:var(--alerta)}
+@media(max-width:700px){
+  .vz-passos{grid-template-columns:minmax(0,1fr);grid-auto-flow:row;grid-template-rows:none}
+  .vz-agora-pe{flex-direction:column}
+  .vz-barra .vz-nota{flex:1 1 100%}
+  .vz-linha.vz-datas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.vz-datas input{width:100%;box-sizing:border-box;min-height:var(--alvo)}
+}
 
 /* T-0037 (UX A1): o gráfico único do Resumo ocupa a largura toda; rótulos deitados, todos os meses, >= 12 px no PC e
    "DEZ" de 3 letras com 11 px no celular */
@@ -849,7 +876,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 @media (max-width:600px){.bc3-acoes-meta{display:flex;flex-wrap:wrap;width:100%}.bc3-acoes-meta .bc3-bt{flex:1 1 0;min-height:44px;height:auto;white-space:normal;justify-content:center;text-align:center;padding:4px 6px}.bc3-acoes-meta .como{flex:1 1 100%}}
 .nb{white-space:nowrap}
 /* T-0063 (regra 12): barra de botões única no rodapé do bloco Admin (ação principal à esquerda, todos juntos); campo do recado acima dela */
-.vz-barra{padding-top:10px;border-top:1px solid var(--borda)}
+.vz-barra{padding-top:10px;border-top:1px solid var(--borda);align-items:center}
 .vz-recado input{max-width:420px}
 .vz-barra .bt-neutro{min-height:var(--alvo)}   /* "Rodar diagnóstico" com a mesma altura do Retomar */
 @media(max-width:700px){.vz-recado input{min-height:var(--alvo);max-width:none;width:100%}}
