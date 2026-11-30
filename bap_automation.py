@@ -7496,7 +7496,7 @@ def bloco_mes_anterior_web(ano: int, mes: int, r_ant, por_uf=None,
     """Funcao pura (T-0039, 10.14.1): o `mes_anterior` do vc_painel do pacote.
     `ano`/`mes` = o mes ANTERIOR; `r_ant` = vc_painel montado com esse mes;
     `por_uf` = {UF: r} do mesmo mes; `por_sup` = {SUP: r} do mesmo mes.
-    {"ano","mes","fechado": True,"montado_em"?,"rotulo",
+    {"ano","mes","fechado": True,"montado_em","rotulo",
     "abas","paineis","avisos"?,
     "supervisores"?,"por_supervisor"?}. Sem `mes_anterior` aninhado. Sem
     montagem valida: {}."""
@@ -7509,8 +7509,8 @@ def bloco_mes_anterior_web(ano: int, mes: int, r_ant, por_uf=None,
              "rotulo": rotulo, "abas": base.get("abas") or {},
              "paineis": selecionar_paineis_web(r_ant, por_uf,
                                                grafico_com_nome)}
-    if montado_em:      # hora da montagem (ISO, Manaus): aviso e Excel da web
-        bloco["montado_em"] = str(montado_em)
+    # hora da montagem (ISO, Manaus), obrigatoria: aviso e Excel da web
+    bloco["montado_em"] = str(montado_em or _agora_manaus().isoformat())
     if base.get("avisos"):
         bloco["avisos"] = list(base["avisos"])
     bloco.update(bloco_por_supervisor_web(por_sup, grafico_com_nome))
