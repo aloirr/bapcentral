@@ -601,7 +601,8 @@ def test_RN_GER_001_tipo_desconhecido_vira_erro_sem_enviar(
     assert cont["erros"] == 1
     assert site.confirmados[-1]["resultados"] == [
         {"seq": 1, "status": "erro", "motivo": "tipo de pedido desconhecido"}]
-    assert ba._envio_parcial_web(tmp_path) == {}     # não conta como envio
+    # não conta como envio
+    assert ba._envio_parcial_web(tmp_path) == {"vc_meta": {"ultimo": None}}
 
 
 def test_RN_GER_001_executar_nunca_levanta_e_log_sem_pessoal(
@@ -630,10 +631,21 @@ def test_RN_GER_001_sincronizar_sem_rede_nunca_levanta(tmp_path):
 
 
 # ============================================ 5. envio_parcial (§10.15.3)
-def test_RN_GER_001_envio_parcial_ausente_quando_nunca_houve(tmp_path):
-    assert ba._envio_parcial_web(tmp_path) == {}
+def test_RN_GER_001_envio_parcial_ultimo_none_quando_nunca_houve(
+        tmp_path, monkeypatch):
+    """§10.15.3: a chave vai SEMPRE (sinal de que o robô atende a fila);
+    sem pedido terminado, {"ultimo": None}."""
+    nada = {"vc_meta": {"ultimo": None}}
+    assert ba._envio_parcial_web(tmp_path) == nada
     _interrompido(tmp_path)                          # só em_andamento: ainda nada
-    assert ba._envio_parcial_web(tmp_path) == {}
+    assert ba._envio_parcial_web(tmp_path) == nada
+    monkeypatch.setattr(ba, "selecionar_farol_web",
+                        lambda rid, rel, *a, **k: {"forma": "farol",
+                                                   "titulo": rid, "kpis": []})
+    rels = ba.montar_pacote_web({"vc_meta": {"titulo": "m"}}, 2026, 11,
+                                envios=ba._envio_parcial_web(tmp_path),
+                                cortar=False)["relatorios"]
+    assert rels["vc_meta"]["envio_parcial"] == {"ultimo": None}
 
 
 def test_RN_GER_001_envio_parcial_so_numeros_datas_e_login(
@@ -655,19 +667,46 @@ def test_RN_GER_001_envio_parcial_so_numeros_datas_e_login(
 
 
 # ======================================= 6. corte por tamanho (§10.8.7)
-def test_RN_GER_001_corte_do_pacote_tira_anexos_novos_primeiro_e_farol_fica():
-    grande = "A" * 400_000
-    meta = _farol_meta(tabelas=[{"titulo": "Equipe", "colunas": [],
-                                 "linhas": []}],
-                       rh_export={"rotulo": "x", "xlsx": grande},
-                       pdfs_pessoas={"rotulo": "y", "itens": [
-                           {"id": "p01", "rotulo": "V", "pdf": grande}]})
-    pac = {"versao_contrato": 1, "relatorios": {"vc_meta": meta}}
-    novo = ba._cortar_pacote_web(pac, teto_mb=0.5)
-    m = novo["relatorios"]["vc_meta"]
-    assert "rh_export" not in m and "pdfs_pessoas" not in m
-    assert m["tabelas"] == meta["tabelas"] and m["titulo"] == "Farol de Metas"
-    assert "rh_export" in meta                       # entrada intacta
+def _pacote_grande():
+    """vc_meta com PDFs (~300 mil), Excel do RH (~200 mil) e o envio_parcial;
+    os 3 faróis com parcial em imagem (~100 mil cada)."""
+    meta = _farol_meta(
+        tabelas=[{"titulo": "Equipe", "colunas": [], "linhas": []}],
+        pdfs_pessoas={"rotulo": "y", "itens": [
+            {"id": "p01", "rotulo": "V", "pdf": "A" * 300_000}]},
+        rh_export={"rotulo": "x", "xlsx": "B" * 200_000},
+        envio_parcial={"ultimo": None})
+    rels = {"vc_meta": meta}
+    for rid in ("pv_pedidos", "vc_visitas", "pl_entregas"):
+        rels[rid] = _farol_meta(parciais={"acum": {"rotulo": "Acumulado",
+                                                   "png": "C" * 100_000}})
+    return {"versao_contrato": 1, "relatorios": rels}
+
+
+@pytest.mark.parametrize("limite, saem", [
+    (600_000, {"pdfs_pessoas"}),                     # só um pouco acima
+    (400_000, {"pdfs_pessoas", "rh_export"}),         # mais folga
+    (200_000, {"pdfs_pessoas", "rh_export", "parciais"}),
+])
+def test_RN_GER_001_corte_do_pacote_pdfs_depois_rh_depois_parciais(
+        limite, saem, caplog):
+    """§10.15 (decisão aprovada, robô f5185dd): o corte por tamanho tira (a)
+    os PDFs por pessoa, (b) o Excel do RH e só então (c) as parciais em
+    imagem, conferindo o tamanho entre as etapas. O farol e o envio_parcial
+    ficam sempre; os anexos do vc_meta saem só com log."""
+    pac = _pacote_grande()
+    with caplog.at_level(logging.DEBUG):
+        novo = ba._cortar_pacote_web(pac, teto_mb=limite / (1024 * 1024))
+    r = novo["relatorios"]
+    m = r["vc_meta"]
+    assert ("pdfs_pessoas" not in m) is ("pdfs_pessoas" in saem)
+    assert ("rh_export" not in m) is ("rh_export" in saem)
+    for rid in ("pv_pedidos", "vc_visitas", "pl_entregas"):
+        assert ("parciais" not in r[rid]) is ("parciais" in saem), rid
+    assert m["envio_parcial"] == {"ultimo": None}    # nunca cortado
+    assert m["tabelas"] == pac["relatorios"]["vc_meta"]["tabelas"]
+    assert (m.get("avisos") or []) == []             # anexo do vc_meta: só log
+    assert "rh_export" in pac["relatorios"]["vc_meta"]   # entrada intacta
 
 
 def test_RN_GER_001_corte_por_farol_nao_conta_nem_toca_anexos_que_cabem():
