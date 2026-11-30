@@ -53,7 +53,7 @@ def ativa(motivo="diagnostico", fase="grade", dia=None, feitos=1, total=2, dias=
 
 
 def tela(e, rodadas=(), agora_=AGORA):
-    return estado_da_tela(e, list(rodadas), agora_)
+    return estado_da_tela(e, list(rodadas), agora_, visitas.FECHO_MANUAL)
 
 
 def passos(t):
@@ -235,7 +235,7 @@ def test_RN_VIS_010_nada_rodando_em_dia_diz_a_proxima_rodada_e_nao_se_atualiza_s
     assert t["agora"]["texto"] == "Nada rodando. Próxima rodada: agenda de amanhã, a partir das 06h00."
     assert t["agora"]["pe"] == "Atualizada às 11h58" and t["espera"] is False and t["periodo"] == {"nota": "", "chave": "", "travado": False}
     limite = tela(estado("ok", total=8), [rodada()])
-    assert limite["agora"]["texto"] == f"Nada rodando. {visitas.TETO_ACESSOS_TEXTO}" and limite["periodo"]["nota"] == visitas.TRAVADO["teto"]
+    assert limite["agora"]["texto"] == f"Nada rodando. {visitas.LOGIN_BARRADO_TEXTO}" and limite["periodo"]["nota"] == visitas.TRAVADO["teto"]
 
 
 # ---------------------------------------------------------------- botões do Período: motivos, ordem e a mesma frase no 409

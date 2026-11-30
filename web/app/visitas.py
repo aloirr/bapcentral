@@ -72,8 +72,11 @@ PEDE_FASE = ("TELA_MUDOU", "ERRO_INTERNO")
 TELA_MUDOU_SEGUIDAS = 2
 
 _RETOMA = "o admin retoma aqui depois"
+_SUPORTE = "Avise o suporte."
+NAO_PAUSADA = "A nuvem não está pausada."
+PAUSA_MUDOU = "A pausa mudou; confira a tela e aperte Retomar de novo."      # outra pausa chegou entre a tela e o clique (sem o token de leitura)
 TIPO_EM_PT = {"email": "e-mail", "cnpj": "CNPJ", "cpf": "CPF", "telefone": "telefone", "formato": "um valor fora do formato"}
-_CONF = f"A Máxima pediu uma confirmação; {_RETOMA}."        # T-0066: o texto diz o que houve e quem age; nenhuma saída pelo PC
+_CONF = "A Máxima pediu uma confirmação; o admin retoma aqui."        # T-0066: o texto diz o que houve e quem age; nenhuma saída pelo PC
 # T-0066 (RN-VIS-007): o fecho da pausa DADO_PESSOAL. Com o token de leitura o site acha o recado; sem ele o admin informa o número.
 FECHO_LIDO = "O admin retoma aqui quando o Alexandre autorizar."
 FECHO_MANUAL = "O admin retoma aqui com o número do recado do Alexandre."
@@ -89,22 +92,21 @@ CODIGOS = {
     "MAXIMA_SENHA": ("erro", f"A Máxima recusou a senha do site. Avise o Alexandre; {_RETOMA}."),
     "MAXIMA_CONFIRMACAO": ("erro", _CONF),
     "MAXIMA_CAPTCHA": ("erro", _CONF),
-    "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site; {_RETOMA}."),
+    "MAXIMA_BLOQUEIO": ("erro", "A Máxima bloqueou o acesso do site; o admin retoma aqui."),
     "DADO_PESSOAL": ("erro", "O Espelho da Máxima trouxe{q}; o site não guarda esse dado. {f}"),
     "MAXIMA_FORA": ("erro", "A Máxima não respondeu. {t}"),
-    "TELA_MUDOU": ("erro", "A tela da Máxima mudou. Avise o suporte."),
+    "TELA_MUDOU": ("erro", f"A tela da Máxima mudou. {_SUPORTE}"),
     "NAVEGADOR_FALHOU": ("erro", "O navegador do site parou. {t}"),
     "SITE_RECUSOU": ("parcial", "Um dia não foi aceito pelo site ({d})."),
-    "DESCOMPRESSAO_TETO": ("parcial", "Um dia não foi aceito pelo site ({d}): Excel grande demais. Avise o suporte."),
+    "DESCOMPRESSAO_TETO": ("parcial", f"Um dia não foi aceito pelo site ({{d}}): Excel grande demais. {_SUPORTE}"),
     "SITE_FORA": ("erro", "O site não respondeu. {t}"),
     "RODADA_INTERROMPIDA": ("erro", "A rodada parou sem terminar. {t}"),
     "CONFIG_FALTANDO": ("erro", _CONFIG),
     "CONFIG_INSEGURA": ("erro", _CONFIG),
-    "ERRO_INTERNO": ("erro", "Algo deu errado. Avise o suporte."),
+    "ERRO_INTERNO": ("erro", f"Algo deu errado. {_SUPORTE}"),
 }
 STATUS_DO_CODIGO = {c: s for c, (s, _) in CODIGOS.items()}
-LOGIN_BARRADO_TEXTO = "Sem acesso à Máxima hoje; amanhã o site volta sozinho."          # neutro: vale também para a rodada que parou no login
-TETO_ACESSOS_TEXTO = "O site já acessou a Máxima o máximo de vezes hoje; amanhã volta sozinho."     # o teto de 8 acessos (RN-VIS-008)
+LOGIN_BARRADO_TEXTO = "Amanhã o site volta sozinho."        # login barrado e teto de 8 acessos: o motivo fica na nota do Período, na faixa e nas Últimas rodadas
 # T-0066 (RN-VIS-007): o recado de retomada lido pelo site. A mesma frase vai na nota da barra do bloco Diagnóstico e no 409 do POST /visitas/retomar.
 RECADO_ACHADO = "Autorizado pelo recado de {quando}."
 RECADO_FALTA = "Falta recado do Alexandre com “retomar as visitas” no assunto, depois da pausa."
@@ -675,7 +677,7 @@ def _proxima_rodada(e: dict, agora_: datetime) -> str:
     return "agenda de amanhã, a partir das 06h00"
 
 
-def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime, fecho: str = FECHO_MANUAL) -> dict:
+def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime, fecho: str) -> dict:
     """RN-VIS-010. O estado do diagnóstico e da rodada, em função PURA (sem I/O): entra `e` (estado.json já lido) e as rodadas
     fechadas do `rodadas.jsonl` (a mais recente primeiro); sai o que a tela mostra, sem regra no template:
     `situacao` (faixa), `agora`, `periodo`, `diag` (selo, passos, botão), `espera` (liga a atualização automática) e
@@ -803,7 +805,7 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime, fecho: str = 
     elif est == "pendente":
         texto = "Nada rodando. Agenda e pedidos parados." if parado else "Nada rodando."
     elif barrado_hoje(e, agora_) or nao_roda_hoje(e, agora_, "pedido") == "teto":
-        texto = f"Nada rodando. {LOGIN_BARRADO_TEXTO if barrado_hoje(e, agora_) else TETO_ACESSOS_TEXTO}"
+        texto = f"Nada rodando. {LOGIN_BARRADO_TEXTO}"
     elif ped:
         texto = ("Nada rodando. " + (f"Pedido de {periodo_br(ped['de'], ped['ate'])}" if ped_ok else "Pedido na fila")
                  + ": começa em até 10 min.")
@@ -1303,8 +1305,7 @@ class Visitas:
             return Leitura("c")
         if not admin:
             return None
-        desde = _dt(p.get("desde"))
-        return self.leitor.ler(desde) if desde else Leitura("b")
+        return self.leitor.ler(_dt(p.get("desde")))
 
     def _fecho(self) -> str:
         return FECHO_LIDO if self.leitor.ativo else FECHO_MANUAL
@@ -1316,13 +1317,12 @@ class Visitas:
             self._gravar(e)
             p = e["pausado"]
         if not p:
-            raise ErroVisitas(409, {"erro": "A nuvem não está pausada."})
+            raise ErroVisitas(409, {"erro": NAO_PAUSADA})
         recado = (recado or "").strip()
         origem = ""
         if p["codigo"] == "DADO_PESSOAL":                           # RN-VIS-007
             if self.leitor.ativo:                                   # com o token: o id da tela, conferido pelo arquivo dele (fora da trava: é rede)
-                desde = _dt(p.get("desde"))
-                est = self.leitor.conferir(recado, desde) if desde else Leitura("b")
+                est = self.leitor.conferir(recado, _dt(p.get("desde")))
                 if est.estado != "a":
                     raise ErroVisitas(409, {"erro": RECADO_NAO_LEU if est.estado == "d" else RECADO_FALTA})
                 origem = "lido"
@@ -1334,10 +1334,10 @@ class Visitas:
             e = self._ler(agora_)
             if not e["pausado"]:
                 self._gravar(e)
-                raise ErroVisitas(409, {"erro": "A nuvem não está pausada."})
+                raise ErroVisitas(409, {"erro": NAO_PAUSADA})
             if e["pausado"].get("desde") != p.get("desde") or e["pausado"].get("codigo") != p["codigo"]:
                 self._gravar(e)                                     # outra pausa chegou enquanto se lia: o recado pode ter deixado de passar
-                raise ErroVisitas(409, {"erro": RECADO_FALTA if p["codigo"] == "DADO_PESSOAL" else "A nuvem não está pausada."})
+                raise ErroVisitas(409, {"erro": RECADO_FALTA if origem == "lido" else PAUSA_MUDOU})
             self._acrescentar("pedidos.jsonl", {"retomar": True, "codigo": p["codigo"],
                                                 "recado": recado if p["codigo"] == "DADO_PESSOAL" else "",
                                                 **({"origem": origem} if origem else {}),
@@ -1373,16 +1373,16 @@ class Visitas:
                 yield r
 
     @staticmethod
-    def _com_texto(r: dict, fecho: str = FECHO_MANUAL) -> dict:
+    def _com_texto(r: dict, fecho: str) -> dict:
         return {**r, "texto": texto_do_codigo(r["codigo"], {**r, "fecho": fecho}), "situacao": SITUACAO.get(r.get("status"), "Erro"),
                 "quando": dia_hora(r.get("em"))}
 
     def _ultima_real(self) -> dict | None:
         """A última rodada de verdade (com texto e situação): o pedido que saiu sem dia a baixar não conta."""
-        return next((self._com_texto(r) for r in self._linhas_rodadas() if not _pedido_sem_dia(r)), None)
+        return next((self._com_texto(r, self._fecho()) for r in self._linhas_rodadas() if not _pedido_sem_dia(r)), None)
 
     @staticmethod
-    def _linha_do_historico(r: dict, fecho: str = FECHO_MANUAL) -> dict:
+    def _linha_do_historico(r: dict, fecho: str) -> dict:
         """Uma linha das Últimas rodadas. O diagnóstico usa o selo neutro e "Sem problema" ou "Falhou no passo N" (o código
         para o suporte fica só no passo do bloco Diagnóstico)."""
         linha = {**Visitas._com_texto(r, fecho), "sem_dia": _pedido_sem_dia(r), "msg_pedido": "", "diag": r.get("motivo") == "diagnostico",
