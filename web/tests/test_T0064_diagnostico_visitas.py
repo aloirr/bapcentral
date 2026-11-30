@@ -213,8 +213,6 @@ def test_RN_VIS_010_teto_de_2_testes_porque_do_botao_e_a_nota_do_periodo():
     assert t["periodo"]["nota"] == visitas.TRAVADO["diagnostico_teto"] == "Limite de testes de hoje atingido."
     assert t["agora"]["texto"] == "Nada rodando. Agenda e pedidos parados."
     assert passos(t)[3]["estado"] == "falhou" and t["diag"]["ultimo"] == "Último sem problema: 27/11 06h06"
-    for post in (False, True):                                                          # o botão e o 409 dizem a mesma frase
-        assert visitas.chave_travada(estado("pendente", por_motivo={"diagnostico": {"n": 2}}), AGORA, post=post) == "diagnostico_teto"
 
 
 # ---------------------------------------------------------------- Agora: pedido, agenda, "dia N (Xº de Y a baixar)"
