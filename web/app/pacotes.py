@@ -132,7 +132,20 @@ QUANDOS_PARCIAL = ("acum", "d1", "hoje")
 # T-0021: CSVs de importação no Protheus (reversa de loja / separação de CD), mandados pelo robô
 RE_CSV = re.compile(r"^\d{6}_\d{1,4}_[A-Z0-9]{1,30}_(BAPReversaLoja|BAPSeparacaoCD)\.csv$")
 MAX_CSVS, MAX_CSV_BYTES, MAX_CSVS_TOTAL = 60, 200_000, 1_500_000
+MAX_XLSX_B64 = 3_000_000                         # T-0038: o Exportar para o RH (xlsx em base64)
 MAX_PNG_B64 = 3_000_000                          # por imagem (a do PC tem uns 100 a 400 KB)
+
+
+def _b64(v, assinatura: bytes, teto: int):
+    """O decodificador único dos anexos: os bytes do base64 (padrão, validate=True) se `v` tiver até `teto` caracteres
+    e os bytes começarem com `assinatura`; senão None."""
+    if not isinstance(v, str) or len(v) > teto:
+        return None
+    try:
+        b = base64.b64decode(v, validate=True)
+    except ValueError:
+        return None
+    return b if b[:len(assinatura)] == assinatura else None
 
 
 def _parciais_erro(rid: str, p) -> str | None:
@@ -147,14 +160,63 @@ def _parciais_erro(rid: str, p) -> str | None:
         if not (isinstance(v, dict) and set(v) == {"rotulo", "png"} and isinstance(v["rotulo"], str)
                 and len(v["rotulo"]) <= 80 and isinstance(v["png"], str) and len(v["png"]) <= MAX_PNG_B64):
             return f"{rid}: parcial {q} inválida"
-        try:
-            ok = base64.b64decode(v["png"], validate=True)[:8] == b"\x89PNG\r\n\x1a\n"
-        except ValueError:
-            ok = False
-        if not ok:
+        if _b64(v["png"], b"\x89PNG\r\n\x1a\n", MAX_PNG_B64) is None:
             return f"{rid}: parcial {q} não é PNG"
     return None
 
+
+
+# T-0038 (contrato §10.15): anexos do Farol de Metas. Inválido = DESCARTA SÓ O ANEXO (o farol é aceito).
+MAX_PDF_B64, MAX_PDFS_TOTAL_B64, MAX_PDFS_ITENS = 2_000_000, 12_000_000, 80     # em caracteres base64 (§10.15.1)
+RE_ID_PDF = re.compile(r"^p\d{2}$")
+STATUS_ENVIO = ("enviado", "parcial", "falha", "sem_outlook", "em_andamento")
+
+
+def _rotulo_ok(v) -> bool:
+    """1 a 80 caracteres, sem "@" e sem 8 dígitos seguidos (depois de tirar . - espaço e parênteses): regra 6."""
+    return (isinstance(v, str) and 1 <= len(v) <= 80 and "@" not in v
+            and not re.search(r"\d{8}", re.sub(r"[.\-\s()]", "", v)))
+
+
+def _rh_ok(rid: str, x):
+    """Anexo `rh_export` {rotulo, xlsx}: só no vc_meta; devolve os bytes do xlsx (zip, até MAX_XLSX_B64) ou None."""
+    if not (rid == "vc_meta" and isinstance(x, dict) and set(x) == {"rotulo", "xlsx"} and _rotulo_ok(x["rotulo"])):
+        return None
+    return _b64(x["xlsx"], b"PK\x03\x04", MAX_XLSX_B64)
+
+
+def _pdfs_ok(rid: str, x):
+    """Anexo `pdfs_pessoas` {rotulo, itens:[{id, rotulo, pdf}]}: só no vc_meta; devolve {id: bytes} ou None."""
+    if not (rid == "vc_meta" and isinstance(x, dict) and set(x) == {"rotulo", "itens"} and _rotulo_ok(x["rotulo"])
+            and isinstance(x["itens"], list) and 0 < len(x["itens"]) <= MAX_PDFS_ITENS):
+        return None
+    out, total = {}, 0
+    for it in x["itens"]:
+        if not (isinstance(it, dict) and set(it) == {"id", "rotulo", "pdf"} and isinstance(it["id"], str)
+                and RE_ID_PDF.match(it["id"]) and it["id"] not in out and _rotulo_ok(it["rotulo"])):
+            return None
+        b = _b64(it["pdf"], b"%PDF", MAX_PDF_B64)
+        if b is None:
+            return None
+        out[it["id"]] = b
+        total += len(it["pdf"])
+    return out if total <= MAX_PDFS_TOTAL_B64 else None
+
+
+def _envio_ok(rid: str, x) -> bool:
+    """Chave `envio_parcial` {ultimo: {id, pedido_em, login_pediu, feito_em, status, enviados, sem_email, falhas}}."""
+    if rid != "vc_meta" or not isinstance(x, dict) or set(x) != {"ultimo"}:
+        return False
+    u = x["ultimo"]
+    if u is None:
+        return True                                        # nunca houve envio: a chave presente já libera o botão
+    if not isinstance(u, dict):
+        return False
+    if set(u) != {"id", "pedido_em", "login_pediu", "feito_em", "status", "enviados", "sem_email", "falhas"}:
+        return False
+    feito_ok = u["feito_em"] is None and u["status"] == "em_andamento"        # em andamento: ainda sem hora de término
+    return (all(isinstance(u[k], str) and len(u[k]) <= 80 and "@" not in u[k] for k in ("id", "pedido_em", "login_pediu"))
+            and (feito_ok or (isinstance(u["feito_em"], str) and len(u["feito_em"]) <= 80)) and u["status"] in STATUS_ENVIO and all(_int(u[k], 0, 100000) for k in ("enviados", "sem_email", "falhas")))
 
 
 def _csvs_erro(rid: str, c) -> str | None:
@@ -547,6 +609,15 @@ def guardar_farol(dados: Path, lote: str, rid: str, farol: dict, sha: str,
     pars = farol.pop("parciais", None)
     csvs = farol.pop("csvs_protheus", None)
     correcao = farol.pop("correcao", None)                 # T-0036: o dicionário do farol não leva o anexo
+    # T-0038 (§10.15): os anexos do Farol de Metas; inválido = só o anexo cai, o farol fica
+    brutos = {k: farol.pop(k, None) for k in ("rh_export", "pdfs_pessoas", "envio_parcial")}
+    rh_b = _rh_ok(rid, brutos["rh_export"]) if brutos["rh_export"] is not None else None
+    pdfs_b = _pdfs_ok(rid, brutos["pdfs_pessoas"]) if brutos["pdfs_pessoas"] is not None else None
+    envio = brutos["envio_parcial"] if brutos["envio_parcial"] is not None and _envio_ok(rid, brutos["envio_parcial"]) else None
+    for k, bom in (("rh_export", rh_b), ("pdfs_pessoas", pdfs_b), ("envio_parcial", envio)):
+        if brutos[k] is not None and not bom:
+            log.warning("%s: anexo %s inválido descartado", rid, k)
+    rh, pdfs = (brutos["rh_export"] if rh_b else None), (brutos["pdfs_pessoas"] if pdfs_b else None)
     corpo = json_compacto(farol)
     if len(corpo) > json_max:
         raise ErroPacote(413, {"erro": "farol grande demais"})
@@ -566,6 +637,20 @@ def guardar_farol(dados: Path, lote: str, rid: str, farol: dict, sha: str,
         nome = f"{rid}.correcao.json.gz"
         gravar_bytes(pasta / nome, gzip.compress(json_compacto(correcao), 6, mtime=0))
         anexos["correcao"] = nome
+    if rh is not None:
+        nome = f"{rid}.rh.xlsx"
+        gravar_bytes(pasta / nome, rh_b)
+        anexos["rh"] = nome
+        anexos["rh_rotulo"] = rh["rotulo"]
+    if pdfs is not None:
+        itens = []
+        for it in pdfs["itens"]:
+            arq = f"{rid}.pdfs.{it['id']}.pdf"
+            gravar_bytes(pasta / arq, pdfs_b[it["id"]])
+            itens.append({"id": it["id"], "rotulo": it["rotulo"], "arquivo": arq})
+        anexos["pdfs"] = {"rotulo": pdfs["rotulo"], "itens": itens}
+    if envio is not None:
+        anexos["envio"] = envio                  # pequeno (só números e datas): fica no índice
     ent = {"arquivo": f"{rid}.json.gz", "sha256": sha, "bytes_gz": len(gz), "bytes_json": len(corpo),
            "titulo": farol.get("titulo"), "baixado_em": farol.get("baixado_em"), "herdado_de": None}
     if anexos:
@@ -644,12 +729,17 @@ def _como_manaus(iso: str) -> datetime:
     return d.replace(tzinfo=MANAUS) if d.tzinfo is None else d.astimezone(MANAUS)
 
 
+def _arquivos_anexos(an: dict) -> list[str]:
+    """Os arquivos de anexo de uma entrada do índice (parciais, CSVs, correção, RH e PDFs de pessoas)."""
+    return (list((an.get("parciais") or {}).values()) + [an[k] for k in ("csvs", "correcao", "rh") if an.get(k)]
+            + [i["arquivo"] for i in (an.get("pdfs") or {}).get("itens", [])])
+
+
 def _herdar(dados: Path, de: str, ent: dict, destino: Path) -> dict:
     """Copia o farol (e os anexos) do lote vigente para a pasta nova: hard link, com cópia de reserva."""
     origem = _pasta(dados) / de
     an = ent.get("anexos") or {}
-    arqs = ([ent["arquivo"]] + list((an.get("parciais") or {}).values()) + ([an["csvs"]] if an.get("csvs") else [])
-            + ([an["correcao"]] if an.get("correcao") else []))
+    arqs = [ent["arquivo"]] + _arquivos_anexos(an)
     destino.mkdir(parents=True, exist_ok=True)
     for a in arqs:
         try:
@@ -835,9 +925,8 @@ class Indice:
         if not ind or not e or not nome:
             return None
         an = e.get("anexos") or {}
-        ok = nome in (an.get("parciais") or {}).values() or nome in (an.get("csvs"), an.get("correcao"))
         p = _pasta(self.dados) / ind["lote"] / nome
-        return p if ok and p.is_file() else None
+        return p if nome in _arquivos_anexos(an) and p.is_file() else None
 
     def parciais(self, rid: str) -> dict:
         """{quando: {"rotulo", "arquivo"(Path)}} das parciais do farol."""
@@ -859,6 +948,18 @@ class Indice:
                 return json.loads(f.read().decode("utf-8"))
         except (OSError, ValueError):
             return []
+
+    def pdfs(self, rid: str) -> dict | None:
+        """T-0038: {rotulo, itens:[{id, rotulo, arquivo(Path), bytes}]} do PDF de cada pessoa; None sem anexo."""
+        a = ((self.entrada(rid) or {}).get("anexos") or {}).get("pdfs")
+        if not a:
+            return None
+        itens = []
+        for i in a.get("itens", []):
+            p = self.anexo(rid, i["arquivo"])
+            if p:
+                itens.append({"id": i["id"], "rotulo": i["rotulo"], "arquivo": p, "bytes": p.stat().st_size})
+        return {"rotulo": a.get("rotulo", ""), "itens": itens} if itens else None
 
     def correcao(self, rid: str) -> dict | None:
         """T-0036: {corrigir, analisar} do Excel de correção (lido do disco, até 2 MB); None sem anexo."""

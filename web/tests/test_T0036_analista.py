@@ -180,8 +180,8 @@ def test_usuarios_mostra_rotulo_de_analista_e_trade(admin, usu):
 
 
 def test_RN_GER_001_meta_rh_fora_do_analista_e_do_trade(admin, usu):
-    # a web não tem rota de meta RH (Acomp. RH / Exportar para o RH ficam no PC); nada novo abre isso
-    rotas = " ".join(getattr(r, "path", "") for r in admin.app.routes).lower()
+    # T-0038 (decisão 4 A): a única rota de meta RH é o Exportar para o RH (admin e gerente); Acomp. RH fica no PC
+    rotas = " ".join(getattr(r, "path", "") for r in admin.app.routes).lower().replace("/farol/vc_meta/rh.xlsx", "")
     assert "rh" not in re.findall(r"[a-z]+", rotas) and "acomp" not in rotas
     for p in ("analista", "trade", "diretor"):
         for url in ("/farol/vc_meta/exportar_rh", "/rh", "/acomp-rh"):
