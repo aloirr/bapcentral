@@ -149,7 +149,6 @@ COR_TITULO = "#2F7D32"       # texto de titulo
 COR_TEXTO = "#1E2722"        # texto normal
 COR_SUAVE = "#5E6B63"        # texto secundario
 COR_ACENTO = "#4FA236"       # o verde BAP do programa
-COR_ACENTO_ESC = "#3F8C2E"   # o mesmo verde, apertado
 COR_LINHA = "#E3E8E4"        # divisorias
 COR_ALERTA = "#B42318"
 COR_OK = "#1E7A46"
@@ -473,7 +472,7 @@ def escrever_total(t, valores):
 
 
 # ---- pecas das abas 2 e 3 (T-0067) ------------------------------------------
-COR_BOTAO = "#2F7D32"        # o verde escuro do manual da marca
+COR_BOTAO = COR_TITULO       # o verde escuro do manual da marca
 COR_PONTO = "#59BA61"        # a bolinha de "ativo / com vendedor"
 COR_AMBAR = "#B7791F"        # a bolinha de "sem vendedor"
 COR_CINZA = "#A7B0AA"        # inativo e texto-guia
@@ -483,6 +482,29 @@ SEG_CURTO = {"AUTOPEÇAS": "Autopeças", "MOTOPEÇAS": "Motopeças",
              "DISTRIBUIDOR DE BATERIAS": "Baterias", "AUTOCENTER": "Autocenter",
              "OFICINA MECÂNICA": "Oficina", "POSTO E TROCA DE ÓLEO": "Posto e óleo",
              "FROTISTA/REVENDEDOR": "Frotista", "INDÚSTRIA": "Indústria"}
+
+
+def seg_curto(s):
+    """O nome curto do segmento para as listas e combos."""
+    return SEG_CURTO.get(s, s.title())
+
+
+def rotulos_de_pessoas(pessoas) -> dict:
+    """{rotulo: cod_protheus} para um combo: o nome em Title e, quando dois
+    tem o mesmo nome, o codigo entre parenteses. Mantem a ordem recebida."""
+    nomes = Counter(p["nome"].title() for p in pessoas)
+    saida = {}
+    for p in pessoas:
+        rot = p["nome"].title()
+        if nomes[rot] > 1:
+            rot += f" ({p['cod_protheus']})"
+        saida[rot] = p["cod_protheus"]
+    return saida
+
+
+def rotulo_de(mapa, cod, padrao="—") -> str:
+    """O rotulo de um codigo no mapa {rotulo: cod} (ou o padrao)."""
+    return next((r for r, c in mapa.items() if c == cod), padrao)
 
 
 def bolinha(mestre, cor, d=10, lado=16):
@@ -679,39 +701,6 @@ def tirar_do_x(arvore, evento):
 
 
 ORDEM_CARGO = {"GERENTE": 0, "SUPERVISOR": 1, "VENDEDOR": 2}
-
-
-def _zonas_e_segmentos_por_pessoa(cfg) -> tuple:
-    """({cod: 'Z-AM-01, Z-AM-02'}, {cod: 'AUTOPEÇAS, ...' ou 'TODOS'}) - as
-    zonas (do supervisor: as da equipe e as da ficha dele) e os segmentos de
-    cada pessoa, tirados do cfg. Usado so pelo Exportar equipe."""
-    zonas_de = defaultdict(list)
-    segs_de = defaultdict(set)
-    todos_de = set()
-    cod_da_zona = {z["id"]: z.get("codigo", "") for z in cfg["zonas"]}
-    for p in cfg["pessoas"]:
-        if p.get("cargo") == "SUPERVISOR":
-            zonas_de[p["cod_protheus"]] += sorted({
-                cod_da_zona.get(z, z) for z in
-                set(p.get("zonas_supervisor") or [])
-                | nu.zonas_da_equipe(cfg, p["cod_protheus"])})
-    for z in cfg["zonas"]:
-        for a in nu.atendimento_da_zona(z):
-            zonas_de[a["vendedor"]].append(z.get("codigo", ""))
-            if a["segmentos"]:
-                segs_de[a["vendedor"]] |= set(a["segmentos"])
-            else:
-                todos_de.add(a["vendedor"])
-    zonas_txt, segs_txt = {}, {}
-    for p in cfg["pessoas"]:
-        c = p["cod_protheus"]
-        zonas_txt[c] = ", ".join(sorted(zonas_de.get(c, []))) or "-"
-        segs_txt[c] = (
-            "TODOS" if c in todos_de and not segs_de.get(c)
-            else ", ".join(s for s in nu.SEGMENTOS if s in segs_de.get(c, ()))
-            or ("-" if p["cargo"] != "VENDEDOR" or not zonas_de.get(c)
-                else "TODOS"))
-    return zonas_txt, segs_txt
 
 
 # ==========================================================================
@@ -2797,14 +2786,8 @@ class App(pb.base_da_janela()):
             self.cb_chefe.configure(values=["—"], state="disabled")
             self.var_chefe.set("—")
         else:
-            gente = sorted(nu.pessoas_do_cargo(self.cfg, alvo),
-                           key=lambda x: x["nome"])
-            nomes = Counter(p["nome"].title() for p in gente)
-            for p in gente:
-                rot = p["nome"].title()
-                if nomes[rot] > 1:
-                    rot += f" ({p['cod_protheus']})"
-                self._chefe_cod[rot] = p["cod_protheus"]
+            self._chefe_cod = rotulos_de_pessoas(sorted(
+                nu.pessoas_do_cargo(self.cfg, alvo), key=lambda x: x["nome"]))
             opcoes = ["—"] + list(self._chefe_cod)
             self.cb_chefe.configure(values=opcoes, state="readonly")
             if self.var_chefe.get() not in opcoes:
@@ -2824,10 +2807,7 @@ class App(pb.base_da_janela()):
 
     def _rotulo_do_chefe(self, cod) -> str:
         """O texto do combo de supervisor para o codigo (ou '—')."""
-        for rot, c in self._chefe_cod.items():
-            if c == cod:
-                return rot
-        return "—"
+        return rotulo_de(self._chefe_cod, cod)
 
     def exportar_equipe(self):
         """(07/10) EQUIPE_BAP_<mes>.xlsx: a equipe cadastrada do mes com
@@ -2849,7 +2829,7 @@ class App(pb.base_da_janela()):
             c.font = Font(name="Arial", bold=True, color="FFFFFF", size=10)
             c.fill = PatternFill("solid", fgColor="2F7D32")
         n = 0
-        zonas_de, segs_de = _zonas_e_segmentos_por_pessoa(self.cfg)
+        zonas_de, segs_de = nu.zonas_e_segmentos_por_pessoa(self.cfg)
         for p in sorted(self.cfg["pessoas"],
                         key=lambda x: (ORDEM_CARGO.get(x["cargo"], 9),
                                        x["nome"])):
@@ -2857,17 +2837,16 @@ class App(pb.base_da_janela()):
             chefe = nu.chefe_de(self.cfg, iid)
             cli = (len(nu.clientes_do_vendedor(self.cfg, self.clientes, iid))
                    if self.clientes and p.get("cargo") == "VENDEDOR" else "")
-            v = [p["cargo"], "INATIVO" if p.get("ativo") is False else "ATIVO",
-                 iid, p["cod_maxima"], p["nome"], p["uf_base"],
-                 p["cidade_base"],
-                 ("SIM" if p.get("interior") else "-")
-                 if p["cargo"] == "VENDEDOR" else "-",
-                 chefe.get("nome") or "-", zonas_de.get(iid, "-"),
-                 segs_de.get(iid, "-")]
-            ws.append([mes, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7],
-                       nu.texto(chefe.get("cod_protheus")), v[8],
-                       nu.texto(p.get("email")),
-                       nu.mes_de_casa_no_mes(p, mes) or "", v[9], v[10], cli,
+            ws.append([mes, p["cargo"],
+                       "INATIVO" if p.get("ativo") is False else "ATIVO", iid,
+                       p["cod_maxima"], p["nome"], p["uf_base"],
+                       p["cidade_base"],
+                       ("SIM" if p.get("interior") else "-")
+                       if p["cargo"] == "VENDEDOR" else "-",
+                       nu.texto(chefe.get("cod_protheus")),
+                       chefe.get("nome") or "-", nu.texto(p.get("email")),
+                       nu.mes_de_casa_no_mes(p, mes) or "",
+                       zonas_de.get(iid, "-"), segs_de.get(iid, "-"), cli,
                        (f"{nu.data_admissao(p):%d/%m/%Y}"
                         if nu.data_admissao(p) else "")])
             n += 1
@@ -3429,11 +3408,9 @@ class App(pb.base_da_janela()):
         # o filtro de vendedor: so quem atende alguma zona
         quem = sorted({v for z in zonas for v in nu.vendedores_da_zona(z)},
                       key=lambda c: self._nome_da_pessoa(c))
-        nomes = Counter(self._nome_da_pessoa(c) for c in quem)
-        self._filtro_cod = {}
-        for c in quem:
-            rot = self._nome_da_pessoa(c)
-            self._filtro_cod[rot if nomes[rot] == 1 else f"{rot} ({c})"] = c
+        self._filtro_cod = rotulos_de_pessoas(
+            [{"cod_protheus": c, "nome": self._nome_da_pessoa(c)}
+             for c in quem])
         valores = [self.TODOS_VEND, self.SEM_VEND] + list(self._filtro_cod)
         self.cb_filtro_vend.configure(values=valores)
         filtro = self.var_filtro_vend.get()
@@ -3482,18 +3459,6 @@ class App(pb.base_da_janela()):
         finally:
             self._silencio = False
 
-    def _codigo_zona(self, zid):
-        for z in self.cfg["zonas"]:
-            if z["id"] == zid:
-                return z.get("codigo", "")
-        return zid
-
-    def _nome_zona(self, zid):
-        for z in self.cfg["zonas"]:
-            if z["id"] == zid:
-                return z["nome"]
-        return zid
-
     def _zona_clicada(self, _=None):
         if self._silencio:
             return
@@ -3532,7 +3497,6 @@ class App(pb.base_da_janela()):
                             if zid in (p.get("zonas_supervisor") or [])), "")
         self._z_sel = None
         self._pintar_zona()
-        self.aviso(f"Editando a zona {z.get('codigo', '')} - {z['nome']}")
 
     def _mostrar_virtual(self, v):
         """A zona 'Sem zona' da UF: so mostra os bairros que faltam."""
@@ -3548,8 +3512,7 @@ class App(pb.base_da_janela()):
     def _pintar_zona(self):
         """Refaz o painel da direita com o rascunho."""
         self._pintar_so_excedente()
-        self._atualizar_supervisor_zona()
-        self._desenhar_atendimento()
+        self._desenhar_atendimento()           # refaz o supervisor tambem
         self._desenhar_bairros()
         leitura = self._z_leitura
         for w in (self.ent_cod_zona, self.ent_nome_zona):
@@ -3584,20 +3547,12 @@ class App(pb.base_da_janela()):
             self.lbl_trava_sup.pack(side="left", anchor="s", padx=(4, 0))
             return
         self.lbl_trava_sup.pack_forget()
-        sups = [p for p in nu.supervisores(self.cfg)
-                if p.get("ativo") is not False]
-        nomes = Counter(p["nome"].title() for p in sups)
-        self._sup_cod = {}
-        for p in sorted(sups, key=lambda x: x["nome"]):
-            rot = p["nome"].title()
-            if nomes[rot] > 1:
-                rot += f" ({p['cod_protheus']})"
-            self._sup_cod[rot] = p["cod_protheus"]
+        self._sup_cod = rotulos_de_pessoas(sorted(
+            (p for p in nu.supervisores(self.cfg)
+             if p.get("ativo") is not False), key=lambda x: x["nome"]))
         self.cb_sup_zona.configure(state="readonly",
                                    values=["—"] + list(self._sup_cod))
-        atual = next((r for r, c in self._sup_cod.items()
-                      if c == self._z_sup), "—")
-        self.var_sup_zona.set(atual)
+        self.var_sup_zona.set(rotulo_de(self._sup_cod, self._z_sup))
 
     def _supervisor_escolhido(self):
         self._z_sup = self._sup_cod.get(self.var_sup_zona.get(), "")
@@ -3625,8 +3580,7 @@ class App(pb.base_da_janela()):
                 for i, s in enumerate(a_sel["segmentos"] or [None]):
                     ts.insert("", "end", iid=s or "__todos__",
                               tags=("zebra",) if i % 2 else (),
-                              values=(SEG_CURTO.get(s, s.title())
-                                      if s else "Todos",
+                              values=(seg_curto(s) if s else "Todos",
                                       "✕" if s else ""))
         finally:
             self._silencio = False
@@ -3635,13 +3589,8 @@ class App(pb.base_da_janela()):
         livres = [p for p in nu.vendedores(self.cfg)
                   if p.get("ativo") is not False
                   and p["cod_protheus"] not in usados]
-        nomes = Counter(p["nome"].title() for p in livres)
-        self._vend_cod = {}
-        for p in sorted(livres, key=lambda x: x["nome"]):
-            rot = p["nome"].title()
-            if nomes[rot] > 1:
-                rot += f" ({p['cod_protheus']})"
-            self._vend_cod[rot] = p["cod_protheus"]
+        self._vend_cod = rotulos_de_pessoas(
+            sorted(livres, key=lambda x: x["nome"]))
         self._encher_combo(self.cb_add_vend, self.bt_add_vend,
                            list(self._vend_cod))
         # o combo de segmento: so o que esta livre na zona
@@ -3651,7 +3600,7 @@ class App(pb.base_da_janela()):
                 {"atendimento": self._z_at}, self._z_sel)
                 if s not in a_sel["segmentos"]]
             for s in livres_s:
-                self._seg_cod[SEG_CURTO.get(s, s.title())] = s
+                self._seg_cod[seg_curto(s)] = s
         self._encher_combo(self.cb_add_seg, self.bt_add_seg,
                            list(self._seg_cod))
         self._atualizar_supervisor_zona()
@@ -3711,11 +3660,13 @@ class App(pb.base_da_janela()):
         t.delete(*t.get_children())
         if self._z_leitura and self._virtual_uf:
             dono = self.cfg["areas"]
-            lista = [a for a in self.areas if a["uf"] == self._virtual_uf
-                     and not dono.get(a["chave"])]
+            chaves = {a["chave"] for a in self.areas
+                      if a["uf"] == self._virtual_uf
+                      and not dono.get(a["chave"])}
         else:
-            lista = [a for a in self.areas if a["chave"] in self._z_chaves]
-        lista.sort(key=lambda a: (a["cidade"], a["bairro"], a["uf"]))
+            chaves = self._z_chaves
+        lista = nu.bairros_da_zona({"areas": dict.fromkeys(chaves, "_")},
+                                   self.areas, "_")
         varias = len({a["uf"] for a in lista}) > 1
         for i, a in enumerate(lista):
             t.insert("", "end", iid=a["chave"],
@@ -3852,12 +3803,8 @@ class App(pb.base_da_janela()):
         sugestao = nu.sugerir_zonas(self.cfg, self.clientes)
         if not sugestao:
             messagebox.showinfo(
-                "Planner BAP",
-                "Nao consegui propor zona para nenhum bairro em vermelho.\n\n"
-                "Ou nao ha bairro sem zona, ou nenhum deles tem um bairro do "
-                "mesmo nome nem um vizinho com coordenada na mesma cidade.\n\n"
-                "Nesse caso e no dedo mesmo: abra a zona, use + Bairro e "
-                "clique em Salvar.")
+                "Planner BAP", "Nenhum bairro sem zona tem sugestão. Abra a "
+                "zona e use + Bairro.")
             return
         por_area = {a["chave"]: a["clientes"] for a in self.areas}
         cod = {z["id"]: z.get("codigo", z["id"]) for z in self.cfg["zonas"]}
@@ -3887,9 +3834,8 @@ class App(pb.base_da_janela()):
                                if z == self._zona_editando}
             self._desenhar_bairros()
         self.desenhar_zonas()
-        self.aviso(f"{n} bairro(s) entraram em zona pela sugestao. Va em "
-                   f"PARAMETROS e clique em RECALCULAR PLANNER para valer.",
-                   COR_OK)
+        self.aviso(f"{n} bairro(s) entraram em zona. Clique em Recalcular "
+                   f"Planner.", COR_OK)
 
 
     def nova_zona(self):
@@ -3935,7 +3881,7 @@ class App(pb.base_da_janela()):
                                    f"O codigo {cod} ja e da zona '{outro['nome']}'.")
             return
         # RN-ROT-004: confere ANTES de gravar qualquer coisa
-        conflitos = nu.conflitos_do_atendimento(self._z_at)
+        conflitos = nu.conflitos_do_atendimento(self._z_at)   # a unica checagem
         if conflitos:
             messagebox.showwarning(
                 "Planner BAP",
@@ -3965,18 +3911,13 @@ class App(pb.base_da_janela()):
 
         # tira desta zona o que nao esta mais na lista e poe o que esta
         novas = set(self._z_chaves)
-        conhecidas = {a["chave"] for a in self.areas}
-        for chave, dono in list(self.cfg["areas"].items()):
-            if dono == z["id"] and chave in conhecidas and chave not in novas:
-                self.cfg["areas"].pop(chave)
+        nu.aplicar_area(self.cfg, [a["chave"] for a in nu.bairros_da_zona(
+            self.cfg, self.areas, z["id"]) if a["chave"] not in novas], "")
         roubadas = sum(1 for c in novas
                        if self.cfg["areas"].get(c) not in (None, "", z["id"]))
         nu.aplicar_area(self.cfg, novas, z["id"])
-        erros = nu.aplicar_zona(self.cfg, z["id"], self._z_at, self._z_sup)
-        if erros:
-            messagebox.showwarning("Planner BAP", "Nao da para gravar a zona:"
-                                   "\n\n" + "\n".join(erros[:12]))
-            return
+        # os conflitos ja foram conferidos acima: aqui so grava
+        nu.aplicar_zona(self.cfg, z["id"], self._z_at, self._z_sup)
 
         self.salvar()
         self._recontar_zonas()
@@ -4003,15 +3944,15 @@ class App(pb.base_da_janela()):
         if z is None:
             messagebox.showinfo("Planner BAP", "Selecione uma zona.")
             return
-        areas = [c for c, v in self.cfg["areas"].items() if v == z["id"]]
+        areas = [a["chave"] for a in
+                 nu.bairros_da_zona(self.cfg, self.areas, z["id"])]
         if not messagebox.askyesno(
                 "Planner BAP",
                 f"Excluir a zona {z.get('codigo','')} - {z['nome']}?\n\n"
                 f"{len(areas)} area(s) ficam sem zona."):
             return
         self.cfg["zonas"] = [x for x in self.cfg["zonas"] if x["id"] != z["id"]]
-        for c in areas:
-            self.cfg["areas"].pop(c, None)
+        nu.aplicar_area(self.cfg, areas, "")
         self.salvar()
         self._recontar_zonas()
         self._ger_sujo = True
