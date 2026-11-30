@@ -17,7 +17,6 @@ CSS = """
 /* --- Diagnóstico: título + selo, a introdução, 6 passos em 2 colunas de 3 --- */
 .vz-cab{display:flex;justify-content:flex-start;align-items:center;gap:6px 10px;flex-wrap:wrap}
 .vz-cab p{margin:0;flex:1 1 100%}.vz-cab p b{color:var(--texto);font-weight:600}
-.selo-roda{background:var(--verde-claro);color:var(--verde-escuro)}
 .vz .selo-cinza{color:var(--texto)}                      /* contraste do selo cinza (Na fila, Diagnóstico no histórico) */
 .vz button:disabled{opacity:1;background:var(--fundo);border:1px solid var(--borda);color:var(--suave);cursor:not-allowed}   /* um só botão apagado, texto legível */
 .vz-passos{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(3,auto);gap:4px 28px}
@@ -46,9 +45,9 @@ INTRO = "Teste de saúde do robô, sem guardar nada. Usa 1 dos 8 acessos de hoje
 PASSOS = [("Entrar na Máxima", "Faz o login de verdade, como uma pessoa."),
           ("Abrir o maxGestão", "Abre o módulo onde ficam as visitas."),
           ("Aplicar filtros", "Escolhe o dia e as opções do relatório."),
-          ("Baixar 1 dia de 2 vendedores", "Baixa as visitas de ontem."),
-          ("Conferir dados pessoais", "Confere se a planilha baixada traz dado pessoal."),
-          ("Medir tempo e memória", "Quanto levou e quanta memória usou.")]
+          ("Baixar 1 dia de 2 vendedores", ""),
+          ("Conferir dados pessoais", ""),
+          ("Medir tempo e memória", "")]
 # o último diagnóstico sem problema (27/11 06h06): o número pequeno dentro de cada passo
 OK = '<span class="selo selo-ok">ok</span>'
 ULT = ["Último: 8 s", "Último: 6 s", "Último: 11 s", "Último: 14 s e 13 s", f"Último: nenhum {OK}",
@@ -64,6 +63,9 @@ HIST_AGENDA = {"30": ("30/11 06h01", "Atualizado às 06h01."), "29": ("29/11 06h
 
 
 def agora(texto, pct=None, fila=None, inicio=None, viva=True):
+    if texto is None:   # diagnóstico rodando: só a linha de tempo (os 6 passos são o progresso)
+        return (f'<section class="vz-cx vz-agora" role="status"><h2>Agora</h2>'
+                f'<div class="vz-agora-pe vz-nota"><span>{inicio}</span><span>Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div></section>')
     if pct is None:   # nada rodando: uma linha só
         pe = "Atualizada às 11h58 · atualiza sozinha a cada 20 s" if viva else "Atualizada às 11h58"
         return (f'<section class="vz-cx vz-agora" role="status"><h2>Agora</h2>'
@@ -88,7 +90,7 @@ def periodo(nota=None, travado=False):
 
 def passo(i, estado, extra=""):
     nome, o_que = PASSOS[i]
-    return (f'<li class="{CLASSE[estado]}">{ICONE[estado]}<div><b>{i + 1} · {nome}</b><span class="vz-nota">{o_que}</span>{extra}</div></li>')
+    return (f'<li class="{CLASSE[estado]}">{ICONE[estado]}<div><b>{i + 1} · {nome}</b>{f'<span class="vz-nota">{o_que}</span>' if o_que else ""}{extra}</div></li>')
 
 
 def diagnostico(selo, ultimo, passos, botao_ativo, porque=""):
@@ -124,12 +126,12 @@ def ult(i):
 ULT_OK = "Último concluído: 27/11 06h06 · sem problema"
 ULT_SEM = "Último sem problema: 27/11 06h06"
 H_DIAG_ANTIGO = ("27/11 06h06", "diag", "Sem problema")
-H_AGENDAS = [HIST_AGENDA["30"], HIST_AGENDA["29"], HIST_AGENDA["28"]]
+H_AGENDAS = [HIST_AGENDA["30"], HIST_AGENDA["29"], HIST_AGENDA["28"], ("27/11 06h03", "Atualizado às 06h03.")]
 H_ROT = [(q, "ok", t) for q, t in H_AGENDAS]
 FILA_ESPERA = [passo(i, "espera", ult(i)) for i in range(6)]
-CONCLUIDO = [passo(0, "feito", levou("Levou 7 s para entrar")), passo(1, "feito", levou("Levou 6 s para abrir")),
-             passo(2, "feito", levou("Levou 10 s para aplicar")), passo(3, "feito", levou("Levou 13 s e 11 s (um por vendedor)")),
-             passo(4, "feito", levou(f'Dados pessoais: nenhum {OK}')),
+CONCLUIDO = [passo(0, "feito", levou("Levou 7 s")), passo(1, "feito", levou("Levou 6 s")),
+             passo(2, "feito", levou("Levou 10 s")), passo(3, "feito", levou("Levou 13 s e 11 s (um por vendedor)")),
+             passo(4, "feito", levou(f'Nenhum {OK}')),
              passo(5, "feito", levou(f'Duração 47 s {OK} <small>limite 15 min</small><br>Memória 912 MB {OK} <small>limite 1.600 MB</small>'))]
 
 out = ['<!doctype html>',
@@ -137,61 +139,60 @@ out = ['<!doctype html>',
        '     o comentário `faixa:` diz a "Situação" da faixa verde (mesmo estado do bloco Agora). O <style> traz só as classes NOVAS. -->',
        f"<style>{CSS}</style>"]
 
-PEDIDO = "Atualizando o pedido de 21/11 a 27/11 · dia 26/11 (4º de 5 a baixar) · vendedor 5 de 10"
+PEDIDO = "Pedido de 21/11 a 27/11 · dia 26/11 (4º de 5 a baixar) · vendedor 5 de 10"
+# o histórico não lista o diagnóstico que o bloco Diagnóstico já mostra (o em andamento, o concluído ou o "último")
 out.append(tpl("a-na-fila", "Atualizando pedido", "ok",
-               agora(PEDIDO, 70, "Diagnóstico na fila: começa depois desta rodada.", "Começou às 11h42 · há 16 min"),
+               agora(PEDIDO, 70, None, "Começou às 11h42 · há 16 min"),
                periodo("Aguarde a rodada em andamento terminar.", True),
-               diagnostico('<span class="selo selo-cinza">Na fila</span>', ULT_OK, FILA_ESPERA, False),
-               historico(H_ROT + [H_DIAG_ANTIGO])))
+               diagnostico('<span class="selo selo-cinza">Na fila · começa depois desta rodada</span>', ULT_OK, FILA_ESPERA, False),
+               historico(H_ROT)))
 
 b_passos = [passo(i, "feito", ult(i)) for i in range(3)] + [
     passo(3, "andando", f'<span class="vz-nr">Vendedor 1 de 2</span>{ult(3)}')] + [passo(i, "espera", ult(i)) for i in (4, 5)]
 out.append(tpl("b-rodando", "Diagnóstico rodando", "ok",
-               agora("Rodando o diagnóstico.", 58, None, "Começou às 11h55 · há 3 min"),
+               agora(None, inicio="Começou às 11h55 · há 3 min"),
                periodo("Aguarde a rodada em andamento terminar.", True),
-               diagnostico('<span class="selo selo-roda">Rodando · passo 4 de 6</span>', ULT_OK, b_passos, False),
-               historico(H_ROT + [H_DIAG_ANTIGO])))
+               diagnostico('<span class="selo selo-ok">Passo 4 de 6</span>', ULT_OK, b_passos, False),
+               historico(H_ROT)))
 
 out.append(tpl("c-concluido", "Em dia", "ok",
                agora("Nada rodando. Próxima rodada: agenda de amanhã, a partir das 06h00.", viva=False),
                periodo(),
                diagnostico('<span class="selo selo-ok">Concluído às 11h58 · sem problema</span>', "", CONCLUIDO, True),
-               historico([("30/11 11h58", "diag", "Sem problema")] + H_ROT)))
+               historico(H_ROT)))
 
 d_erro = ('<p class="vz-erro-txt"><b>A tela da Máxima mudou. Use o Atualizar visitas do programa do PC (BAP Tools) por enquanto.</b>'
           '<span class="vz-nota">Código para o suporte: TELA_MUDOU · etapa filtros</span></p>')
 d_nao = lambda i: '<span class="vz-ult">Não chegou</span>'
-d_passos = [passo(0, "feito", levou("Levou 8 s para entrar")), passo(1, "feito", levou("Levou 6 s para abrir")),
+d_passos = [passo(0, "feito", levou("Levou 8 s")), passo(1, "feito", levou("Levou 6 s")),
             passo(2, "falhou", d_erro), passo(3, "espera", d_nao(3)), passo(4, "espera", d_nao(4)), passo(5, "espera", d_nao(5))]
 out.append(tpl("d-com-problema", "Parado: diagnóstico com problema", "alerta",
                agora("Nada rodando. Agenda e pedidos parados até um diagnóstico sem problema.", viva=False),
-               periodo("O diagnóstico precisa passar primeiro.", True),
-               diagnostico('<span class="selo selo-erro">Concluído às 11h58 · com problema</span>', ULT_SEM, d_passos, True),
-               historico([("30/11 11h58", "diag", "Falhou no passo 3")] + H_ROT)))
+               periodo("Aguarde o diagnóstico.", True),
+               diagnostico('<span class="selo selo-erro">Falhou às 11h58</span>', ULT_SEM, d_passos, True),
+               historico(H_ROT)))
 
 out.append(tpl("e-fila-sem-rodada", "Diagnóstico na fila", "ok",
-               agora("Nada rodando. Começa em até 10 min."),
+               agora("Nada rodando."),
                periodo("O diagnóstico roda primeiro.", True),
-               diagnostico('<span class="selo selo-cinza">Na fila</span>', ULT_OK, FILA_ESPERA, False),
-               historico(H_ROT + [H_DIAG_ANTIGO])))
+               diagnostico('<span class="selo selo-cinza">Na fila · começa em até 10 min</span>', ULT_OK, FILA_ESPERA, False),
+               historico(H_ROT)))
 
 f_erro = ('<p class="vz-erro-txt"><b>Algo deu errado. Use o Atualizar visitas do programa do PC (BAP Tools) e avise o admin.</b>'
           '<span class="vz-nota">Código para o suporte: ERRO_INTERNO · etapa filtros</span></p>')
-f_passos = [passo(0, "feito", levou("Levou 8 s para entrar")), passo(1, "feito", levou("Levou 6 s para abrir")),
+f_passos = [passo(0, "feito", levou("Levou 8 s")), passo(1, "feito", levou("Levou 6 s")),
             passo(2, "falhou", f_erro), passo(3, "espera", d_nao(3)), passo(4, "espera", d_nao(4)), passo(5, "espera", d_nao(5))]
 out.append(tpl("f-limite-2-de-2", "Parado até amanhã", "alerta",
-               agora("Nada rodando. Agenda e pedidos parados até amanhã.", viva=False),
-               periodo("Disponível amanhã.", True),
+               agora("Nada rodando. Agenda e pedidos parados.", viva=False),
+               periodo(None, True),
                diagnostico('<span class="selo selo-atencao">Não roda hoje · tenta amanhã às 06h00</span>', ULT_SEM, f_passos, False, "Limite de hoje: 2 de 2"),
-               historico([("30/11 11h58", "diag", "Falhou no passo 3"), ("30/11 11h30", "diag", "Falhou no passo 3"), ("30/11 06h01", "ok", "Atualizado às 06h01."),
-                          ("29/11 06h02", "ok", "Atualizado às 06h02.")])))
+               historico([("30/11 11h30", "diag", "Falhou no passo 3")] + H_ROT[:3])))
 
 out.append(tpl("g-agenda", "Atualizando agenda", "ok",
-               agora("Atualizando a agenda de ontem (29/11) · vendedor 5 de 10", 50, None, "Começou às 11h42 · há 16 min"),
+               agora("Agenda de ontem (29/11) · vendedor 5 de 10", 50, None, "Começou às 11h42 · há 16 min"),
                periodo("Aguarde a rodada em andamento terminar.", True),
                diagnostico('<span class="selo selo-ok">Concluído às 11h30 · sem problema</span>', "", CONCLUIDO, True),
-               historico([("30/11 11h30", "diag", "Sem problema"), ("29/11 06h02", "ok", "Atualizado às 06h02."),
-                          ("28/11 06h01", "ok", "Atualizado às 06h01."), H_DIAG_ANTIGO])))
+               historico([H_ROT[1], H_ROT[2], ("27/11 06h06", "diag", "Sem problema")])))
 
 Path(__file__).with_name("proposta.html").write_text("\n".join(out), encoding="utf-8")
 print("proposta.html montada")

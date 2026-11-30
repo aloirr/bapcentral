@@ -13,3 +13,4 @@
 2026-11-30 — T-0064 — simulação do diagnóstico das visitas passo a passo (PNGs 1366/390 de 5 cenários, proposta.html e LEIA.md em web/docs/simulacoes/T-0064); sem mudança em web/app
 2026-11-30 — T-0064 — 2ª rodada da simulação (parecer do revisor-ux): faixa e Agora com o mesmo estado, 6 passos em 2 colunas, 3 cenários novos (e, f, g)
 2026-11-30 — T-0064 — 3ª rodada da simulação (parecer do revisor-ux): nota do Período na barra, f com passo falho, botão apagado único, formato único de ok
+2026-11-30 — T-0064 — 4ª rodada da simulação (corretor-redundancias): quando no selo, Agora só com o que falta, histórico sem o diagnóstico do bloco, passos sem descrição repetida
