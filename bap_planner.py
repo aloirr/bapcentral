@@ -2794,8 +2794,8 @@ class App(pb.base_da_janela()):
         self.lbl_chefe.configure(text=rotulo)
         self._chefe_cod = {}
         if alvo is None:
-            self.cb_chefe.configure(values=["(ninguem)"], state="disabled")
-            self.var_chefe.set("(ninguem)")
+            self.cb_chefe.configure(values=["—"], state="disabled")
+            self.var_chefe.set("—")
         else:
             gente = sorted(nu.pessoas_do_cargo(self.cfg, alvo),
                            key=lambda x: x["nome"])
@@ -2805,10 +2805,10 @@ class App(pb.base_da_janela()):
                 if nomes[rot] > 1:
                     rot += f" ({p['cod_protheus']})"
                 self._chefe_cod[rot] = p["cod_protheus"]
-            opcoes = ["(nenhum)"] + list(self._chefe_cod)
+            opcoes = ["—"] + list(self._chefe_cod)
             self.cb_chefe.configure(values=opcoes, state="readonly")
             if self.var_chefe.get() not in opcoes:
-                self.var_chefe.set("(nenhum)")
+                self.var_chefe.set("—")
         # so o vendedor tem rota, entao so nele vale a marca do interior
         vendedor = cargo == "VENDEDOR"
         if not vendedor:
@@ -2823,11 +2823,11 @@ class App(pb.base_da_janela()):
             self.var_cidade_base.set(cidades[0] if cidades else "")
 
     def _rotulo_do_chefe(self, cod) -> str:
-        """O texto do combo de supervisor para o codigo (ou '(nenhum)')."""
+        """O texto do combo de supervisor para o codigo (ou '—')."""
         for rot, c in self._chefe_cod.items():
             if c == cod:
                 return rot
-        return "(nenhum)"
+        return "—"
 
     def exportar_equipe(self):
         """(07/10) EQUIPE_BAP_<mes>.xlsx: a equipe cadastrada do mes com
@@ -2941,7 +2941,7 @@ class App(pb.base_da_janela()):
         self.var_cargo.set(p["cargo"])
         self.var_protheus.set(p["cod_protheus"])
         self.var_maxima.set(p["cod_maxima"])
-        self.var_nome_p.set(p["nome"])
+        self.var_nome_p.set(p["nome"].title())
         self.var_email.set(p.get("email", ""))
         self.var_casa.set(str(p.get("meses_de_casa") or ""))
         _adm = nu.data_admissao(p)
@@ -2961,7 +2961,7 @@ class App(pb.base_da_janela()):
         chefe = nu.chefe_de(self.cfg, p["cod_protheus"])
         self._cargo_mudou()
         self.var_chefe.set(self._rotulo_do_chefe(
-            chefe.get("cod_protheus")) if chefe else "(nenhum)")
+            chefe.get("cod_protheus")) if chefe else "—")
 
     def limpar_pessoa(self):
         self._editando = None
@@ -2979,7 +2979,7 @@ class App(pb.base_da_janela()):
         self.var_interior.set("NAO")
         self._conta_sup = True
         self.var_ativo.set("ATIVO")
-        self.var_chefe.set("(nenhum)")
+        self.var_chefe.set("—")
         self._cargo_mudou()
 
     def _casa_pela_admissao(self):
@@ -2995,7 +2995,7 @@ class App(pb.base_da_janela()):
             self.var_casa.set(str(n_) if n_ else "")
 
     def salvar_pessoa(self):
-        nome = self.var_nome_p.get().strip()
+        nome = self.var_nome_p.get().strip().upper()
         cod = self.var_protheus.get().strip()
         if not nome:
             messagebox.showwarning("Planner BAP", "O nome e obrigatorio.")
@@ -3521,7 +3521,7 @@ class App(pb.base_da_janela()):
         self._virtual_uf = None
         self._z_leitura = False
         self.var_cod_zona.set(z.get("codigo", ""))
-        self.var_nome_zona.set(z["nome"])
+        self.var_nome_zona.set(z["nome"].title())
         self.var_zona_so_exc.set(bool(z.get("so_excedente")))
         self._z_at = [{"vendedor": a["vendedor"],
                        "segmentos": list(a["segmentos"])}
@@ -3594,9 +3594,9 @@ class App(pb.base_da_janela()):
                 rot += f" ({p['cod_protheus']})"
             self._sup_cod[rot] = p["cod_protheus"]
         self.cb_sup_zona.configure(state="readonly",
-                                   values=["(nenhum)"] + list(self._sup_cod))
+                                   values=["—"] + list(self._sup_cod))
         atual = next((r for r, c in self._sup_cod.items()
-                      if c == self._z_sup), "(nenhum)")
+                      if c == self._z_sup), "—")
         self.var_sup_zona.set(atual)
 
     def _supervisor_escolhido(self):
@@ -3721,7 +3721,7 @@ class App(pb.base_da_janela()):
             t.insert("", "end", iid=a["chave"],
                      tags=("zebra",) if i % 2 else (),
                      values=(nu.rotulo_cidade(a, varias),
-                             (a["bairro"] or "-").title(), a["clientes"],
+                             (a["bairro"] or "—").title(), a["clientes"],
                              "" if self._z_leitura else "✕"))
 
     def _x_bairro(self, ev):
@@ -3818,7 +3818,7 @@ class App(pb.base_da_janela()):
                          tags=("fora",) if not dono else (
                              ("zebra",) if i % 2 else ()),
                          values=(a["cidade"].title(),
-                                 (a["bairro"] or "-").title(),
+                                 (a["bairro"] or "—").title(),
                                  codz.get(dono, "—") if dono else "—",
                                  a["clientes"]))
 
@@ -3834,6 +3834,9 @@ class App(pb.base_da_janela()):
         ttk.Button(pe, text="Cancelar", command=j.destroy).pack(side="right")
         repintar()
         encher()
+        filhos = t.get_children()
+        if filhos and "fora" in t.item(filhos[0], "tags"):
+            t.selection_set(filhos[0])      # a 1a sem zona ja vem marcada
         try:
             j.grab_set()
         except tk.TclError:
@@ -3911,7 +3914,7 @@ class App(pb.base_da_janela()):
                                 "clique em Nova, para gravar.")
             return
         cod = self.var_cod_zona.get().strip().upper()
-        nome = self.var_nome_zona.get().strip()
+        nome = self.var_nome_zona.get().strip().upper()
         if not cod:
             messagebox.showwarning("Planner BAP",
                                    "O codigo da zona e obrigatorio.")
