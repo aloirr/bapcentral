@@ -2,7 +2,7 @@
 Estado fictício (sem nome, CNPJ, telefone ou e-mail) escrito direto na pasta temporária do site, hora de Manaus de 30/11/2026.
 `antes` = a tela real do código desta branch; os outros cenários carregam a página real e trocam o conteúdo do `.vz` pelo
 fragmento de `proposta.html` (tirar.js). Os fragmentos são só o desenho: a implementação os monta no servidor.
-Uso (de web/): python docs/simulacoes/T-0064/gerar.py [antes a-na-fila b-rodando c-concluido d-com-problema]
+Uso (de web/): python docs/simulacoes/T-0064/gerar.py [antes a-na-fila b-rodando c-concluido d-com-problema e-fila-sem-rodada f-limite-2-de-2 g-agenda]
 Precisa de uvicorn e do playwright do Node (NODE_PATH=/opt/node-tools/node_modules)."""
 import json
 import os
@@ -64,7 +64,7 @@ DIAG_ANTIGO = rodada("R20261127T060600", "diagnostico", "OK", em(-3, 6, 6), [ymd
 AGENDAS = [rodada("R20261128T060100", "agenda", "OK", em(-2, 6, 1), [ymd(-3)]),
            rodada("R20261129T060200", "agenda", "OK", em(-1, 6, 2), [ymd(-2)]),
            rodada("R20261130T060100", "agenda", "OK", em(0, 6, 1), [ymd(-1)])]
-DIA_ATUAL = [ymd(d) for d in range(-7, -2)]          # 23/11 a 27/11: o pedido de 21/11 a 27/11 sem o fim de semana
+DIA_ATUAL = [ymd(d) for d in (-8, -7, -5, -4, -3)]   # dias a baixar do pedido de 21/11 a 27/11 (24/11 já fechado): 26/11 é o 4º de 5
 
 
 def estado(diag, pedido=None, ativa=None, total=2, por_motivo=None, falhas=None):
@@ -104,6 +104,19 @@ def cenario(nome):
         pm = {**AGENDA_N, "diagnostico": {"n": 1, "ultima_em": em(0, 11, 55), "codigo": "TELA_MUDOU"}}
         return (estado({"estado": "falhou", "em": em(0, 11, 58), "codigo": "TELA_MUDOU"}, None, None, 2, pm,
                        {"fase": "filtros", "n": 1}), [DIAG_ANTIGO, *AGENDAS, novo])
+    if nome == "e-fila-sem-rodada":       # diagnóstico pedido, nada rodando: o cron pega em até 10 min
+        return estado(PENDENTE, None, None, 1, AGENDA_N), [DIAG_ANTIGO, *AGENDAS]
+    if nome == "f-limite-2-de-2":         # 2 diagnósticos de hoje sem "sem problema" e um 3º pedido: não roda mais hoje
+        falhas = [rodada("R20261130T113000", "diagnostico", "MAXIMA_FORA", em(0, 11, 30), [ymd(-1)], status="erro", fase="maxgestao", duracao=12, pico=410),
+                  rodada("R20261130T115500", "diagnostico", "MAXIMA_FORA", em(0, 11, 58), [ymd(-1)], status="erro", fase="maxgestao", duracao=12, pico=410)]
+        pm = {**AGENDA_N, "diagnostico": {"n": 2, "ultima_em": em(0, 11, 55), "codigo": "MAXIMA_FORA"}}
+        return estado(PENDENTE, None, None, 3, pm), [DIAG_ANTIGO, *AGENDAS, *falhas]
+    if nome == "g-agenda":                # a agenda de ontem rodando (o diagnóstico de 11h30 deu "sem problema")
+        ativa = {"id": "R20261130T114200", "vence_em": FUTURO, "motivo": "agenda", "dias": [ymd(-1)], "fase": "grade",
+                 "inicio": em(0, 11, 42), "dia": ymd(-1), "feitos": 5, "total": 10}
+        novo = rodada("R20261130T113000", "diagnostico", "OK", em(0, 11, 30), [ymd(-1)], duracao=47, pico=912, medidas=medidas(7.4, 6.1, 10.3, [12.9, 10.8]))
+        pm = {"diagnostico": {"n": 1, "ultima_em": em(0, 11, 30), "codigo": "OK"}, "agenda": {"n": 1, "ultima_em": em(0, 11, 42), "codigo": None}}
+        return estado({"estado": "ok", "em": em(0, 11, 30), "codigo": "OK"}, None, ativa, 2, pm), [DIAG_ANTIGO, *AGENDAS[:2], novo]
     raise SystemExit(f"cenário desconhecido: {nome}")
 
 
@@ -116,5 +129,5 @@ def tirar(nome):
     subprocess.run(["node", str(AQUI / "tirar.js")], env=env, check=True)
 
 
-for n in (sys.argv[1:] or ["antes", "a-na-fila", "b-rodando", "c-concluido", "d-com-problema"]):
+for n in (sys.argv[1:] or ["antes", "a-na-fila", "b-rodando", "c-concluido", "d-com-problema", "e-fila-sem-rodada", "f-limite-2-de-2", "g-agenda"]):
     tirar(n)
