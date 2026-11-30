@@ -56,6 +56,26 @@ sys.path.insert(0, str(AQUI))
 import bap_dados as bd                                       # noqa: E402
 import bap_visual as bv                                      # noqa: E402
 import relatorios_nucleo as rn                               # noqa: E402
+import painel_diretor as _pd_hist                            # noqa: E402
+
+# T-0060 lote 2: RELATORIOS/ e base congelada. O montar do vc_painel grava o
+# historico do Painel do Diretor (RELATORIOS/painel_diretor_hist.json); no
+# smoke, ele e lido de uma copia numa pasta temporaria e gravado nela (o
+# mesmo do tests/conftest.py). Outra raiz segue o caminho normal.
+_HIST_REAL = _pd_hist._hist_path(AQUI)
+_HIST_COPIA = Path(tempfile.mkdtemp(prefix="smoke_hist_")) / _pd_hist.ARQ_HIST
+if _HIST_REAL.exists():
+    shutil.copy2(_HIST_REAL, _HIST_COPIA)
+_hist_path_original = _pd_hist._hist_path
+
+
+def _hist_path_smoke(raiz):
+    if Path(raiz).resolve() == AQUI:
+        return _HIST_COPIA
+    return _hist_path_original(raiz)
+
+
+_pd_hist._hist_path = _hist_path_smoke
 
 FALHAS = []
 
