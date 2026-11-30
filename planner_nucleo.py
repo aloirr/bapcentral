@@ -1687,6 +1687,13 @@ def aplicar_zona(cfg: dict, zona_id: str, atendimento: list,
     return []
 
 
+def chaves_da_zona(cfg: dict, zona_id: str) -> list:
+    """TODAS as chaves de area gravadas no cfg para a zona (mesmo as que a
+    base atual nao tem), em ordem. So le o cfg."""
+    return sorted(c for c, z in (cfg.get("areas") or {}).items()
+                  if z == zona_id)
+
+
 def bairros_da_zona(cfg: dict, areas: list, zona_id: str) -> list:
     """As areas da zona (cfg['areas'][chave] == zona_id), por cidade e
     bairro."""

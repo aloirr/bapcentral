@@ -3911,8 +3911,8 @@ class App(pb.base_da_janela()):
 
         # tira desta zona o que nao esta mais na lista e poe o que esta
         novas = set(self._z_chaves)
-        nu.aplicar_area(self.cfg, [a["chave"] for a in nu.bairros_da_zona(
-            self.cfg, self.areas, z["id"]) if a["chave"] not in novas], "")
+        nu.aplicar_area(self.cfg, [c for c in nu.chaves_da_zona(
+            self.cfg, z["id"]) if c not in novas], "")
         roubadas = sum(1 for c in novas
                        if self.cfg["areas"].get(c) not in (None, "", z["id"]))
         nu.aplicar_area(self.cfg, novas, z["id"])
@@ -3944,8 +3944,7 @@ class App(pb.base_da_janela()):
         if z is None:
             messagebox.showinfo("Planner BAP", "Selecione uma zona.")
             return
-        areas = [a["chave"] for a in
-                 nu.bairros_da_zona(self.cfg, self.areas, z["id"])]
+        areas = nu.chaves_da_zona(self.cfg, z["id"])
         if not messagebox.askyesno(
                 "Planner BAP",
                 f"Excluir a zona {z.get('codigo','')} - {z['nome']}?\n\n"
