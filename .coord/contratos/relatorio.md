@@ -1754,12 +1754,17 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
 | `itens` | lista, de 1 a **80** itens | na ordem do `rn.destinatarios_parcial` (gerente, supervisores, vendedores) |
 | `itens[].id` | `str`, `^p\d{2}$`, único | `p01`, `p02`… pela ordem. **Nunca nome, código, e-mail ou documento** |
 | `itens[].rotulo` | `str`, de 1 a 80 caracteres | cargo, nome curto (`rn._curto_pessoa`) e, para o vendedor, o código de 6 dígitos |
-| `itens[].pdf` | `str` base64 (padrão, `validate=True`) | decodificado, começa com `%PDF`; até **2.000.000** bytes decodificados por item |
+| `itens[].pdf` | `str` base64 (padrão, `validate=True`) | decodificado, começa com `%PDF`; até **2.000.000 caracteres base64** por item (`len(pdf)`; cerca de 1,5 MB de PDF) |
 
-- **Tetos:**
-  - até **12.000.000** bytes decodificados somados;
+- **Tetos** (em caracteres base64, como o robô e o site medem):
+  - até **12.000.000 caracteres base64** somados (`sum(len(i["pdf"]))`; cerca de 9 MB de PDF);
   - até 80 itens;
   - só essas chaves (`{"rotulo", "itens"}` e `{"id", "rotulo", "pdf"}`) e só no `vc_meta`.
+- **Cabe no corpo do farol?** O `FAROL_CORPO_MAX` do site é 24 MiB = 25.165.824 bytes (o corpo descomprimido, farol + anexos).
+  - Os anexos no pior caso: `pdfs_pessoas` 12.000.000 + `rh_export` 3.000.000 = 15.000.000 caracteres, mais menos de 20 KB de chaves e rótulos.
+  - Sobram cerca de 10.145.000 bytes para o farol sem anexos. O `FAROL_JSON_MAX` do site (10 MiB = 10.485.760) **sozinho não garante**.
+  - **O teto que garante é o do robô:** `WEB_FAROL_TETO_MB = 8` (8 MiB = 8.388.608 bytes, §10.8.7), medido no JSON do `vc_meta` sem anexos. Total no pior caso: cerca de 23,4 MB, com cerca de 1,7 MB de folga.
+  - O robô corta o farol pelo §10.8.7 **antes** de pôr os anexos e confere o total antes de mandar (≤ `FAROL_CORPO_MAX`). Se não couber, sai primeiro o `pdfs_pessoas`, depois o `rh_export` (log só com contagens).
 - **Rótulos:** valem para o `rotulo` e para cada `itens[].rotulo` as mesmas proibições do `rh_export`: nenhum `@` e nenhuma sequência de 8 dígitos ou mais depois de tirar `.`, `-`, espaço e parênteses. Sem CPF/CNPJ, e-mail ou telefone (regra 6).
 - **No PC (robô):**
   - `ctx` com `params_farol_web("vc_meta", ano, mes)`;
@@ -1824,8 +1829,11 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
 - **O envio:**
   - `pessoas = rn.destinatarios_parcial(ctx)` do `mes` do pedido;
   - `itens = email_parcial.preparar(...)`;
-  - `email_parcial.enviar(itens, revisar=False)`.
-- **Sem janela no robô:** se o Outlook clássico não está pronto (`email_parcial._outlook_pronto()`), o robô não chama o `enviar`, porque os planos B do `enviar` (MAPI, navegador e `.eml`) abrem janelas para alguém clicar. Status `sem_outlook`, confirmado como `erro`.
+  - `email_parcial.enviar(itens, revisar=False, so_outlook=True)` (PR #247), **chamado uma vez**.
+- **Sem janela no robô:**
+  - com `so_outlook=True`, o teste do Outlook clássico é feito **só dentro do `enviar`**; o robô não chama o `_outlook_pronto` antes;
+  - os planos B (MAPI, navegador e `.eml`) não rodam, porque abrem janelas para alguém clicar;
+  - sem Outlook: status `sem_outlook`, confirmado como `erro`.
 - **Log:** só contagens (`Envios web: 1 pedido, 27 enviados, 2 sem e-mail, 0 falhas`). Sem nome, e-mail ou valor.
 
 #### 10.15.3 Chave `envio_parcial` no `vc_meta` (o último envio, para a tela)
@@ -1838,10 +1846,10 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
 
 | Chave | Regra |
 |---|---|
-| `ultimo` | o último pedido que o robô terminou (qualquer mês); ausente = nenhum ainda |
+| `ultimo` | o último pedido que o robô começou (qualquer mês); ausente = nenhum ainda |
 | `id`, `pedido_em`, `login_pediu` | copiados do registro da fila (`id`, `quando`, `login`) |
-| `feito_em` | ISO 8601 de Manaus, quando o robô terminou |
-| `status` | `"enviado"` (todos), `"parcial"` (algum na lista de erros do `enviar`), `"falha"` (nenhum enviado, ou interrompido) ou `"sem_outlook"` |
+| `feito_em` | ISO 8601 de Manaus, quando o robô terminou; `null` com `em_andamento` |
+| `status` | `"em_andamento"` (o robô gravou o `id` e ainda não terminou; as contagens vão em 0), `"enviado"` (todos), `"parcial"` (algum na lista de erros do `enviar`), `"falha"` (nenhum enviado, ou interrompido) ou `"sem_outlook"`. A web aceita os cinco; outro valor = ignora a chave |
 | `enviados`, `sem_email`, `falhas` | `int` ≥ 0: os enviados pelo Outlook, os destinatários sem e-mail cadastrado e os erros |
 
 - Sem nome, e-mail ou lista de pessoas.
