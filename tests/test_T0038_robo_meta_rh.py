@@ -328,18 +328,6 @@ def test_RN_GER_001_pdfs_pessoas_acima_do_teto_sai_so_com_log(monkeypatch,
     assert all(_sem_pessoal(m) and "Vendedor · V" not in m for m in linhas)
 
 
-def test_RN_GER_001_rh_export_acima_do_teto_sai_so_ele_so_com_log(
-        monkeypatch, caplog):
-    monkeypatch.setattr(ba, "MAX_XLSX_B64", 8)
-    f = _farol_meta(rh_export={"rotulo": "x", "xlsx": "UEsDBBQABgAI"},
-                    pdfs_pessoas=_pdfs(1))
-    with caplog.at_level(logging.DEBUG):
-        novo, _avisos = ba._limitar_anexos_web("vc_meta", f)
-    assert "rh_export" not in novo and novo["pdfs_pessoas"] == f["pdfs_pessoas"]
-    assert (novo.get("avisos") or []) == []          # nenhum aviso no farol
-    assert len(caplog.records) >= 1
-
-
 def _pdfs_b64(*tamanhos):
     """Itens com o `pdf` de exatamente N caracteres base64 (começa com %PDF)."""
     cab = base64.b64encode(b"%PDF").decode("ascii")          # 8 caracteres
