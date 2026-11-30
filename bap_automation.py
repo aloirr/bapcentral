@@ -9233,7 +9233,8 @@ def _tamanho_pacote_web(pacote: dict) -> int:
 def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
     """Funcao pura (T-0017, contrato 10.7.8): se o pacote serializado passar
     de `teto_mb` (WEB_PACOTE_TETO_MB), corta nesta ordem, ate caber, com um
-    aviso no farol e uma linha no log: (0) as imagens das parciais (T-0026)
+    aviso no farol e uma linha no log: (a) pdfs_pessoas e (b) rh_export do
+    vc_meta fora (so log; T-0038), um de cada vez; (0) as imagens das parciais (T-0026)
     fora, primeiro (pesam mais e o PC as tem); (1) "Solicitação BAP" so com as linhas
     de pedido EM ABERTO (ProdutosExcluir e FiliaisExcluir vao inteiras);
     (2) "Cliente a cliente" fora; (3) todas as `tabelas` dos tres farois
@@ -9254,14 +9255,20 @@ def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
     novo = copy.deepcopy(pacote)
     rels = novo.get("relatorios") or {}
 
-    def passo0():               # T-0026: primeiro, as imagens das parciais
+    def _sem_anexo(chave):      # T-0038: o anexo do vc_meta sai so no log
+        def passo():
+            for rid in rels:
+                if rels[rid].pop(chave, None):
+                    log.warning("Pacote web: anexo %s fora (teto; farol %s).",
+                                chave, rid)
+        return passo
+    passoA = _sem_anexo("pdfs_pessoas")     # (a) os PDFs por pessoa, antes
+    passoB = _sem_anexo("rh_export")        # (b) o Excel do RH
+
+    def passo0():               # T-0026: (c) as imagens das parciais
         for rid in rels:
             if rels[rid].pop("parciais", None):
                 _avisar_web(rid, rels[rid], AVISO_PARCIAIS_FORA)
-            for _k in ("rh_export", "pdfs_pessoas"):    # T-0038: so no log
-                if rels[rid].pop(_k, None):
-                    log.warning("Pacote web: anexo %s fora (teto; farol %s).",
-                                _k, rid)
 
     def passo1():
         for rid in RIDS_TABELAS_WEB:
@@ -9277,13 +9284,13 @@ def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
         for rid in RIDS_TABELAS_WEB:
             if rid in rels:
                 _corte_tabelas_web(rid, rels[rid])
-    for passo in (passo0, passo1, passo2, passo3):
+    for passo in (passoA, passoB, passo0, passo1, passo2, passo3):
         passo()
         if _tamanho_pacote_web(novo) <= limite:
             break
     else:
         log.warning("Pacote web: continua acima do teto de %s MB depois dos "
-                    "4 cortes.", teto_mb if teto_mb is not None
+                    "6 cortes.", teto_mb if teto_mb is not None
                     else WEB_PACOTE_TETO_MB)
     return novo
 
@@ -9589,7 +9596,7 @@ def _anexo_meta_web(fn, raiz, hoje=None, log=None) -> dict:
     return {RID_META_WEB: x} if x else {}
 
 
-def _parcial_web(raiz, hoje, params, usar):
+def _parcial_web(raiz, hoje, params, usar, preparar=None):
     """(T-0038) O miolo comum dos PDFs por pessoa e do envio: Contexto +
     destinatarios_parcial + so quem tem e-mail + email_parcial.preparar numa
     pasta temporaria (apagada ao sair). Chama usar(ctx, pessoas, itens) com a
@@ -9604,7 +9611,8 @@ def _parcial_web(raiz, hoje, params, usar):
     if not pessoas:
         return ctx, len(todas), pessoas, None
     with tempfile.TemporaryDirectory() as tmp:
-        itens = _ep.preparar(raiz, params, pessoas, pasta=Path(tmp))
+        itens = (preparar or _ep.preparar)(raiz, params, pessoas,
+                                           pasta=Path(tmp))
         return ctx, len(todas), pessoas, usar(ctx, pessoas, itens)
 
 
@@ -9740,7 +9748,8 @@ def executar_envio_parcial_web(raiz, reg: dict, log=None, preparar=None,
                 "id": out["id"], "status": "em_andamento"})
             return (enviar or _ep.enviar)(itens, revisar=False,
                                           so_outlook=True)
-        _c, n_todas, pessoas, res = _parcial_web(raiz, None, params, usar)
+        _c, n_todas, pessoas, res = _parcial_web(raiz, None, params, usar,
+                                                  preparar)
         out["sem_email"] = n_todas - len(pessoas)
         if res is not None:
             out["enviados"] = len(res.get("enviados") or [])
@@ -9812,20 +9821,21 @@ def sincronizar_envios_web(raiz, base: str, token: str, sessao=None,
 
 
 def _envio_parcial_web(raiz) -> dict:
-    """{RID_META_WEB: {"ultimo": {...}}} so com numeros e datas; {} se nunca
-    houve pedido executado."""
+    """{RID_META_WEB: {"ultimo": {...}}} so com numeros e datas; sem pedido
+    executado, {"ultimo": None}: a chave vai SEMPRE (e o sinal de que o robo
+    atende a fila) e nunca e cortada."""
     try:
         ult = [f for f in _feitos_envios_web(raiz).values()
                if f.get("status") in ("enviado", "parcial", "falha",
                                       "sem_outlook")]
         if not ult:
-            return {}
+            return {RID_META_WEB: {"ultimo": None}}     # sinal: robo novo
         f = max(ult, key=lambda x: str(x.get("feito_em") or ""))
         chaves = ("id", "pedido_em", "login_pediu", "feito_em", "status",
                   "enviados", "sem_email", "falhas")
         return {RID_META_WEB: {"ultimo": {k: f.get(k) for k in chaves}}}
     except Exception:                                   # noqa: BLE001
-        return {}
+        return {RID_META_WEB: {"ultimo": None}}
 
 
 def csvs_importar_web(raiz, hoje=None, log=None) -> list:
