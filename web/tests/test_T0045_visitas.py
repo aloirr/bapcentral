@@ -404,12 +404,12 @@ def test_retencao_do_corpo_confirmado_e_nao_confirmado(v, relogio):
 # ---------------------------------------------------------------- tela (perfis, 403, ações)
 def test_tela_perfis_ver_e_apertar(v, admin):
     pagina = admin.get("/visitas/atualizar")
-    assert pagina.status_code == 200 and "Atualizar visitas" in pagina.text and "Desligada" in pagina.text
-    assert "Ligar a agenda" in pagina.text and "Baixar de novo" in pagina.text
+    assert pagina.status_code == 200 and "Atualizar visitas" in pagina.text
+    assert "Baixar de novo" in pagina.text and "Rodar diagnóstico" in pagina.text
     ger = logar(v, admin, "ger.dois", "gerente")
     tg = ger.get("/visitas/atualizar")
     assert tg.status_code == 200 and 'action="/visitas/atualizar"' in tg.text
-    for oculto in ("Ligar a agenda", "Baixar de novo", "Rodar diagnóstico", "Retomar"):
+    for oculto in ("Baixar de novo", "Rodar diagnóstico", "Retomar"):
         assert oculto not in tg.text                                  # gerente só aperta o botão (4 A)
     dir_ = logar(v, admin, "dir.um", "diretor")
     td = dir_.get("/visitas/atualizar")
@@ -420,16 +420,16 @@ def test_tela_perfis_ver_e_apertar(v, admin):
 
 def test_tela_posts_403_por_perfil_e_sem_sessao(v, admin):
     sem = TestClient(admin.app, base_url="https://testserver")
-    for url in ("/visitas/atualizar", "/visitas/refazer", "/visitas/retomar", "/visitas/diagnostico", "/visitas/agenda"):
+    for url in ("/visitas/atualizar", "/visitas/refazer", "/visitas/retomar", "/visitas/diagnostico"):
         assert sem.post(url, data={}, follow_redirects=False).status_code == 303          # sem login: vai ao /login
     ger = logar(v, admin, "ger.tres", "gerente")
     csrf = token_form(ger, "/visitas/atualizar")
-    for url in ("/visitas/refazer", "/visitas/retomar", "/visitas/diagnostico", "/visitas/agenda"):
-        assert ger.post(url, data={"csrf": csrf, "de": "2026-11-26", "ate": "2026-11-26", "ligar": "1"}).status_code == 403
+    for url in ("/visitas/refazer", "/visitas/retomar", "/visitas/diagnostico"):
+        assert ger.post(url, data={"csrf": csrf, "de": "2026-11-26", "ate": "2026-11-26"}).status_code == 403
     ven = logar(v, admin, "ven.um", "vendas")
     assert ven.post("/visitas/atualizar", data={"csrf": token_form(ven, "/visitas/atualizar"),
                                                 "de": "2026-11-26", "ate": "2026-11-27"}).status_code == 403
-    assert admin.post("/visitas/agenda", data={"ligar": "1", "csrf": "errado"}).status_code == 403   # sem o CSRF
+    assert admin.post("/visitas/diagnostico", data={"csrf": "errado"}).status_code == 403   # sem o CSRF
     assert v.get("/api/visitas/trabalho", headers=H).json()["pedido"] is None
 
 
@@ -459,24 +459,66 @@ def test_periodo_do_pedido_validado_no_servidor(v, admin):
     assert v.get("/api/visitas/trabalho", headers=H).json()["pedido"]["refazer"] is True
 
 
-def test_agenda_so_liga_com_diagnostico_ok_e_pc_novo(v, admin, relogio):
+def test_RN_VIS_009_agenda_sempre_ligada_sem_indicador_nem_interruptor(v, admin):
+    """A agenda diária não tem estado nem botão: a tela não fala dela e a rota de Ligar/Desligar não existe mais."""
+    for sessao in (admin, logar(v, admin, "ger.seis", "gerente")):
+        t = sessao.get("/visitas/atualizar").text
+        for texto in ("Agenda diária", "Ligar a agenda", "Desligar a agenda", "robô do PC novo"):
+            assert texto not in t, texto
     csrf = token_form(admin, "/visitas/atualizar")
-    admin.post("/visitas/agenda", data={"csrf": csrf, "ligar": "1"})
-    assert v.get("/api/visitas/trabalho", headers=H).json()["agenda"] == "desligada"        # diagnóstico pendente
-    rodada_e_fim(v, relogio, "diagnostico", "OK")
-    assert v.get("/api/visitas/trabalho", headers=H).json()["diagnostico"]["estado"] == "ok"
-    admin.post("/visitas/agenda", data={"csrf": csrf, "ligar": "1"})
-    assert v.get("/api/visitas/trabalho", headers=H).json()["agenda"] == "desligada"        # PC novo ainda não confirmou
-    ep = v.get("/api/visitas/lotes?desde=0", headers=HP).json()["epoca"]
-    v.post("/api/visitas/lotes/confirmar", json={"epoca": ep, "fechados_pc": {}, "resultados": []}, headers=HP)
-    admin.post("/visitas/agenda", data={"csrf": csrf, "ligar": "1"})
-    assert v.get("/api/visitas/trabalho", headers=H).json()["agenda"] == "ligada"
-    assert "Desligar a agenda" in admin.get("/visitas/atualizar").text
-    admin.post("/visitas/agenda", data={"csrf": csrf, "ligar": "0"})
-    assert v.get("/api/visitas/trabalho", headers=H).json()["agenda"] == "desligada"
-    relogio["t"] += timedelta(hours=25)                                # o PC novo calou: a agenda não liga
-    admin.post("/visitas/agenda", data={"csrf": csrf, "ligar": "1"})
-    assert v.get("/api/visitas/trabalho", headers=H).json()["agenda"] == "desligada"
+    assert admin.post("/visitas/agenda", data={"csrf": csrf, "ligar": "1"}).status_code in (404, 405)
+    assert admin.post("/visitas/agenda", data={"csrf": csrf, "ligar": "0"}).status_code in (404, 405)
+    assert not hasattr(visitas.Visitas, "agenda")
+
+
+def test_RN_VIS_009_trabalho_e_saude_sem_a_chave_agenda(v, relogio):
+    assert "agenda" not in v.get("/api/visitas/trabalho", headers=H).json()
+    assert "agenda" not in v.get("/saude").json()["visitas"]
+    assert "agenda" not in visitas._ESTADO_VAZIO
+    rodada_e_fim(v, relogio, "agenda", "OK")
+    t = v.get("/api/visitas/trabalho", headers=H).json()
+    assert "agenda" not in t and t["tentativas_hoje"]["por_motivo"]["agenda"]["n"] == 1     # o motivo da rodada segue
+
+
+def test_RN_VIS_009_estado_antigo_com_agenda_le_normalmente_e_a_chave_some_do_disco(v, relogio):
+    arq = v.app_dados / "visitas" / "estado.json"
+    v.get("/api/visitas/trabalho", headers=H)                         # cria o estado
+    antigo = json.loads(arq.read_text(encoding="utf-8"))
+    antigo["agenda"] = "desligada"
+    antigo["fechados_pc_em"] = "2026-11-27T08:00:00-04:00"
+    antigo["diagnostico"] = {"estado": "ok", "em": "2026-11-27T06:00:00-04:00", "codigo": "OK"}
+    arq.write_text(json.dumps(antigo), encoding="utf-8")
+    t = v.get("/api/visitas/trabalho", headers=H)
+    assert t.status_code == 200 and "agenda" not in t.json()
+    assert t.json()["diagnostico"]["estado"] == "ok" and t.json()["fechados_pc_em"] == "2026-11-27T08:00:00-04:00"
+    assert "agenda" not in json.loads(arq.read_text(encoding="utf-8"))   # o `trabalho` regravou sem o campo
+    assert "agenda" not in v.get("/saude").json()["visitas"]
+
+
+def test_RN_VIS_009_admin_ve_diagnostico_e_retomar_na_barra_do_rodape_do_bloco_admin(v, admin, relogio):
+    def barra(html):
+        bloco = html.split('class="vz-cx vz-admin"')[1].split("</section>")[0]
+        return bloco.split('class="vz-linha vz-barra"')[1].split("</div>")[0]
+    t = admin.get("/visitas/atualizar").text
+    assert "Rodar diagnóstico" in barra(t) and "Retomar" not in barra(t)
+    r = conceder(v).json()
+    fim(v, r["id"], "MAXIMA_CAPTCHA")
+    t = admin.get("/visitas/atualizar").text
+    b = barra(t)
+    assert "Rodar diagnóstico" in b and ">Retomar<" in b and b.index("Retomar") < b.index("Rodar diagnóstico")   # principal à esquerda
+    assert "Desde " in t and t.count(">Retomar<") == 1                # o aviso do topo é só informativo (sem botão repetido)
+    ger = logar(v, admin, "ger.sete", "gerente")
+    tg = ger.get("/visitas/atualizar").text
+    assert "Desde " in tg and "A Máxima pediu uma confirmação" in tg
+    assert "vz-admin" not in tg and "Rodar diagnóstico" not in tg and ">Retomar<" not in tg   # gerente não vê o bloco Admin
+
+
+def test_RN_VIS_009_retomar_de_dado_pessoal_traz_o_campo_do_recado_no_bloco_admin(v, admin, relogio):
+    r = conceder(v).json()
+    fim(v, r["id"], "DADO_PESSOAL")
+    t = admin.get("/visitas/atualizar").text
+    bloco = t.split('class="vz-cx vz-admin"')[1].split("</section>")[0]
+    assert 'name="recado"' in bloco and 'form="f-retomar"' in bloco and "Número do recado do" in bloco
 
 
 def test_diagnostico_volta_a_pendente(v, admin, relogio):
@@ -511,7 +553,7 @@ def test_tela_pausada_mostra_o_texto_e_o_retomar_so_ao_admin(v, admin, relogio):
 # ---------------------------------------------------------------- /saude e disco
 def test_saude_visitas_sem_dado_sensivel(v, relogio):
     s = v.get("/saude").json()
-    assert s["visitas"] == {"agenda": "desligada", "diagnostico": "pendente", "ultima_rodada": None, "codigo": None,
+    assert s["visitas"] == {"diagnostico": "pendente", "ultima_rodada": None, "codigo": None,
                             "pausado": None, "rodada_ativa": None, "fase": None, "lotes_a_importar": 0,
                             "tentativas_hoje": 0, "lotes_sem_confirmar_vencidos": 0}
     r = conceder(v).json()
@@ -609,7 +651,7 @@ def test_UX_tela_um_periodo_um_titulo_e_hora_num_formato_so(v, admin, relogio):
     assert corpo.count('name="de"') == 1 and corpo.count('name="ate"') == 1                    # um par De/Até
     assert 'formaction="/visitas/refazer"' in corpo and ">Baixar de novo<" in corpo
     assert "<h2>Período</h2>" in corpo and "<h2>Atualizar visitas</h2>" not in corpo
-    assert "Acessos à Máxima hoje" in t and "Agenda diária" in t and "ENTRADAS" not in t
+    assert "Acessos à Máxima hoje" in t and "Agenda diária" not in t and "ENTRADAS" not in t   # RN-VIS-009
     assert re.search(r"27/11 0\dh\d\d", t) and not re.search(r"\d{2}/\d{2}/\d{4} \d{2}:\d{2}", corpo)
 
 
