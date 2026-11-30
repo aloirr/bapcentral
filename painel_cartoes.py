@@ -37,7 +37,8 @@ MESES_C = ["", "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set",
 
 def mes_txt(ano, mes):
     """O rotulo do mes na coluna MÊS dos farois ("NOV/26")."""
-    return f"{MESES_C[mes].upper()}/{str(ano)[2:]}"
+    import relatorios_nucleo as rn                      # noqa: PLC0415
+    return rn.rotulo_mes(f"{ano}-{mes:02d}")
 
 
 MESES_L = ["", "janeiro", "fevereiro", "março", "abril", "maio", "junho",
