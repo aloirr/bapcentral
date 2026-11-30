@@ -688,7 +688,7 @@ def _pacote_grande():
     (400_000, {"pdfs_pessoas", "rh_export"}),         # mais folga
     (200_000, {"pdfs_pessoas", "rh_export", "parciais"}),
 ])
-def test_RN_GER_001_corte_do_pacote_pdfs_depois_rh_depois_parciais(
+def test_corte_pacote_ordem_pdfs_rh_parciais(
         limite, saem, caplog):
     """§10.15 (decisão aprovada, robô f5185dd): o corte por tamanho tira (a)
     os PDFs por pessoa, (b) o Excel do RH e só então (c) as parciais em
