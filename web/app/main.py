@@ -572,7 +572,7 @@ def criar_app() -> FastAPI:
         cobranca.registrar_acesso(cfg.dados, u["login"], rid, "parcial-" + q, "pdf")
         return baixar(pdf, "application/pdf", nome_do(rid, q) + ".pdf")
 
-    def tabelas_para_exportar(request, u, rid, aba, todas):
+    def tabelas_para_exportar(request, u, rid, aba, todas, ocultas=False):
         """[(tabela plana)] do que a pessoa vê (o que a tela mostra, todas as páginas). PermissionError fora do perfil."""
         perfil, rel, consulta = u["perfil"], rel_do(rid), consulta_de(request)
         exige_farol(u, rid)
@@ -617,7 +617,7 @@ def criar_app() -> FastAPI:
                                                 centavos=True, total_sempre=True, vazios_no_fim=False, titulo=t["titulo"])
             else:
                 tela = tabelas.tabela_para_tela(t, q, uf=uf or None, pagina_tam=10 ** 9)
-            saida.append(exportar.tabela_plana(tela, t, centavos=rid == cobranca.RID, ocultas=rid in PARCIAIS))
+            saida.append(exportar.tabela_plana(tela, t, centavos=rid == cobranca.RID, ocultas=ocultas and rid in PARCIAIS))
         return saida
 
     @app.get("/farol/{rid}/exportar")
@@ -625,7 +625,7 @@ def criar_app() -> FastAPI:
         u = usuario(request)
         if formato not in ("xlsx", "pdf") or (formato == "pdf" and todas):
             return JSONResponse({"erro": "formato inválido"}, status_code=400)
-        tabs = tabelas_para_exportar(request, u, rid, aba, bool(todas))
+        tabs = tabelas_para_exportar(request, u, rid, aba, bool(todas), ocultas=formato == "xlsx")
         cobranca.registrar_acesso(cfg.dados, u["login"], rid, aba or "todas", formato)
         nome = f"{rid}_{'todas' if todas else aba}_{datetime.now(MANAUS):%Y%m%d_%H%M}"
         if formato == "xlsx":

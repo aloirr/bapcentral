@@ -155,3 +155,17 @@ def test_pagina_da_parcial_mostra_a_hora_do_pacote_e_o_selo_desatualizado(com_pa
     h = com_parciais.get("/farol/pv_pedidos/parcial").text
     assert 'class="bc3-quando"' in h
     assert "Desatualizado" not in h or 'class="bc3-selo"' in h
+
+
+def test_colunas_ocultas_so_no_excel_o_pdf_segue_legivel(com_parciais):
+    from app import exportar
+    for rid in RIDS:
+        x = com_parciais.get(f"/farol/{rid}/exportar?aba={ABAS[rid]}&formato=xlsx")
+        _, cab = _linhas_xlsx(x.content)
+        p = com_parciais.get(f"/farol/{rid}/exportar?aba={ABAS[rid]}&formato=pdf")
+        assert p.status_code == 200
+        _pdf_abre(p.content)
+    # a tabela do PDF não leva as ocultas: o texto de TOM SLA (oculta de Entregas) não aparece no PDF
+    _, cab = _linhas_xlsx(com_parciais.get("/farol/pl_entregas/exportar?aba=entregas&formato=xlsx").content)
+    assert "TOM SLA" in cab
+    assert b"TOM SLA" not in com_parciais.get("/farol/pl_entregas/exportar?aba=entregas&formato=pdf").content
