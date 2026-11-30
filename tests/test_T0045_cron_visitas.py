@@ -57,8 +57,8 @@ def _ymd(d):
 
 
 def _trab(**k):
-    """Um `trabalho` (§3.1) com a agenda ligada, o diagnóstico ok e nada feito hoje."""
-    t = {"versao": 1, "agora": _agora().isoformat(), "agenda": "ligada",
+    """Um `trabalho` (§3.1) com o diagnóstico ok e nada feito hoje (sem a chave `agenda`: RN-VIS-009)."""
+    t = {"versao": 1, "agora": _agora().isoformat(),
          "diagnostico": {"estado": "ok", "em": None, "codigo": None}, "pausado": None, "pedido": None,
          "indice": {}, "tentativas_hoje": {"dia": _ymd(HOJE), "total": 0, "por_motivo": {}},
          "falhas_seguidas": {"fase": None, "n": 0}, "fechados_pc_em": None, "rodada_ativa": None}
@@ -199,8 +199,8 @@ def test_RN_VIS_008_passo_3_a_soma_trava_mesmo_com_cada_motivo_abaixo_do_proprio
     assert agenda.deve_rodar(_agora(9), t) is None
 
 
-def test_RN_VIS_004_passo_4_diagnostico_pendente_vem_antes_de_agenda_desligada_e_pedido():
-    t = _trab(agenda="desligada", diagnostico={"estado": "pendente"},
+def test_RN_VIS_004_passo_4_diagnostico_pendente_vem_antes_do_pedido():
+    t = _trab(diagnostico={"estado": "pendente"},
               pedido={"id": "P1", "de": _ymd(ONTEM), "ate": _ymd(ONTEM), "rodadas": 0})
     assert agenda.deve_rodar(_agora(), t) == "diagnostico"
 
@@ -214,18 +214,33 @@ def test_RN_VIS_008_passo_4_diagnostico_no_teto_cai_no_passo_5(n, esperado):
 
 
 @pytest.mark.parametrize("trab", [
-    _trab(agenda="desligada"),
-    _trab(agenda="desligada", pedido={"id": "P1", "de": _ymd(ONTEM), "ate": _ymd(ONTEM), "rodadas": 0}),
     _trab(diagnostico={"estado": "falhou"}),
     _trab(diagnostico={"estado": "falhou"}, pedido={"id": "P1", "de": _ymd(ONTEM), "ate": _ymd(ONTEM),
                                                     "rodadas": 0}),
     _trab(diagnostico={}),
-    _trab(indice={_ymd(HOJE - timedelta(days=3)): _fechado(HOJE - timedelta(days=3), erros=2)},
-          agenda="desligada"),
 ])
-def test_RN_VIS_004_passo_5_agenda_desligada_ou_diagnostico_nao_ok_nada_roda(trab):
+def test_RN_VIS_004_passo_5_diagnostico_nao_ok_nada_roda(trab):
     """O pedido do botão e a retentativa também esperam (§3.1, passo 5)."""
     assert agenda.deve_rodar(_agora(9), trab) is None
+
+
+# RN-VIS-009 (T-0063): a agenda é sempre ligada; o campo `agenda` do `trabalho` é ignorado
+_PEDIDO_ONTEM = {"id": "P1", "de": _ymd(ONTEM), "ate": _ymd(ONTEM), "rodadas": 0}
+_D3 = HOJE - timedelta(days=3)
+_INDICE_RETENTATIVA = {_ymd(ONTEM): _fechado(ONTEM), _ymd(_D3): _fechado(_D3, erros=2, refeito=False)}
+
+
+@pytest.mark.parametrize("extra,esperado", [
+    ({}, "agenda"), ({"pedido": _PEDIDO_ONTEM}, "pedido"), ({"indice": _INDICE_RETENTATIVA}, "retentativa"),
+    ({"diagnostico": {"estado": "pendente"}}, "diagnostico"), ({"diagnostico": {"estado": "falhou"}}, None),
+])
+def test_RN_VIS_009_sem_chave_agenda_igual_a_desligada(extra, esperado):
+    """Chave ausente, "ligada" e "desligada" dão o mesmo motivo (valor × regra: o interruptor saiu)."""
+    base = _trab(**extra)
+    assert "agenda" not in base
+    for valor in ("ligada", "desligada"):
+        assert agenda.deve_rodar(_agora(9), dict(base, agenda=valor)) == esperado, valor
+    assert agenda.deve_rodar(_agora(9), base) == esperado
 
 
 @pytest.mark.parametrize("rodadas,n,esperado", [
@@ -1080,7 +1095,7 @@ def test_RN_VIS_004_diagnostico_manda_medidas_e_nenhum_lote(tmp_path):
     def ao_vendedor(d, i):
         mono.t += 40 + i
 
-    site = SiteCron(_trab(diagnostico={"estado": "pendente"}, agenda="desligada"))
+    site = SiteCron(_trab(diagnostico={"estado": "pendente"}))
     r = _rodar(tmp_path, site, cfg={"plano": {ONTEM: ["ok", "ok", "ok"]}, "ao_vendedor": ao_vendedor}, mono=mono,
                ler_cgroup={rodar.CGROUP_V2: "648019968"}.get)
     assert site.json(site.de("rodada")[0])["motivo"] == "diagnostico"

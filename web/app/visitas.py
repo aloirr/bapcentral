@@ -42,7 +42,7 @@ TENTATIVAS_DIA = {"agenda": 4, "pedido": 3, "retentativa": 1, "diagnostico": 2} 
 LOGINS_DIA_MAX = 8                                                                  # RN-VIS-008
 CONCESSAO_MIN = 10                                                                  # RN-VIS-004
 PODEM_PEDIR = ("admin", "gerente")       # 4 A (Alexandre): quem aperta o "Atualizar visitas" (tela, link e lateral)
-SO_ADMIN = ("admin",)                    # baixar de novo, diagnóstico, agenda e Retomar
+SO_ADMIN = ("admin",)                    # baixar de novo, diagnóstico e Retomar
 PEDIDO_MAX_DIAS = 7
 PEDIDO_MAX_RODADAS = 3
 FECHADOS_PC_DIAS = 40
@@ -71,7 +71,9 @@ PEDE_FASE = ("TELA_MUDOU", "ERRO_INTERNO")
 TELA_MUDOU_SEGUIDAS = 2
 
 _PC = "Use o Atualizar visitas do PC"
-_CONF = f"A Máxima pediu uma confirmação. {_PC}; o admin retoma aqui depois."
+_RETOMA = "o admin retoma aqui depois"
+_PC_RETOMA = f"{_PC}; {_RETOMA}"       # pausa: o texto de ação num lugar só
+_CONF = f"A Máxima pediu uma confirmação. {_PC_RETOMA}."
 _CONFIG = "A atualização pelo site está desligada por configuração. Avise o Alexandre."
 # código -> (status, texto): o que aconteceu e o que fazer, sem jargão. `{h}` hora do fim, `{d}` dia, `{n}` vendedores sem
 # visita, `{c}` coluna, `{t}` "Tentamos de novo às HHhMM." (ou "Tente mais tarde."). O código em si (e a etapa) vão
@@ -81,11 +83,11 @@ CODIGOS = {
     "NADA_A_FAZER": ("ok", "Já estava em dia."),
     "PARCIAL_VENDEDOR": ("parcial", "Faltou a visita de {n} em {d}. Peça de novo esse dia."),
     "PARCIAL_TEMPO": ("parcial", "Parte dos dias veio; o resto vem na próxima atualização."),
-    "MAXIMA_SENHA": ("erro", "A Máxima recusou a senha do site. Avise o Alexandre; depois, o admin clica em Retomar."),
+    "MAXIMA_SENHA": ("erro", f"A Máxima recusou a senha do site. Avise o Alexandre; {_RETOMA}."),
     "MAXIMA_CONFIRMACAO": ("erro", _CONF),
     "MAXIMA_CAPTCHA": ("erro", _CONF),
-    "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site. {_PC}."),
-    "DADO_PESSOAL": ("erro", f"O Espelho da Máxima trouxe um dado que o site não pode guardar (coluna: {{c}}). {_PC}."),
+    "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site. {_PC_RETOMA}."),
+    "DADO_PESSOAL": ("erro", f"O Espelho da Máxima trouxe um dado que o site não pode guardar (coluna: {{c}}). {_PC}; o admin retoma aqui com o número do recado do Alexandre."),
     "MAXIMA_FORA": ("erro", "A Máxima não respondeu. {t}"),
     "TELA_MUDOU": ("erro", f"A tela da Máxima mudou. {_PC} por enquanto."),
     "NAVEGADOR_FALHOU": ("erro", "O navegador do site parou. {t}"),
@@ -134,8 +136,7 @@ RE_PESSOAL = {
 COLUNAS_PROIBIDAS = ("KM DIST", "BONIF", "OBSERVACAO")        # espelho de visitas_nucleo._FORA_DO_ESPELHO
 _RX_TEXTO_XML = re.compile(r"<(?:t(?:\s[^>]*)?|v)>([^<]*)</(?:t|v)>")      # texto e número das células
 _DIAG_PENDENTE = {"estado": "pendente", "em": None, "codigo": None}
-_ESTADO_VAZIO = {"agenda": "desligada",
-                 "diagnostico": dict(_DIAG_PENDENTE),
+_ESTADO_VAZIO = {"diagnostico": dict(_DIAG_PENDENTE),
                  "pausado": None, "pedido": None, "rodada_ativa": None, "login_barrado": None,
                  "falhas_seguidas": {"fase": None, "n": 0}, "indice": {}, "pc": {},
                  "tentativas_hoje": {"dia": "", "total": 0, "por_motivo": {}},
@@ -463,6 +464,7 @@ class Visitas:
                 e = {}
         except (OSError, ValueError):
             e = {}
+        e.pop("agenda", None)                                       # RN-VIS-009: a agenda é sempre ligada; o campo antigo sai (o próximo `_gravar` o tira do disco)
         for k, v in _ESTADO_VAZIO.items():
             e.setdefault(k, json.loads(json.dumps(v)))
         hoje = dia_ymd(agora_)
@@ -581,7 +583,7 @@ class Visitas:
             self._gravar(e)
         ra = e["rodada_ativa"]
         lb = self._barrado_hoje(e, agora_)
-        return {"versao": 1, "agora": iso(agora_), "agenda": e["agenda"], "diagnostico": e["diagnostico"],
+        return {"versao": 1, "agora": iso(agora_), "diagnostico": e["diagnostico"],
                 "login_barrado": lb,
                 "pausado": e["pausado"], "pedido": e["pedido"], "indice": juntar_baixado(e["indice"], e["pc"]),
                 "tentativas_hoje": e["tentativas_hoje"], "falhas_seguidas": e["falhas_seguidas"],
@@ -936,22 +938,6 @@ class Visitas:
             self._gravar(e)
         return "Diagnóstico pedido."
 
-    def agenda(self, ligar: bool, agora_: datetime | None = None) -> str:
-        agora_ = agora_ or agora()
-        with self._tranca():
-            e = self._ler(agora_)
-            if ligar:
-                pc = _dt(e["fechados_pc_em"])
-                if e["diagnostico"]["estado"] != "ok":
-                    self._gravar(e)
-                    raise ErroVisitas(409, {"erro": "A agenda só liga com o diagnóstico ok."})
-                if not pc or agora_ - pc > timedelta(hours=24):
-                    self._gravar(e)
-                    raise ErroVisitas(409, {"erro": "A agenda só liga com o robô do PC novo no ar (nas últimas 24 h)."})
-            e["agenda"] = "ligada" if ligar else "desligada"
-            self._gravar(e)
-        return "Agenda ligada." if ligar else "Agenda desligada."
-
     def _linhas_rodadas(self):
         """As rodadas fechadas do `rodadas.jsonl`, da mais recente para a mais antiga."""
         try:
@@ -1076,7 +1062,7 @@ class Visitas:
             e = self._ler(agora_)
         ult = self._ultima_real()
         ra = e["rodada_ativa"]
-        return {"agenda": e["agenda"], "diagnostico": e["diagnostico"]["estado"],
+        return {"diagnostico": e["diagnostico"]["estado"],
                 "ultima_rodada": ult["em"] if ult else None, "codigo": ult["codigo"] if ult else None,
                 "pausado": e["pausado"]["codigo"] if e["pausado"] else None,
                 "rodada_ativa": ra["id"] if ra else None, "fase": ra.get("fase") if ra else None,

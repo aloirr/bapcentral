@@ -1410,10 +1410,6 @@ def criar_app() -> FastAPI:
     async def visitas_diagnostico(request: Request):
         return await acao_visitas(request, SO_ADMIN, lambda f, u: vis.diagnostico())
 
-    @app.post("/visitas/agenda")
-    async def visitas_agenda(request: Request):
-        return await acao_visitas(request, SO_ADMIN, lambda f, u: vis.agenda(f.get("ligar") == "1"))
-
     @app.post("/api/pacote")
     async def api_pacote(request: Request):
         negado = sem_token(request)
