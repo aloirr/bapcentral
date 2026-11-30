@@ -5,7 +5,7 @@
 - **Escopo:** o dicionário que `relatorios_nucleo.montar(rid, raiz, hoje=None, log=None, params=None, tela=False)` devolve (`relatorios_nucleo.py:19130`). É a ponte entre os núcleos e qualquer tela: Tkinter (`bap_relatorios.py`) hoje, web amanhã.
 - **Regra de versão:** acrescentar chave opcional = v1 continua. Renomear, mudar tipo ou tirar chave = **v2**, com ADR em `docs/decisoes/` e recado aos consumidores (seção 9).
 - **Como a versão é lida:** hoje o dicionário **não tem** chave de versão. A versão sai da chave de topo opcional `versao_contrato` (`int`): **ausente = 1**. Acrescentar a chave não muda a v1. Ela passa a ser obrigatória na v2: o `montar` grava `rel["versao_contrato"]` a partir de uma constante do núcleo (proposta: `relatorios_nucleo.VERSAO_CONTRATO = 1`; pedido ao modulo-farois na T-0006). A web lê essa chave e recusa, com aviso, versão maior que a que conhece (ADR 0001, §4.6). Não confundir com `bap_dados.VERSAO` (27), que é a versão do cache.
-- **Acréscimos compatíveis de 27/11/2026:** faróis do Analista Comercial (`vc_saldo`, `vc_markup`, `vc_preco`, `an_divergencias`; T-0036), §10.11; Farol de Fretes (`pl_fretes`, T-0037), §10.13.
+- **Acréscimos compatíveis de 27/11/2026:** faróis do Analista Comercial (`vc_saldo`, `vc_markup`, `vc_preco`, `an_divergencias`; T-0036), §10.11; Farol de Fretes (`pl_fretes`, T-0037), §10.13. De 30/11/2026: Parcial BAP e Exportar para o RH no `vc_meta` (T-0038, etapa 1), §10.14.
 - **Formato do pacote** (o transporte, ADR 0003): 1 = um JSON com todos os faróis; 2 = um arquivo por farol e um índice (§10.8, T-0035, 26/11/2026). O formato não muda o `versao_contrato`.
 - Exemplos com **valores fictícios**. Nenhum dado de cliente ou vendedor.
 
@@ -1728,6 +1728,66 @@ Colunas, tipos, colunas ocultas e filtros das 4 abas: **§10.7.3 (`pl_fretes`)**
 3. **Robô e PC depois, no mesmo lote** (modulo-robo e modulo-farois): o farol no pacote, com a `edicao`, e o `EDICAO_SO_WEB` do PC. Chegam à produção pela rotina diária (ADR 0002).
 4. **Testes:** citam de `test_RN_POS_007_...` a `test_RN_POS_010_...` e o `test_RN_GER_012_...`.
    - RN-POS-007 a 010 estão livres no `03-regras.md` do `main` (ele vai até a RN-POS-006); o gerente-projetos as grava antes do PR dos testes.
+
+### 10.14 Farol de Metas: Parcial BAP e Exportar para o RH (T-0038, etapa 1)
+
+Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: duas chaves opcionais no corpo do `vc_meta`, que viram anexos como no §10.8.2. O `versao_contrato` continua 1. Desenho: `docs/desenho/T-0038.md`.
+- **Regras:** RN-GER-001 (meta RH só no Exportar para o RH, no e-mail e na parcial de RV), RN-GER-007, RN-GER-011, RN-GER-017 e RN-GER-018.
+- **Decisão 4 A** (R-20261126-180314): no site, a meta RH aparece só no Exportar para o RH, para admin e gerente.
+- **Os nomes das chaves abaixo são fixos** (robô e web implementam por eles).
+
+#### 10.14.1 `parciais` no `vc_meta` (a Parcial BAP)
+
+- **Forma:** a mesma do §10.8.2 e do `pv_pedidos`, do `vc_visitas` e do `pl_entregas`: `{"acum"|"d1"|"hoje": {"rotulo": str ≤ 80, "png": base64 do PNG}}`, com pelo menos uma chave.
+- **Conteúdo:** a imagem de `relatorios_nucleo.parcial_bap(ctx, quando)`, desenhada por `parcial_imagem.desenhar(p, 1.5)`, como no `bap_automation.parciais_web`. O robô põe `"vc_meta": "parcial_bap"` no `PARCIAIS_WEB`.
+- **Sem meta RH:** a Parcial BAP é desafio comercial (RN-GER-001).
+- **Números:** os mesmos da Parcial Pedidos e da Parcial Visitas no mesmo `quando` (o `parcial_bap` só junta os dois). Os pedidos seguem a RN-GER-007 (hoje conta); as visitas, a Parcial Visitas.
+- **Web:** o `vc_meta` entra no `PARCIAIS_RIDS` (`web/app/pacotes.py`) e no `PARCIAIS` do `main.py`. Valem as mesmas validações (`_parciais_erro`: PNG de verdade, até `MAX_PNG_B64` = 3.000.000 caracteres por imagem), o mesmo anexo (`vc_meta.parcial-<q>.png`) e as mesmas rotas (`/farol/vc_meta/parcial`, `.png` e `.pdf`).
+- **Quem vê:** quem vê a tela do `vc_meta` (RN-GER-018; `render.FAROIS["vc_meta"]`), sem o corte por tabela do `pl_entregas`.
+- **Teto no robô:** o do §10.8.7 (`AVISO_PARCIAIS_FORA`): só a imagem acima do teto sai.
+
+#### 10.14.2 Anexo `rh_export` no `vc_meta` (o Exportar para o RH, só admin e gerente)
+
+```json
+"rh_export": {"rotulo": "Competência NOV/26 · resultado até 29/11/2026", "xlsx": "UEsDBBQABgAIAAAAIQ…"}
+```
+
+| Chave | Tipo | Regra |
+|---|---|---|
+| `rotulo` | `str`, de 1 a 80 caracteres | a competência e o período (`rotulo_mes(competencia)` e o `resultado_ate` do `exportar_rh`). Sem CPF/CNPJ, e-mail ou telefone: nenhum `@` e nenhuma sequência de 8 dígitos ou mais, depois de tirar `.`, `-`, espaço e parênteses |
+| `xlsx` | `str` base64 (padrão, `validate=True`) | os bytes do `.xlsx` do PC; decodificado, começa com `PK\x03\x04`. Até `MAX_XLSX_B64` = **3.000.000** caracteres |
+
+- **Forma:** só essas duas chaves (`set(rh_export) == {"rotulo", "xlsx"}`) e só no `vc_meta`.
+- **No PC (robô):**
+  - `ctx = rn.Contexto(raiz, hoje, None, params_farol_web("vc_meta", ano, mes))`, a competência do mês do pacote;
+  - `rel = rn.exportar_rh(ctx)` e `rel["area"] = rn.VEN`;
+  - `bap_visual._exportar_excel_rv(rel, <arquivo temporário>)`: o mesmo `.xlsx` do botão do PC (`_BaseRelatorio.exportar_rh("xlsx")`), com a aba "REMUNERAÇÃO VARIÁVEL", o COMPLEMENTO para o RH preencher e o TOTAL A PAGAR por fórmula;
+  - o arquivo temporário fica fora do repositório (`tempfile` + `pathlib`) e é apagado depois.
+- **RN-GER-007:** na RV, hoje fica fora. O `exportar_rh` já grava `resultado_ate` = ontem, e o `rotulo` mostra esse dia.
+- **Na web:**
+  - tira a chave do farol (como o `correcao` do §10.11.4) e grava `vc_meta.rh.xlsx` (os bytes decodificados);
+  - põe `anexos.rh = "vc_meta.rh.xlsx"` e `anexos.rh_rotulo = <rotulo>` no índice;
+  - o `_herdar` copia o anexo junto. O dicionário do farol na memória não leva o anexo.
+- **Rota:** `GET /farol/vc_meta/rh.xlsx`, só `admin` e `gerente`.
+  - Os outros perfis (analista, diretor, vendas e o farol liberado pela RN-GER-018) = 403. Sem anexo = 404.
+  - Cabeçalhos: `Content-Type` do xlsx; `Content-Disposition: attachment; filename="resultado_rh_<AAAAMM>_<AAAAMMDD_HHMM>.xlsx"`; `Cache-Control: no-store`; `X-Robots-Tag: noindex`.
+  - Registro de acesso `(login, "vc_meta", "rh", "baixar")`, sem nome de vendedor.
+- **Botão:** "Exportar para o RH" na barra fixa do rodapé do Farol de Metas (regra 12), só para admin e gerente. Para os outros perfis, e sem anexo no lote, o botão não aparece.
+- **Nunca derruba o pacote:**
+  - o robô confere o teto e a forma antes de mandar. Acima do teto, ou com erro na montagem ou no Excel, a chave fica fora e o robô grava uma linha no log (`Pacote web: Exportar para o RH fora (<motivo curto>).`, sem nome nem número);
+  - se mesmo assim chegar um `rh_export` inválido, a web **descarta só o anexo** (log sem conteúdo) e aceita o farol.
+- **Fora do site, sempre:** a meta RH e a RV não entram no farol `vc_meta` em si (a aba "Acomp. RH" fica fora), nem na porta de leitura (§10.12, RN-GER-020), nem no Excel/PDF por aba (`/farol/{rid}/exportar`).
+
+#### 10.14.3 Ordem de publicação
+
+1. Este contrato.
+2. **Web antes** (modulo-web): o `vc_meta` em `PARCIAIS_RIDS`/`PARCIAIS`, a validação e o anexo `rh_export`, a rota e o botão. A web antiga recusa as duas chaves no `vc_meta`.
+3. **Robô depois** (modulo-robo): `"vc_meta": "parcial_bap"` no `PARCIAIS_WEB` e o `rh_export`, com os tetos acima. Chega ao PC pela rotina diária (ADR 0002, limite 3).
+4. **Testes:** `test_RN_GER_001_rh_export_so_admin_gerente`, `test_RN_GER_007_rh_export_resultado_ate_ontem`, `test_RN_GER_001_parcial_bap_sem_meta_rh` e a validação (PNG, `PK`, tetos e rótulo sem documento).
+
+#### 10.14.4 Etapa 2 (depois)
+
+O Exportar para o RH do Painel Executivo (`rn.exportar_rh_executivo`) e o PDF de cada pessoa para baixar (Parcial por e-mail, Inadimplência e Rota da semana) ficam para a etapa 2, com contrato próprio nesta seção. O plano está no `docs/desenho/T-0038.md`, §6.
 
 ## 11. Parte ação: os callables e a web v1
 
