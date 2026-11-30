@@ -11,7 +11,6 @@ CSS = """
 .vz-prog{height:6px;border-radius:3px;background:var(--borda);overflow:hidden}
 .vz-prog i{display:block;height:100%;border-radius:3px;background:var(--verde-escuro)}
 .vz-agora-pe{display:flex;justify-content:space-between;gap:2px 16px;flex-wrap:wrap}
-.vz-fila{margin:0;font-size:13px;font-weight:600}
 /* --- Período: campos, nota e a barra de botões no rodapé --- */
 .vz-datas input{min-height:36px}
 /* --- Diagnóstico: título + selo, a introdução, 6 passos em 2 colunas de 3 --- */
@@ -31,12 +30,12 @@ CSS = """
 .vz-falhou{background:var(--alerta-claro)}.vz-falhou .vz-ic{background:var(--alerta);color:var(--branco)}
 .vz-nr{font-size:13px;font-weight:600}.vz-nr small,.vz-ult,.vz-ult small{font-weight:400;font-size:12px;color:var(--suave)}
 .vz-erro-txt{margin:4px 0 0;display:grid;gap:2px;font-size:13px}.vz-erro-txt b{font-size:var(--t-corpo);color:var(--alerta)}
-.vz-porque{font-size:13px;color:var(--suave);align-self:center}
-.vz-barra{align-items:center}
+.vz-barra{align-items:center}                        /* a regra .vz-barra que já existe ganha esta linha (sem classe nova) */
+.selo-roda{background:var(--branco);color:var(--c-1b5e20);border:1px solid var(--verde-escuro)}   /* "rodando": contorno verde, texto 8:1; só nesta tela */
 @media(max-width:700px){
   .vz-passos{grid-template-columns:minmax(0,1fr);grid-auto-flow:row;grid-template-rows:none}
   .vz-agora-pe{flex-direction:column}
-  .vz-barra .vz-porque{flex:1 1 100%}
+  .vz-barra .vz-nota{flex:1 1 100%}
   .vz-linha.vz-datas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.vz-datas input{width:100%;box-sizing:border-box;min-height:var(--alvo)}
 }
 """
@@ -45,9 +44,9 @@ INTRO = "Teste de saúde do robô, sem guardar nada. Usa 1 dos 8 acessos de hoje
 PASSOS = [("Entrar na Máxima", "Faz o login de verdade, como uma pessoa."),
           ("Abrir o maxGestão", "Abre o módulo onde ficam as visitas."),
           ("Aplicar filtros", "Escolhe o dia e as opções do relatório."),
-          ("Baixar 1 dia de 2 vendedores", ""),
-          ("Conferir dados pessoais", ""),
-          ("Medir tempo e memória", "")]
+          ("Baixar 1 dia de 2 vendedores", "Baixa ontem e descarta as planilhas."),
+          ("Conferir dados pessoais", "Confere que não sobrou nome, CNPJ, telefone nem e-mail de cliente."),
+          ("Medir tempo e memória", "Mede quanto levou e quanta memória usou.")]
 # o último diagnóstico sem problema (27/11 06h06): o número pequeno dentro de cada passo
 OK = '<span class="selo selo-ok">ok</span>'
 ULT = ["Último: 8 s", "Último: 6 s", "Último: 11 s", "Último: 14 s e 13 s", f"Último: nenhum {OK}",
@@ -62,18 +61,17 @@ HIST_AGENDA = {"30": ("30/11 06h01", "Atualizado às 06h01."), "29": ("29/11 06h
                "28": ("28/11 06h01", "Atualizado às 06h01.")}
 
 
-def agora(texto, pct=None, fila=None, inicio=None, viva=True):
-    if texto is None:   # diagnóstico rodando: só a linha de tempo (os 6 passos são o progresso)
-        return (f'<section class="vz-cx vz-agora" role="status"><h2>Agora</h2>'
-                f'<div class="vz-agora-pe vz-nota"><span>{inicio}</span><span>Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div></section>')
-    if pct is None:   # nada rodando: uma linha só
+def agora(texto, pct=None, inicio=None, viva=True):
+    """Rodada em andamento (`inicio`): 1ª linha, barra (só se `pct`) e a linha de tempo com a prova de vida.
+    Nada rodando: uma linha só, com a hora da última atualização."""
+    if inicio is None:
         pe = "Atualizada às 11h58 · atualiza sozinha a cada 20 s" if viva else "Atualizada às 11h58"
         return (f'<section class="vz-cx vz-agora" role="status"><h2>Agora</h2>'
                 f'<div class="vz-agora-pe"><span class="vz-agora-txt">{texto}</span><span class="vz-nota">{pe}</span></div></section>')
-    return (f'<section class="vz-cx vz-agora" role="status"><h2>Agora</h2><p class="vz-agora-txt">{texto}</p>'
-            f'<div class="vz-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{pct}" aria-label="Andamento"><i style="width:{pct}%"></i></div>'
-            + (f'<p class="vz-fila">{fila}</p>' if fila else "")
-            + f'<div class="vz-agora-pe vz-nota"><span>{inicio}</span><span>Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div></section>')
+    barra = (f'<div class="vz-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{pct}" aria-label="Andamento"><i style="width:{pct}%"></i></div>'
+             if pct is not None else "")
+    return (f'<section class="vz-cx vz-agora" role="status"><h2>Agora</h2><p class="vz-agora-txt">{texto}</p>{barra}'
+            f'<div class="vz-agora-pe vz-nota"><span>{inicio}</span><span>Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div></section>')
 
 
 def periodo(nota=None, travado=False):
@@ -85,7 +83,7 @@ def periodo(nota=None, travado=False):
             f'<label>Até <input type="date" value="2026-11-30"{dis}></label></div>'
             + f'<div class="vz-linha vz-barra"><button type="button" class="{principal}"{dis}>Atualizar visitas</button>'
               f'<button type="button" class="bt-neutro"{dis}>Baixar de novo</button>'
-            + (f'<span class="vz-porque">{nota}</span>' if nota else "") + "</div></section>")
+            + (f'<span class="vz-nota">{nota}</span>' if nota else "") + "</div></section>")
 
 
 def passo(i, estado, extra=""):
@@ -99,7 +97,7 @@ def diagnostico(selo, ultimo, passos, botao_ativo, porque=""):
     return (f'<section class="vz-cx vz-admin"><div class="vz-cab"><h2>Diagnóstico</h2>{selo}{cab}</div>'
             f'<ol class="vz-passos">{"".join(passos)}</ol>'
             f'<div class="vz-linha vz-barra"><button type="button" class="{"bt-neutro" if not botao_ativo else "bt-principal"}"{dis}>Rodar diagnóstico</button>'
-            + (f'<span class="vz-porque">{porque}</span>' if porque else "") + "</div></section>")
+            + (f'<span class="vz-nota">{porque}</span>' if porque else "") + "</div></section>")
 
 
 def historico(linhas):
@@ -142,7 +140,7 @@ out = ['<!doctype html>',
 PEDIDO = "Pedido de 21/11 a 27/11 · dia 26/11 (4º de 5 a baixar) · vendedor 5 de 10"
 # o histórico não lista o diagnóstico que o bloco Diagnóstico já mostra (o em andamento, o concluído ou o "último")
 out.append(tpl("a-na-fila", "Atualizando pedido", "ok",
-               agora(PEDIDO, 70, None, "Começou às 11h42 · há 16 min"),
+               agora(PEDIDO, 70, "Começou às 11h42 · há 16 min"),
                periodo("Aguarde a rodada em andamento terminar.", True),
                diagnostico('<span class="selo selo-cinza">Na fila · começa depois desta rodada</span>', ULT_OK, FILA_ESPERA, False),
                historico(H_ROT)))
@@ -150,9 +148,9 @@ out.append(tpl("a-na-fila", "Atualizando pedido", "ok",
 b_passos = [passo(i, "feito", ult(i)) for i in range(3)] + [
     passo(3, "andando", f'<span class="vz-nr">Vendedor 1 de 2</span>{ult(3)}')] + [passo(i, "espera", ult(i)) for i in (4, 5)]
 out.append(tpl("b-rodando", "Diagnóstico rodando", "ok",
-               agora(None, inicio="Começou às 11h55 · há 3 min"),
+               agora("Diagnóstico do robô", None, "Começou às 11h55 · há 3 min"),
                periodo("Aguarde a rodada em andamento terminar.", True),
-               diagnostico('<span class="selo selo-ok">Passo 4 de 6</span>', ULT_OK, b_passos, False),
+               diagnostico('<span class="selo selo-roda">Rodando · passo 4 de 6</span>', ULT_OK, b_passos, False),
                historico(H_ROT)))
 
 out.append(tpl("c-concluido", "Em dia", "ok",
@@ -168,7 +166,7 @@ d_passos = [passo(0, "feito", levou("Levou 8 s")), passo(1, "feito", levou("Levo
             passo(2, "falhou", d_erro), passo(3, "espera", d_nao(3)), passo(4, "espera", d_nao(4)), passo(5, "espera", d_nao(5))]
 out.append(tpl("d-com-problema", "Parado: diagnóstico com problema", "alerta",
                agora("Nada rodando. Agenda e pedidos parados até um diagnóstico sem problema.", viva=False),
-               periodo("Aguarde o diagnóstico.", True),
+               periodo("Falta um diagnóstico sem problema.", True),
                diagnostico('<span class="selo selo-erro">Falhou às 11h58</span>', ULT_SEM, d_passos, True),
                historico(H_ROT)))
 
@@ -184,12 +182,12 @@ f_passos = [passo(0, "feito", levou("Levou 8 s")), passo(1, "feito", levou("Levo
             passo(2, "falhou", f_erro), passo(3, "espera", d_nao(3)), passo(4, "espera", d_nao(4)), passo(5, "espera", d_nao(5))]
 out.append(tpl("f-limite-2-de-2", "Parado até amanhã", "alerta",
                agora("Nada rodando. Agenda e pedidos parados.", viva=False),
-               periodo(None, True),
-               diagnostico('<span class="selo selo-atencao">Não roda hoje · tenta amanhã às 06h00</span>', ULT_SEM, f_passos, False, "Limite de hoje: 2 de 2"),
+               periodo("Limite de hoje atingido.", True),
+               diagnostico('<span class="selo selo-erro">Não roda hoje · tenta amanhã às 06h00</span>', ULT_SEM, f_passos, False, "2 de 2 testes hoje"),
                historico([("30/11 11h30", "diag", "Falhou no passo 3")] + H_ROT[:3])))
 
 out.append(tpl("g-agenda", "Atualizando agenda", "ok",
-               agora("Agenda de ontem (29/11) · vendedor 5 de 10", 50, None, "Começou às 11h42 · há 16 min"),
+               agora("Agenda de ontem (29/11) · vendedor 5 de 10", 50, "Começou às 11h42 · há 16 min"),
                periodo("Aguarde a rodada em andamento terminar.", True),
                diagnostico('<span class="selo selo-ok">Concluído às 11h30 · sem problema</span>', "", CONCLUIDO, True),
                historico([H_ROT[1], H_ROT[2], ("27/11 06h06", "diag", "Sem problema")])))

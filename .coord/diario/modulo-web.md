@@ -14,3 +14,4 @@
 2026-11-30 — T-0064 — 2ª rodada da simulação (parecer do revisor-ux): faixa e Agora com o mesmo estado, 6 passos em 2 colunas, 3 cenários novos (e, f, g)
 2026-11-30 — T-0064 — 3ª rodada da simulação (parecer do revisor-ux): nota do Período na barra, f com passo falho, botão apagado único, formato único de ok
 2026-11-30 — T-0064 — 4ª rodada da simulação (corretor-redundancias): quando no selo, Agora só com o que falta, histórico sem o diagnóstico do bloco, passos sem descrição repetida
+2026-11-30 — T-0064 — 5ª rodada da simulação (reteste de UX e redundâncias): selo Rodando, notas do Período, descrição nos 6 passos, f em selo-erro
