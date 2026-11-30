@@ -467,8 +467,17 @@ def barrado_hoje(e: dict, agora_: datetime) -> dict | None:
     return None
 
 
+def _tentativa_de(e: dict, motivo: str) -> dict:
+    return (((e.get("tentativas_hoje") or {}).get("por_motivo") or {}).get(motivo)) or {}
+
+
 def _n_hoje(e: dict, motivo: str) -> int:
-    return int((((e.get("tentativas_hoje") or {}).get("por_motivo") or {}).get(motivo) or {}).get("n") or 0)
+    return int(_tentativa_de(e, motivo).get("n") or 0)
+
+
+def no_teto_do_motivo(e: dict, motivo: str) -> bool:
+    """RN-VIS-008: as tentativas de hoje deste motivo já chegaram ao teto (`TENTATIVAS_DIA`)."""
+    return _n_hoje(e, motivo) >= TENTATIVAS_DIA[motivo]
 
 
 def _total_hoje(e: dict) -> int:
@@ -498,7 +507,7 @@ def nao_roda_hoje(e: dict, agora_: datetime, motivo: str) -> str:
         return "depois"
     if _total_hoje(e) >= LOGINS_DIA_MAX:
         return "teto"
-    return "teto_motivo" if _n_hoje(e, motivo) >= TENTATIVAS_DIA[motivo] else ""
+    return "teto_motivo" if no_teto_do_motivo(e, motivo) else ""
 
 
 def _estado_diag(e: dict) -> str:
@@ -523,7 +532,7 @@ def chave_travada(e: dict, agora_: datetime, post: bool = False) -> str:
         return "rodada"
     est = _estado_diag(e)
     if est == "pendente":
-        return "diagnostico_teto" if _n_hoje(e, "diagnostico") >= TENTATIVAS_DIA["diagnostico"] else "diagnostico"
+        return "diagnostico_teto" if no_teto_do_motivo(e, "diagnostico") else "diagnostico"
     if est == "falhou":
         return "diagnostico_falhou"
     return "teto" if (not post and _total_hoje(e) >= LOGINS_DIA_MAX) else ""
@@ -646,10 +655,10 @@ def _rodada_em_texto(e: dict, ra: dict, agora_: datetime) -> str:
 def _proxima_rodada(e: dict, agora_: datetime) -> str:
     """Nada rodando e tudo em dia: quando volta (a agenda baixa ONTEM; espelho de `agenda.deve_rodar`, item 7)."""
     ontem = agora_.date() - timedelta(days=1)
-    ag = (((e.get("tentativas_hoje") or {}).get("por_motivo") or {}).get("agenda")) or {}
-    n, h = _n_hoje(e, "agenda"), _minuto(agora_)
+    ag = _tentativa_de(e, "agenda")
+    n, h = int(ag.get("n") or 0), _minuto(agora_)
     aberto = (not dia_fechado_no_indice(juntar_baixado(e.get("indice"), e.get("pc")), ontem)
-              and n < TENTATIVAS_DIA["agenda"] and h < JANELA_MIN[1])
+              and not no_teto_do_motivo(e, "agenda") and h < JANELA_MIN[1])
     if aberto and h < JANELA_MIN[0]:
         return "agenda de ontem, a partir das 06h00"
     if aberto and n == 0:
@@ -753,7 +762,7 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
         passos.append(p)
     botao_ativo = not (est == "pendente" or rodando)
     # o porquê ao lado do botão: o teto dos testes (apagado) ou, só com o diagnóstico em dia, o aviso de que o novo trava agenda e pedidos
-    porque = (DIAG_TESTES if (est == "pendente" and not rodando and _n_hoje(e, "diagnostico") >= TENTATIVAS_DIA["diagnostico"])
+    porque = (DIAG_TESTES if (est == "pendente" and not rodando and no_teto_do_motivo(e, "diagnostico"))
               else (DIAG_AVISO if est == "ok" else ""))
 
     # ---- a faixa Situação
@@ -993,7 +1002,7 @@ class Visitas:
                 self._gravar(e)
                 raise ErroVisitas(429, {"erro": "login barrado hoje", "motivo": corpo["motivo"]})
             t = e["tentativas_hoje"]
-            if _total_hoje(e) >= LOGINS_DIA_MAX or _n_hoje(e, motivo) >= TENTATIVAS_DIA[motivo]:
+            if _total_hoje(e) >= LOGINS_DIA_MAX or no_teto_do_motivo(e, motivo):
                 self._gravar(e)
                 raise ErroVisitas(429, {"erro": "teto do dia", "motivo": motivo})
             rid = "R" + agora_.strftime("%Y%m%dT%H%M%S")
@@ -1340,9 +1349,8 @@ class Visitas:
         para o suporte fica só no passo do bloco Diagnóstico)."""
         linha = {**Visitas._com_texto(r), "sem_dia": _pedido_sem_dia(r), "msg_pedido": "", "diag": r.get("motivo") == "diagnostico",
                  "selo_cls": {"ok": "selo-ok", "parcial": "selo-atencao"}.get(r.get("status"), "selo-erro"),
-                 "cod": "" if r.get("status") == "ok" else codigo_para_suporte(r["codigo"], r.get("fase"))}
+                 "cod": "" if (r.get("status") == "ok" or r.get("motivo") == "diagnostico") else codigo_para_suporte(r["codigo"], r.get("fase"))}
         if linha["diag"]:
-            linha["cod"] = ""                                       # o código fica só no passo do bloco Diagnóstico
             linha["texto"] = "Sem problema" if r["codigo"] == "OK" else f"Falhou no passo {passo_da_falha(r)}"
         elif linha["sem_dia"] and dia_valido(r.get("de")) and dia_valido(r.get("ate")):
             linha["texto"] = f"Pedido de {periodo_br(r['de'], r['ate'])}: nada a baixar."

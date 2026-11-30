@@ -120,3 +120,5 @@ PNGs da tela real em `implementado-<cenário>-1366.png` e `-390.png` (`python do
 - o flash "Diagnóstico pedido." saiu; `_PC` agora é "Use o Atualizar visitas do programa do PC (BAP Tools)".
 
 **Atualização automática:** `static/visitas.js` (sem dependência) pede o próprio `GET /visitas/atualizar` (cabeçalho `X-Requested-With: fetch`, que não consome a mensagem da ação) a cada 20 s, só com a aba visível, e troca juntos a faixa, o aviso de pausa, o Agora, o Período (nota e botões; nos campos De/Até só liga e desliga, sem apagar o que foi digitado), o Diagnóstico (o campo do recado, igual), "Esperando o PC importar" e as Últimas rodadas. Para quando a página nova já não traz `data-atualiza` (depois dessa última troca). Falha de rede = tenta na próxima, sem mensagem, um pedido por vez.
+
+**Achado recusado:** RD-0316 (encurtar o Agora do `d` e do `f`). Os dois textos ("Nada rodando. Agenda e pedidos parados até um diagnóstico sem problema." e "Nada rodando. Agenda e pedidos parados.") são os da simulação aprovada (B2) e o revisor-ux pediu a regra dita uma vez, no Agora.
