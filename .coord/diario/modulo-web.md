@@ -10,3 +10,4 @@
 2026-11-27 — T-0045 — pareceres: empate=nuvem (espelho do núcleo), teto de descompressão 50 MB (413 DESCOMPRESSAO_TETO), diagnóstico na tela, 9 achados de UX, RD-0114 a 0122, simulação v2
 2026-11-27 — T-0054 — Farol de Entregas: pós-venda edita (EDITA_LUGAR/pode_editar, perfil na fila), web 0.14.0
 2026-11-30 — T-0063 — agenda sempre ligada (RN-VIS-009): sai o campo/rota/botão/indicador da agenda; barra do rodapé do Admin (diagnóstico + Retomar); faixa de 2 números preenchida; web 0.18.1
+2026-11-30 — T-0064 — simulação do diagnóstico das visitas passo a passo (PNGs 1366/390 de 5 cenários, proposta.html e LEIA.md em web/docs/simulacoes/T-0064); sem mudança em web/app
