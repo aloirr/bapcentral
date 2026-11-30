@@ -9580,7 +9580,7 @@ def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
     novo = copy.deepcopy(pacote)
     rels = novo.get("relatorios") or {}
 
-    def _painel(corte):         # T-0039 (10.14.5): depois do passo 0
+    def _painel(corte):         # T-0039 (10.14.5): antes do passo 0
         def passo():
             if isinstance(rels.get("vc_painel"), dict):
                 corte("vc_painel", rels["vc_painel"])
@@ -9605,11 +9605,12 @@ def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
         for rid in RIDS_TABELAS_WEB:
             if rid in rels:
                 _corte_tabelas_web(rid, rels[rid])
-    for passo in (passo0,
-                  _painel(_corte_supervisor_mes_anterior_web),
+    # (T-0039) as partes extras do Painel saem PRIMEIRO, antes de qualquer
+    # anexo (parciais, PDFs por pessoa, Excel do RH)
+    for passo in (_painel(_corte_supervisor_mes_anterior_web),
                   _painel(_corte_mes_anterior_web),
                   _painel(_corte_supervisor_web),
-                  passo1, passo2, passo3):
+                  passo0, passo1, passo2, passo3):
         passo()
         if _tamanho_pacote_web(novo) <= limite:
             break
