@@ -145,7 +145,8 @@ def aba2(app, cod):
     pe = barra_rodape(f)
     ttk.Button(pe, text="Salvar", style="Big.TButton").pack(side="left")
     ttk.Button(pe, text="Novo").pack(side="left", padx=(8, 0))
-    mais(pe, ["Recalcular Planner", "Duplicar para JAN/2027", "Exportar equipe do mês",
+    mais(pe, ["Recalcular Planner", "Replicar equipe do mês anterior", "Duplicar para JAN/2027",
+              "Exportar equipe do mês",
               "Importar vendedores da base"]).pack(side="left", padx=(8, 0))
     ttk.Button(pe, text="Excluir").pack(side="right")
 
