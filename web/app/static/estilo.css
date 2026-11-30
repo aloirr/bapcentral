@@ -721,8 +721,8 @@ body.uma-tela .painel-corpo .graf .gb{flex:1;height:auto;min-height:120px}
 .vz-cx{background:var(--cartao);border:1px solid var(--borda);border-radius:12px;padding:12px 16px;display:grid;gap:10px}
 .vz-cx h2{margin:0;font-size:var(--t-corpo);color:var(--suave);text-transform:uppercase;letter-spacing:.04em}
 .vz-linha{display:flex;gap:10px 14px;align-items:flex-end;flex-wrap:wrap;margin:0}
-.vz-linha label{display:grid;gap:3px;font-size:12px;color:var(--suave)}
-.vz-linha input{min-height:36px}
+.vz-linha label,.vz-recado{display:grid;gap:3px;font-size:12px;color:var(--suave)}
+.vz-linha input,.vz-recado input{min-height:36px}
 .vz-faixa{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-radius:12px;padding:10px 16px;background:var(--c-eef4ec);border:1px solid var(--borda)}
 .vz-faixa div{display:grid;gap:2px}.vz-faixa b{font-size:var(--t-corpo)}
 .vz-pausa{background:var(--alerta-claro);border-color:var(--alerta)}.vz-teto{background:var(--atencao-claro)}
@@ -735,7 +735,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .bc3-faixa.simples .bc3-k{min-width:0}.bc3-faixa.simples .bc3-k b{overflow-wrap:anywhere;white-space:normal}
 @media(max-width:700px){
   .vz-lista li{grid-template-columns:minmax(0,1fr) max-content}.vz-texto{grid-column:1 / -1}
-  .vz-linha{align-items:stretch}.vz-linha>form,.vz-linha .bt-principal,.vz-linha .bt-neutro{flex:1 1 100%}
+  .vz-linha{align-items:stretch}.vz-linha .bt-principal,.vz-linha .bt-neutro{flex:1 1 100%}
   .vz-linha input,.vz-linha button{min-height:var(--alvo)}
 }
 .vz-cod{display:block;font-size:12px;font-weight:400;color:var(--suave);margin-top:2px}
@@ -743,7 +743,6 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .vz-diag div{display:grid;gap:1px}.vz-diag dt{font-size:12px;color:var(--suave)}.vz-diag dd{margin:0;font-weight:600}
 @media(min-width:701px){.vz-adm:has(.vz-det[open]) .vz-lista{max-height:max(150px,calc(100vh - 620px));overflow:auto}}   /* a tela do admin não rola: o que sobra rola dentro da caixa */
 .vz-det>summary{cursor:pointer;font-size:13px;color:var(--suave);margin-bottom:8px}
-@media(max-width:700px){.vz-admin .vz-linha>form,.vz-admin .vz-linha button{flex:1 1 100%;width:100%}}
 
 /* T-0037 (UX A1): o gráfico único do Resumo ocupa a largura toda; rótulos deitados, todos os meses, >= 12 px no PC e
    "DEZ" de 3 letras com 11 px no celular */
@@ -851,7 +850,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .nb{white-space:nowrap}
 /* T-0063 (regra 12): barra de botões única no rodapé do bloco Admin (ação principal à esquerda, todos juntos); campo do recado acima dela */
 .vz-barra{padding-top:10px;border-top:1px solid var(--borda)}
-.vz-recado{display:grid;gap:3px;font-size:12px;color:var(--suave)}.vz-recado input{min-height:36px;max-width:420px}
+.vz-recado input{max-width:420px}
 .vz-barra .bt-neutro{min-height:var(--alvo)}   /* "Rodar diagnóstico" com a mesma altura do Retomar */
 @media(max-width:700px){.vz-recado input{min-height:var(--alvo);max-width:none;width:100%}}
 /* faixa verde com 2 números (Atualizar visitas): as duas colunas dividem a largura, sem buraco, no PC e no celular */

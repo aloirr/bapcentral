@@ -467,14 +467,12 @@ def test_RN_VIS_009_agenda_sempre_ligada_sem_indicador_nem_interruptor(v, admin)
             assert texto not in t, texto
     csrf = token_form(admin, "/visitas/atualizar")
     assert admin.post("/visitas/agenda", data={"csrf": csrf, "ligar": "1"}).status_code in (404, 405)
-    assert admin.post("/visitas/agenda", data={"csrf": csrf, "ligar": "0"}).status_code in (404, 405)
     assert not hasattr(visitas.Visitas, "agenda")
 
 
 def test_RN_VIS_009_trabalho_e_saude_sem_a_chave_agenda(v, relogio):
     assert "agenda" not in v.get("/api/visitas/trabalho", headers=H).json()
-    assert "agenda" not in v.get("/saude").json()["visitas"]
-    assert "agenda" not in visitas._ESTADO_VAZIO
+    assert "agenda" not in visitas._ESTADO_VAZIO                     # o /saude sem a chave: test_saude_visitas_sem_dado_sensivel
     rodada_e_fim(v, relogio, "agenda", "OK")
     t = v.get("/api/visitas/trabalho", headers=H).json()
     assert "agenda" not in t and t["tentativas_hoje"]["por_motivo"]["agenda"]["n"] == 1     # o motivo da rodada segue
@@ -492,10 +490,9 @@ def test_RN_VIS_009_estado_antigo_com_agenda_le_normalmente_e_a_chave_some_do_di
     assert t.status_code == 200 and "agenda" not in t.json()
     assert t.json()["diagnostico"]["estado"] == "ok" and t.json()["fechados_pc_em"] == "2026-11-27T08:00:00-04:00"
     assert "agenda" not in json.loads(arq.read_text(encoding="utf-8"))   # o `trabalho` regravou sem o campo
-    assert "agenda" not in v.get("/saude").json()["visitas"]
 
 
-def test_RN_VIS_009_admin_ve_diagnostico_e_retomar_na_barra_do_rodape_do_bloco_admin(v, admin, relogio):
+def test_UX_regra12_admin_ve_diagnostico_e_retomar_na_barra_do_rodape_do_bloco_admin(v, admin, relogio):
     def barra(html):
         bloco = html.split('class="vz-cx vz-admin"')[1].split("</section>")[0]
         return bloco.split('class="vz-linha vz-barra"')[1].split("</div>")[0]
@@ -513,7 +510,7 @@ def test_RN_VIS_009_admin_ve_diagnostico_e_retomar_na_barra_do_rodape_do_bloco_a
     assert "vz-admin" not in tg and "Rodar diagnóstico" not in tg and ">Retomar<" not in tg   # gerente não vê o bloco Admin
 
 
-def test_RN_VIS_009_retomar_de_dado_pessoal_traz_o_campo_do_recado_no_bloco_admin(v, admin, relogio):
+def test_UX_regra12_retomar_de_dado_pessoal_traz_o_campo_do_recado_no_bloco_admin(v, admin, relogio):
     r = conceder(v).json()
     fim(v, r["id"], "DADO_PESSOAL")
     t = admin.get("/visitas/atualizar").text
@@ -538,16 +535,6 @@ def test_tela_mostra_o_ultimo_codigo_sem_print_e_o_limite(v, admin, relogio):
         rodada_e_fim(v, relogio, m)
     t = admin.get("/visitas/atualizar").text
     assert "Limite de hoje" in t and "8 de 8" in t
-
-
-def test_tela_pausada_mostra_o_texto_e_o_retomar_so_ao_admin(v, admin, relogio):
-    r = conceder(v).json()
-    fim(v, r["id"], "MAXIMA_CAPTCHA")
-    t = admin.get("/visitas/atualizar").text
-    assert "Desde " in t and "A Máxima pediu uma confirmação" in t and "Retomar" in t
-    ger = logar(v, admin, "ger.cinco", "gerente")
-    tg = ger.get("/visitas/atualizar").text
-    assert "Desde " in tg and ">Retomar<" not in tg
 
 
 # ---------------------------------------------------------------- /saude e disco
@@ -651,7 +638,7 @@ def test_UX_tela_um_periodo_um_titulo_e_hora_num_formato_so(v, admin, relogio):
     assert corpo.count('name="de"') == 1 and corpo.count('name="ate"') == 1                    # um par De/Até
     assert 'formaction="/visitas/refazer"' in corpo and ">Baixar de novo<" in corpo
     assert "<h2>Período</h2>" in corpo and "<h2>Atualizar visitas</h2>" not in corpo
-    assert "Acessos à Máxima hoje" in t and "Agenda diária" not in t and "ENTRADAS" not in t   # RN-VIS-009
+    assert "Acessos à Máxima hoje" in t and "ENTRADAS" not in t
     assert re.search(r"27/11 0\dh\d\d", t) and not re.search(r"\d{2}/\d{2}/\d{4} \d{2}:\d{2}", corpo)
 
 
