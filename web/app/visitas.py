@@ -71,7 +71,8 @@ PEDE_FASE = ("TELA_MUDOU", "ERRO_INTERNO")
 TELA_MUDOU_SEGUIDAS = 2
 
 _PC = "Use o Atualizar visitas do PC"
-_CONF = f"A Máxima pediu uma confirmação. {_PC}; o admin retoma aqui depois."
+_PC_RETOMA = f"{_PC}; o admin retoma aqui depois"       # pausa: o texto de ação num lugar só
+_CONF = f"A Máxima pediu uma confirmação. {_PC_RETOMA}."
 _CONFIG = "A atualização pelo site está desligada por configuração. Avise o Alexandre."
 # código -> (status, texto): o que aconteceu e o que fazer, sem jargão. `{h}` hora do fim, `{d}` dia, `{n}` vendedores sem
 # visita, `{c}` coluna, `{t}` "Tentamos de novo às HHhMM." (ou "Tente mais tarde."). O código em si (e a etapa) vão
@@ -84,8 +85,8 @@ CODIGOS = {
     "MAXIMA_SENHA": ("erro", "A Máxima recusou a senha do site. Avise o Alexandre; depois, o admin clica em Retomar."),
     "MAXIMA_CONFIRMACAO": ("erro", _CONF),
     "MAXIMA_CAPTCHA": ("erro", _CONF),
-    "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site. {_PC}."),
-    "DADO_PESSOAL": ("erro", f"O Espelho da Máxima trouxe um dado que o site não pode guardar (coluna: {{c}}). {_PC}."),
+    "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site. {_PC_RETOMA}."),
+    "DADO_PESSOAL": ("erro", f"O Espelho da Máxima trouxe um dado que o site não pode guardar (coluna: {{c}}). {_PC}; o admin retoma aqui com o número do recado do Alexandre."),
     "MAXIMA_FORA": ("erro", "A Máxima não respondeu. {t}"),
     "TELA_MUDOU": ("erro", f"A tela da Máxima mudou. {_PC} por enquanto."),
     "NAVEGADOR_FALHOU": ("erro", "O navegador do site parou. {t}"),
