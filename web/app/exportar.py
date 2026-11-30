@@ -16,7 +16,7 @@ from datetime import date, datetime
 from io import BytesIO
 from xml.sax.saxutils import escape
 
-from . import marca
+from . import marca, tabelas
 from .render import RE_DATA
 
 MAX_LINHAS_PDF = 3000                      # a tabela é para olhar; o resto vai no Excel
@@ -37,20 +37,36 @@ def _num(v):
         return None
 
 
-def tabela_plana(tela: dict, bruta: dict, centavos: bool = False) -> dict:
+def tabela_plana(tela: dict, bruta: dict, centavos: bool = False, ocultas: bool = False) -> dict:
     """{"titulo", "cols": [(nome, tipo)], "linhas": [[bruto...]], "textos": [[texto...]], "total": [...]|None}.
     `tela` = resultado de tabela_para_tela (com `idxs` = linhas depois de filtro, recorte e ordem);
-    `bruta` = a tabela do pacote (colunas e linhas)."""
+    `bruta` = a tabela do pacote (colunas e linhas). T-0062: `ocultas` = as colunas ocultas do pacote vão ao fim
+    do arquivo, como no PC (bap_visual.py: `cols = t["colunas"]`); só os faróis com parcial (Pedidos, Visita, Entregas)."""
     vista = [c["i"] for c in tela["cols"]]
-    cols = [(bruta["colunas"][i]["nome"], bruta["colunas"][i]["tipo"]) for i in vista]
-    linhas = [[bruta["linhas"][k][i] for i in vista] for k in tela["idxs"]]
+    extra = [k for k, c in enumerate(bruta["colunas"]) if c.get("oculta") and k not in vista] if ocultas else []
+    todas = vista + extra
+    cols = [(bruta["colunas"][i]["nome"], bruta["colunas"][i]["tipo"]) for i in todas]
+    linhas = [[bruta["linhas"][k][i] for i in todas] for k in tela["idxs"]]
     # com pagina_tam enorme: todas as linhas; o código do cliente que a tela tirou da grade volta no arquivo
     textos = [[(c["cod"] + " - " + c["t"]) if c.get("cod") else c["t"] for c in ln["cel"]] for ln in tela["linhas"]]
+    if extra:
+        textos = [tx + [tabelas._celula_tela(bruta["linhas"][ln["k"]][i], i, bruta["linhas"][ln["k"]], bruta["colunas"],
+                                             bruta["colunas"][i]["tipo"], centavos)["t"] for i in extra]
+                  for tx, ln in zip(textos, tela["linhas"])]
     tot = bruta.get("total")
-    total = [tot[i] for i in vista] if tot and len(tot) == len(bruta["colunas"]) else None
+    total = [tot[i] for i in todas] if tot and len(tot) == len(bruta["colunas"]) else None
+    tx_tot = [c["t"] for c in tela["total"]] if tela.get("total") else None
+    if tx_tot and extra:
+        tx_tot = tx_tot + [""] * len(extra)
+    # selo pela linha (chip_tom = nome da coluna oculta TOM ...): posição da coluna do selo -> posição do tom no arquivo
+    nomes = [n for n, _ in cols]
+    tom = {}
+    for j, i in enumerate(todas):
+        ct = bruta["colunas"][i].get("chip_tom")
+        if isinstance(ct, str) and ct in nomes:
+            tom[j] = nomes.index(ct)
     return {"titulo": tela.get("titulo") or bruta.get("titulo", ""), "cols": cols, "linhas": linhas,
-            "textos": textos, "total": total, "centavos": centavos,
-            "_total_txt": [c["t"] for c in tela["total"]] if tela.get("total") else None}
+            "textos": textos, "total": total, "centavos": centavos, "tom": tom, "_total_txt": tx_tot}
 
 
 # ------------------------------------------------------------------ Excel
@@ -72,24 +88,32 @@ def _nome_aba(nome: str, usados: set) -> str:
     return n
 
 
-def _celula_xlsx(ref: str, v, tipo: str, estilo_txt: int = 0) -> str:
+def _estilo_tom(base: int, tom) -> int:
+    """T-0062: o estilo `base` com a cor do selo (PALETA_TOM) da linha; sem tom conhecido, o próprio `base`."""
+    k = _TONS.index(str(tom).strip().lower()) if str(tom).strip().lower() in _TONS else None
+    return base if k is None or base not in _BASES else 9 + k * len(_BASES) + _BASES.index(base)
+
+
+def _celula_xlsx(ref: str, v, tipo: str, estilo_txt: int = 0, tom=None) -> str:
     if v is None or v == "":
         return ""
+    if tom:
+        estilo_txt = _estilo_tom(estilo_txt, tom)
     if tipo in ("data", "dia") and isinstance(v, str) and RE_DATA.match(v):
         try:
             d = (date.fromisoformat(v) - EXCEL_EPOCA).days
-            return f'<c r="{ref}" s="7"><v>{d}</v></c>'
+            return f'<c r="{ref}" s="{_estilo_tom(7, tom)}"><v>{d}</v></c>'
         except ValueError:
             pass
     n = _num(v)
     if tipo in _NUM and n is not None:
-        return f'<c r="{ref}" s="{_FMT.get(tipo, 6)}"><v>{n!r}</v></c>'
+        return f'<c r="{ref}" s="{_estilo_tom(_FMT.get(tipo, 6), tom)}"><v>{n!r}</v></c>'
     txt = escape(_CTRL.sub("", str(v)))
     return f'<c r="{ref}" t="inlineStr" s="{estilo_txt}"><is><t xml:space="preserve">{txt}</t></is></c>'
 
 
 def _folha(t: dict) -> str:
-    cols, linhas = t["cols"], t["linhas"]
+    cols, linhas, tom = t["cols"], t["linhas"], t.get("tom") or {}
     larg = [min(48, max(8, len(n) + 2)) for n, _ in cols]
     for ln in linhas[:400]:
         for j, v in enumerate(ln):
@@ -99,7 +123,8 @@ def _folha(t: dict) -> str:
         for j, (n, _) in enumerate(cols)) + "</row>"]
     r = 2
     for ln in linhas:
-        xs.append(f'<row r="{r}">' + "".join(_celula_xlsx(_ref(j, r), v, cols[j][1]) for j, v in enumerate(ln)) + "</row>")
+        xs.append(f'<row r="{r}">' + "".join(
+            _celula_xlsx(_ref(j, r), v, cols[j][1], tom=ln[tom[j]] if j in tom else None) for j, v in enumerate(ln)) + "</row>")
         r += 1
     if t.get("total"):
         xs.append(f'<row r="{r}">' + "".join(
@@ -137,6 +162,27 @@ _ESTILOS = (
     '<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+
+# T-0062: a cor do selo pela linha (PALETA_TOM = fundo, texto) no Excel; um estilo por tom e por formato (`_BASES`)
+_TONS = list(tabelas.PALETA_TOM)
+_BASES = (0, 2, 3, 4, 5, 6, 7)
+_NUMFMT = {0: 0, 2: 164, 3: 165, 4: 166, 5: 3, 6: 4, 7: 167}
+
+
+def _estilos_com_tons() -> str:
+    fontes = "".join(f'<font><sz val="10"/><color rgb="{marca.argb_xlsx(tx)}"/><name val="Calibri"/></font>'
+                     for _, tx in tabelas.PALETA_TOM.values())
+    fundos = "".join(f'<fill><patternFill patternType="solid"><fgColor rgb="{marca.argb_xlsx(fd)}"/></patternFill></fill>'
+                     for fd, _ in tabelas.PALETA_TOM.values())
+    xfs = "".join(f'<xf numFmtId="{_NUMFMT[b]}" fontId="{3 + k}" fillId="{3 + k}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+                  for k in range(len(_TONS)) for b in _BASES)
+    n = len(_TONS)
+    e = _ESTILOS.replace('<fonts count="3">', f'<fonts count="{3 + n}">').replace("</fonts>", fontes + "</fonts>")
+    e = e.replace('<fills count="3">', f'<fills count="{3 + n}">').replace("</fills>", fundos + "</fills>")
+    return e.replace('<cellXfs count="9">', f'<cellXfs count="{9 + n * len(_BASES)}">').replace("</cellXfs>", xfs + "</cellXfs>")
+
+
+_ESTILOS = _estilos_com_tons()
 
 
 def xlsx(tabelas: list[dict]) -> bytes:

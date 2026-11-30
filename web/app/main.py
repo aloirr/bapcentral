@@ -468,7 +468,8 @@ def criar_app() -> FastAPI:
             else:
                 kpis = topo["kpis"]
         elif t.get("kpis_padrao") is not None and not solicitacao:
-            if tab["filtrado"] or (uf_ok and rid != "vc_meta"):
+            fora_ligado = bool(tab.get("fora_base") and tab["fora_base"]["mostrar"])     # RN-GER-013: com os internos na tabela, os cartões não batem
+            if tab["filtrado"] or fora_ligado or (uf_ok and rid != "vc_meta"):
                 kpis, aviso_kpis = [], tabelas.AVISO_CARTOES
             else:
                 kpis = render.kpis_para_tela(t["kpis_padrao"])
@@ -486,6 +487,7 @@ def criar_app() -> FastAPI:
 
     # ------------------------------------------------------------ T-0026: parcial em imagem e exportação
     QUANDOS = (("acum", "Acumulado"), ("d1", "D-1"), ("hoje", "Hoje"))
+    QUANDOS_ENTREGAS = (("hoje", "Hoje"), ("d1", "D-1"), ("acum", "Acumulado"))     # T-0062: o PC abre a parcial de Entregas em "Hoje"
     PARCIAIS = ("pv_pedidos", "vc_visitas", "pl_entregas")
 
     def tem_parcial(u, rid):
@@ -538,10 +540,10 @@ def criar_app() -> FastAPI:
         return f"parcial_{rid.split('_', 1)[1]}_{q}_{datetime.now(MANAUS):%Y%m%d_%H%M}"
 
     @app.get("/farol/{rid}/parcial", response_class=HTMLResponse)
-    async def parcial(request: Request, rid: str, q: str = "acum"):
+    async def parcial(request: Request, rid: str, q: str = ""):
         u = usuario(request)
         pars = parciais_de(rid, u)
-        opcoes = [(k, nome) for k, nome in QUANDOS if k in pars]
+        opcoes = [(k, nome) for k, nome in (QUANDOS_ENTREGAS if rid == "pl_entregas" else QUANDOS) if k in pars]
         if not opcoes:
             return pagina(request, "parcial.html", farol_nome=render.FAROIS[rid][0], rid=rid, opcoes=[], q="")
         q = q if q in pars else opcoes[0][0]
@@ -615,7 +617,7 @@ def criar_app() -> FastAPI:
                                                 centavos=True, total_sempre=True, vazios_no_fim=False, titulo=t["titulo"])
             else:
                 tela = tabelas.tabela_para_tela(t, q, uf=uf or None, pagina_tam=10 ** 9)
-            saida.append(exportar.tabela_plana(tela, t, centavos=rid == cobranca.RID))
+            saida.append(exportar.tabela_plana(tela, t, centavos=rid == cobranca.RID, ocultas=rid in PARCIAIS))
         return saida
 
     @app.get("/farol/{rid}/exportar")
