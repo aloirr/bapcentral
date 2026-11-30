@@ -194,8 +194,12 @@ def test_T0017_pacote_leva_o_farol_e_so_ele_dos_farois():
     json.dumps(pac)
 
 
-def test_T0017_falha_de_um_farol_nao_derruba_o_pacote(monkeypatch):
+def test_T0017_falha_de_um_farol_nao_derruba_o_pacote(monkeypatch, tmp_path):
     import relatorios_nucleo
+    # T-0039 (§10.14.5): o cache diário do mês anterior na pasta do teste
+    # (sem raising: o main antes do #249 não tem a função)
+    monkeypatch.setattr(ba, "_pasta_cache_web", lambda: tmp_path / "cache",
+                        raising=False)
 
     def _montar(rid, pasta, params=None, **_kw):   # T-0022: o robô passa tela= ao Farol de Metas
         if rid == "pl_inadimplencia":
