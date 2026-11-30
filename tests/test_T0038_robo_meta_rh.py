@@ -339,17 +339,31 @@ def test_RN_GER_001_rh_export_acima_do_teto_sai_so_ele_so_com_log(
     assert len(caplog.records) >= 1
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "DEFEITO (divergência com o contrato §10.15.1): o teto por item é de "
-    "2.000.000 bytes DECODIFICADOS, mas bap_automation._limitar_anexos_web "
-    "compara o tamanho do base64 (MAX_PDF_PESSOA_B64) e corta PDFs válidos "
-    "entre ~1,5 MB e 2 MB."))
-def test_RN_GER_001_pdf_de_1_9_mb_decodificado_cabe_no_teto_do_contrato():
-    pdf = base64.b64encode(b"%PDF" + b"0" * 1_900_000).decode("ascii")
-    f = _farol_meta(pdfs_pessoas={"rotulo": "Parcial NOV/26", "itens": [
-        {"id": "p01", "rotulo": "Vendedor · V1", "pdf": pdf}]})
-    novo, avisos = ba._limitar_anexos_web("vc_meta", f)
-    assert "pdfs_pessoas" in novo and avisos == []
+def _pdfs_b64(*tamanhos):
+    """Itens com o `pdf` de exatamente N caracteres base64 (começa com %PDF)."""
+    cab = base64.b64encode(b"%PDF").decode("ascii")          # 8 caracteres
+    return {"rotulo": "Parcial NOV/26", "itens": [
+        {"id": f"p{i:02d}", "rotulo": f"Vendedor · V{i}",
+         "pdf": cab + "A" * (n - len(cab))}
+        for i, n in enumerate(tamanhos, 1)]}
+
+
+@pytest.mark.parametrize("tamanhos, fica", [
+    ((1_999_999,), True),                      # por item: dentro do teto
+    ((2_000_000,), True),                      # no limite exato
+    ((2_000_001,), False),                     # por item: acima
+    ((2_000_000,) * 6, True),                  # soma = 12.000.000
+    ((2_000_000,) * 6 + (1,), False),          # soma = 12.000.001
+])
+def test_RN_GER_001_tetos_pdfs_pessoas_em_caracteres_base64(tamanhos, fica):
+    """§10.15.1 (decisão do PR #242): os tetos são em CARACTERES BASE64 —
+    cada `pdf` até 2.000.000 e a soma até 12.000.000."""
+    assert (ba.MAX_PDF_PESSOA_B64, ba.MAX_PDFS_PESSOAS_B64) == (2_000_000,
+                                                               12_000_000)
+    f = _farol_meta(pdfs_pessoas=_pdfs_b64(*tamanhos))
+    novo, _avisos = ba._limitar_anexos_web("vc_meta", f)
+    assert ("pdfs_pessoas" in novo) is fica
+    assert (novo.get("avisos") or []) == []
 
 
 # ================================================= 3. meta RH (RN-GER-001)
