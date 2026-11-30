@@ -46,7 +46,9 @@ Fonte: as decisões do Alexandre registradas em `docs/legado/` (diário do Maest
 - RN-VIS-007 · Do Espelho, só as colunas da lista de permitidas saem do contêiner, e o nome do cliente e o texto livre saem limpos pela RN-GER-011. CNPJ, CPF, telefone, e-mail ou valor fora do formato que sobrarem **não sobem** e pausam a agenda e o botão. O "Retomar" fica registrado com o id da decisão do Alexandre e volta ao diagnóstico (ADR 0004 §5.2 e §7; contrato §3.6 e §4.5).
 - RN-VIS-008 · No máximo 8 logins da nuvem na Máxima por dia de Manaus, somando todos os motivos, com teto por motivo (agenda 4 = 1 + 3 novas tentativas; pedido 3; retentativa 1; diagnóstico 2); o site conta na concessão, porque cada concessão é um login. Chegou ao teto, a nuvem para até o dia seguinte, e o botão do PC continua (ADR 0004 §3 e §5.2; contrato §2, `TENTATIVAS_DIA` e `LOGINS_DIA_MAX`).
 
-Decisões do Alexandre por trás das RN-VIS-002 a 008 (T-0045): R-20261127-005437-alexandre e R-20261127-094157-alexandre.
+- RN-VIS-009 · **A agenda diária das visitas é sempre ligada** (T-0063; decisão do Alexandre de 30/11/2026: "a agenda diária deve sempre estar ligada. pq criou isso? é desnecessário"). Não existe interruptor ligada/desligada nem exigência do robô do PC novo (`fechados_pc_em`): a rodada das 06h baixa ontem e o pedido do botão roda na próxima volta do cron, sempre. Valem as proteções: diagnóstico pendente roda primeiro (e a agenda e o pedido só seguem com o diagnóstico ok), pausas da RN-VIS-005 e da RN-VIS-007 com o "Retomar" do admin, teto de 8 logins por dia e tetos por motivo (RN-VIS-008), janela das 06h00 às 21h59 e uma rodada por vez (RN-VIS-004). O pior caso aceito é um dia baixado de novo pela nuvem depois do PC: vale a baixa mais nova (RN-VIS-002). O campo `agenda` do estado antigo (`"desligada"`) é ignorado e some na primeira leitura (ADR 0004 §3.1, nota de 30/11/2026).
+
+Decisões do Alexandre por trás das RN-VIS-002 a 008 (T-0045): R-20261127-005437-alexandre e R-20261127-094157-alexandre. A RN-VIS-009 vem da decisão de 30/11/2026 (T-0063).
 
 ## Metas e RV (RN-MET)
 - NOV/26: desafio de R$ 1,5 mi.
