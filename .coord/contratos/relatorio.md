@@ -1794,7 +1794,7 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
 
 | Rota | O que devolve |
 |---|---|
-| `GET /farol/vc_meta/pdfs` | a página com a lista (rótulo, tamanho e "Baixar" por linha) e a barra do rodapé com "Baixar todos (.zip)" e "Enviar parcial" (§10.15.2) |
+| `GET /farol/vc_meta/pdfs` | a página "PDF de cada pessoa": a linha de informação do §10.15.3 e a lista com o rótulo e o link de linha "Baixar PDF". O tamanho de cada PDF vai só no `title` do link, não numa coluna. Tem também a barra do rodapé com "Baixar todos (.zip)" e "Enviar parcial" (§10.15.2) |
 | `GET /farol/vc_meta/pdfs/{id}.pdf` | o PDF, `attachment; filename="parcial_<AAAAMM>_<id>.pdf"` |
 | `GET /farol/vc_meta/pdfs.zip` | todos os PDFs num zip (`zipfile`, `ZIP_STORED`), `filename="parciais_<AAAAMM>_<AAAAMMDD_HHMM>.zip"`; dentro, `parcial_<AAAAMM>_<id>.pdf` |
 
@@ -1811,7 +1811,7 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
   - `POST /farol/vc_meta/envio` (sessão + CSRF, como as edições), com confirmação na tela:
     - com o anexo `pdfs_pessoas`: "Enviar a parcial de <mês> para N pessoas com e-mail cadastrado?";
     - sem o anexo (cortado ou ausente): "Enviar a parcial de <mês> para cada colaborador com e-mail cadastrado?". O "PDF de cada pessoa" (botão e página) só aparece com o anexo;
-  - **não duplica:** com um pedido do mesmo `mes` ainda sem confirmação do robô, a web responde 409 e a tela mostra "Já há um envio pedido para este mês, aguardando o PC";
+  - **não duplica:** com um pedido do mesmo `mes` ainda sem confirmação do robô, a web responde 409 e a tela mostra o aviso único "Envio pedido; aguardando o PC." (o mesmo depois de um pedido aceito);
   - depois de confirmado, um pedido novo do mesmo mês é aceito (reenvio consciente).
 - **Registro na fila** (arquivo só de acréscimo, no padrão da `edicoes.Fila`):
 
@@ -1869,7 +1869,11 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
 
 - **Sempre presente:** o robô novo manda a chave **em todo** `vc_meta`, com `{"ultimo": null}` quando nunca houve envio, e ela **nunca é cortada** (nem no teto do farol nem no do pacote). A presença dela no lote vigente é o que liga o "Enviar parcial" (§10.15.2).
 - Sem nome, e-mail ou lista de pessoas.
-- **Quem vê:** só admin e gerente veem a linha "Último envio: 30/11 09h31 · 27 enviados · 2 sem e-mail" e o pedido em espera, se houver. Ela aparece na confirmação do "Enviar parcial" e, com o anexo, na página `/farol/vc_meta/pdfs`.
+- **Linha de informação (uma só):** `Parcial de <mês> · último envio <dd/mm hhhmm> · N enviados · N sem e-mail[ · N falhas]`.
+  - As falhas são omitidas quando são zero. Exemplo: "Parcial de NOV/26 · último envio 30/11 09h31 · 27 enviados · 2 sem e-mail".
+  - Com `ultimo: null`, a linha é só "Parcial de <mês>".
+  - Com um pedido em espera, vale o aviso único "Envio pedido; aguardando o PC." (§10.15.2).
+- **Quem vê:** só admin e gerente. A linha aparece na confirmação do "Enviar parcial" e, com o anexo, na página `/farol/vc_meta/pdfs`.
 - **Inválida:** a web ignora a chave e aceita o farol. Sem a chave válida, o botão fica escondido e o POST responde 409.
 
 #### 10.15.4 Anexo `rh_export` no `vc_meta` (o Exportar para o RH, só admin e gerente)
