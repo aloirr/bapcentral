@@ -120,7 +120,12 @@ def lista_com_rolagem(pai, colunas, arvore=False):
     def linhas_inteiras(ev):
         # a ultima linha nunca aparece pela metade
         rh = 26
-        t.configure(height=max(3, (ev.height - 2 - 28) // rh))
+        h = max(3, (ev.height - 2 - 28) // rh)
+        t.configure(height=h)
+        if len(t.get_children()) > h:
+            sb.pack(side="right", fill="y", before=t)
+        else:
+            sb.pack_forget()
     q.bind("<Configure>", linhas_inteiras)
     return q, t
 
@@ -289,15 +294,16 @@ def aba3(app, zid, dialogo=False):
     def bloco(col, rot, px=(0, 12)):
         c = tk.Frame(cab, bg=PAPEL)
         c.grid(row=0, column=col, sticky="we", padx=px)
-        r = tk.Frame(c, bg=PAPEL)
+        r = tk.Frame(c, bg=PAPEL, height=20)
         r.pack(anchor="w", fill="x")
-        rotulo(r, rot).pack(side="left")
+        r.pack_propagate(False)
+        rotulo(r, rot).pack(side="left", anchor="s")
         return c, r
 
     def campo(col, rot, w, valor, combo=False, travado=False):
         c, r = bloco(col, rot)
         if travado:
-            tk.Label(r, text="🔒", bg=PAPEL, fg=SUAVE, font=(F, 10)).pack(side="left", padx=(4, 0))
+            tk.Label(r, text="🔒", bg=PAPEL, fg=SUAVE, font=(F, 12), pady=0, bd=0).pack(side="left", anchor="s", padx=(4, 0))
         if combo:
             e = ttk.Combobox(c, values=[valor], width=w, state="disabled" if travado else "readonly")
             e.set(valor)
@@ -328,8 +334,8 @@ def aba3(app, zid, dialogo=False):
 
     qa = tk.Frame(ladoA, bg=PAPEL, highlightthickness=1, highlightbackground=BORDA)
     qa.pack(fill="x")
-    tv = ttk.Treeview(qa, columns=("vend", "x"), show="headings", height=3)
-    for k, h, w, st in (("vend", "VENDEDOR", 200, True), ("x", "", 30, False)):
+    tv = ttk.Treeview(qa, columns=("vend", "x"), show="headings", height=4)
+    for k, h, w, st in (("vend", "VENDEDORES", 200, True), ("x", "", 30, False)):
         tv.heading(k, text=h, anchor="w")
         tv.column(k, width=w, minwidth=w, stretch=st, anchor="center" if k == "x" else "w")
     tv.tag_configure("zebra", background="#F7F8F6")
@@ -337,7 +343,7 @@ def aba3(app, zid, dialogo=False):
     sel = None
     for i, a in enumerate(at):
         tv.insert("", "end", iid=a["vendedor"], tags=("zebra",) if i % 2 else (),
-                  values=(nomes[a["vendedor"]].title(), "×"))
+                  values=(nomes[a["vendedor"]].title(), "✕"))
         sel = sel or a["vendedor"]
     if sel:
         tv.selection_set(sel)
@@ -347,7 +353,7 @@ def aba3(app, zid, dialogo=False):
 
     qb = tk.Frame(ladoB, bg=PAPEL, highlightthickness=1, highlightbackground=BORDA)
     qb.pack(fill="x")
-    ts = ttk.Treeview(qb, columns=("seg", "x"), show="headings", height=3)
+    ts = ttk.Treeview(qb, columns=("seg", "x"), show="headings", height=4)
     ts.heading("seg", text="SEGMENTOS", anchor="w")
     ts.heading("x", text="")
     ts.column("seg", width=200, stretch=True)
@@ -359,7 +365,7 @@ def aba3(app, zid, dialogo=False):
     livres = [SEG_CURTO.get(s, s) for s in nu.SEGMENTOS if s not in usados]
     if a_sel:
         for i, s in enumerate([SEG_CURTO.get(s, s) for s in a_sel["segmentos"]] or ["Todos"]):
-            ts.insert("", "end", tags=("zebra",) if i % 2 else (), values=(s, "×"))
+            ts.insert("", "end", tags=("zebra",) if i % 2 else (), values=(s, "✕"))
     bs = barra_lista(ladoB, "＋  Segmento", livres if a_sel else [])
     bs.pack(fill="x", pady=(6, 0))
     if not a_sel:
@@ -369,21 +375,17 @@ def aba3(app, zid, dialogo=False):
     # ---- bairros DA zona ---------------------------------------------------
     baixo = tk.Frame(dir_, bg=PAPEL)
     baixo.pack(fill="both", expand=True, pady=(16, 0))
-    qb2, tb = lista_com_rolagem(baixo, (("uf", "UF", 44, "center", False), ("cid", "CIDADE", 170, "w", True),
+    qb2, tb = lista_com_rolagem(baixo, (("cid", "CIDADE", 170, "w", True),
                                         ("bai", "BAIRRO", 220, "w", True), ("cli", "CLI.", 60, "e", False),
                                         ("x", "", 30, "center", False)))
     tb["show"] = "headings"
     meus = [a for a in app.areas if app.cfg["areas"].get(a["chave"]) == zid]
     for i, a in enumerate(sorted(meus, key=lambda a: (a["cidade"], a["bairro"]))):
         tb.insert("", "end", tags=("zebra",) if i % 2 else (),
-                  values=(a["uf"], a["cidade"].title(), a["bairro"].title(), a["clientes"], "×"))
+                  values=(a["cidade"].title(), a["bairro"].title(), a["clientes"], "✕"))
     barra = tk.Frame(baixo, bg=PAPEL)
     barra.pack(side="bottom", fill="x", pady=(6, 0))
     ttk.Button(barra, text="＋  Bairro").pack(side="left")
-    sem = sum(1 for a in app.areas if not app.cfg["areas"].get(a["chave"]))
-    app._img_v4 = bolinha(ERRO)
-    tk.Label(barra, image=app._img_v4, text=f"  {sem} sem zona", compound="left", bg=PAPEL,
-             fg=ERRO, font=(F, 9), cursor="hand2").pack(side="right")
     qb2.pack(fill="both", expand=True)
 
     if dialogo:
@@ -423,8 +425,11 @@ def janela_bairro(app, zid):
     bb.pack(side="right", fill="y")
     q, t = lista_com_rolagem(f, (("cid", "CIDADE", 140, "w", True), ("bai", "BAIRRO", 160, "w", True),
                                  ("zona", "ZONA ATUAL", 100, "w", False), ("cli", "CLI.", 60, "e", False)))
-    t["show"] = "headings"
+    t["show"] = "tree headings"
+    t.heading("#0", text="")
+    t.column("#0", width=28, minwidth=28, stretch=False)
     t["selectmode"] = "extended"
+    app._img_v4d = bolinha(ERRO)
     t.tag_configure("fora", foreground=ERRO)
     q.pack(fill="both", expand=True)
     codz = {x["id"]: x["codigo"] for x in app.cfg["zonas"]}
@@ -433,7 +438,8 @@ def janela_bairro(app, zid):
     marcar = []
     for i, a in enumerate(lin):
         dono = app.cfg["areas"].get(a["chave"])
-        iid = t.insert("", "end", tags=("fora",) if not dono else (("zebra",) if i % 2 else ()),
+        iid = t.insert("", "end", image=app._img_v4d if not dono else "",
+                       tags=("fora",) if not dono else (("zebra",) if i % 2 else ()),
                        values=(a["cidade"].title(), a["bairro"].title(), codz.get(dono, "—"), a["clientes"]))
         if not dono and len(marcar) < 1:
             marcar.append(iid)
