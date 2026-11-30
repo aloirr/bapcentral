@@ -12,3 +12,4 @@
 2026-11-30 — T-0063 — agenda sempre ligada (RN-VIS-009): sai o campo/rota/botão/indicador da agenda; barra do rodapé do Admin (diagnóstico + Retomar); faixa de 2 números preenchida; web 0.18.1
 2026-11-30 — T-0064 — simulação do diagnóstico das visitas passo a passo (PNGs 1366/390 de 5 cenários, proposta.html e LEIA.md em web/docs/simulacoes/T-0064); sem mudança em web/app
 2026-11-30 — T-0064 — 2ª rodada da simulação (parecer do revisor-ux): faixa e Agora com o mesmo estado, 6 passos em 2 colunas, 3 cenários novos (e, f, g)
+2026-11-30 — T-0064 — 3ª rodada da simulação (parecer do revisor-ux): nota do Período na barra, f com passo falho, botão apagado único, formato único de ok
