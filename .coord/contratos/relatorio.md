@@ -808,7 +808,7 @@ Visita não tem recorte por estado (RN-GER-006: a tabela não traz a UF do clien
 | `AVISO_SUPERVISORES_CORTADOS` | o robô, em `avisos` do `vc_painel` ou do `mes_anterior` (§10.14.1) | `Filtro por supervisor só com os 30 primeiros. Veja os outros no PC.` |
 | `AVISO_SUPERVISOR_FORA` | o robô, em `avisos` do `vc_painel` ou do `mes_anterior` (§10.14.5) | `Filtro por supervisor fora desta atualização ({motivo}). Veja no PC.` `{motivo}` = `pacote grande`, `tempo` ou `falha` |
 | `AVISO_MES_ANTERIOR_FORA` | o robô, em `avisos` do `vc_painel` (§10.14.5) | `Mês anterior fora desta atualização ({motivo}). Veja no PC.` `{motivo}` como acima |
-| `AVISO_MES_ANTERIOR_HORA` | a web, a partir de `mes_anterior.montado_em` (§10.14.1, §10.14.5): o carimbo da faixa do mês anterior mostra a data e a hora (Manaus) e o texto completo vai no `title` do carimbo, nunca numa linha solta no corpo | `Mês anterior montado em {DD}/{MM} às {HH}h{MM}.` (hora de Manaus) |
+| `AVISO_MES_ANTERIOR_HORA` | a web, a partir de `mes_anterior.montado_em` (§10.14.1, §10.14.5): com o mês anterior na tela, o carimbo da faixa mostra a data e a hora (Manaus) do `montado_em` no lugar das do `gerado_em` (um carimbo só), e o texto completo vai no `title` do carimbo, nunca numa linha solta no corpo | `Mês anterior montado em {DD}/{MM} às {HH}h{MM}.` (hora de Manaus) |
 | `AVISO_FILTRO_NAO_VALE` | a web, na aba que não segue o filtro e no cabeçalho do Excel dela (§10.14.1, §10.14.3) | `BAP inteira: o filtro não vale nesta aba.` |
 
 **Ordem dos avisos do farol** (decisão do gerente, achado 13; o robô grava `avisos` já nesta ordem, nos três `rid`):
@@ -1776,7 +1776,7 @@ relatorios["vc_painel"] = {
 | `ano`, `mes` | `int` | o mês anterior ao `ano`/`mes` do topo do pacote, por `painel_diretor._mes_ant(ano, mes)` (a função que já existe; o robô não cria outra) |
 | `fechado` | `true` | sempre `true`: o mês acabou (a web não mostra "hoje", "até agora" nem projeção). A web recusa só o `mes_anterior` (o resto do `vc_painel` fica) se vier `false`, ou se `(ano, mes)` não for **exatamente** o mês anterior ao do topo do pacote (`(ano, mes - 1)`, ou `(ano - 1, 12)` quando o topo é JAN) |
 | `rotulo` | `str` | `"<MMM>/<AAAA>"` (ex.: `"OUT/2026"`; MMM de `relatorios_nucleo.MESES_CURTOS`). A web compõe com ele o título, o seletor de mês e o cabeçalho do Excel |
-| `montado_em` | `str` ISO 8601 com fuso de Manaus (`-04:00`) | **obrigatória** no `mes_anterior`: a hora em que o robô montou o mês anterior (a do JSON do cache diário, §10.14.5), não o `gerado_em` do pacote. A web a mostra como carimbo da faixa, com `AVISO_MES_ANTERIOR_HORA` (§10.7.6) no `title`. Sem ela, ou fora do formato, a web recusa só o `mes_anterior` |
+| `montado_em` | `str` ISO 8601 com fuso de Manaus (`-04:00`) | **obrigatória** no `mes_anterior`: a hora em que o robô montou o mês anterior (a do JSON do cache diário, §10.14.5), não o `gerado_em` do pacote. Com o mês anterior na tela, a web mostra o `montado_em` **no lugar** do carimbo do `gerado_em` (um carimbo só na faixa), com `AVISO_MES_ANTERIOR_HORA` (§10.7.6) no `title`. Sem ela, ou fora do formato, a web recusa só o `mes_anterior` |
 | `abas` | igual a `vc_painel.abas` | `selecionar_abas_web` do `vc_painel` montado com `params = {ANO, MÊS: mês anterior}`, com os `recortes` por estado de `recortes_por_uf` |
 | `paineis` | igual a `vc_painel.paineis` | `selecionar_paineis_web` desse `vc_painel`, com `recortes[UF]` de `montar_por_uf_web` no mesmo mês |
 | `avisos` | `list[str]` | opcional, como no `vc_painel` |
@@ -1796,7 +1796,7 @@ relatorios["vc_painel"] = {
 - **Validação** (`web/app/pacotes.py`, `validar_relatorio`):
   - `supervisores`: lista de `str`, com os limites acima;
   - `por_supervisor`: chaves contidas em `supervisores`; cada `paineis[chave]` com `chave` numa das 6 abas de `_PAINEIS_UF_WEB` (§10.14.1) e corpo pelo `_corpo_erro`. A web recusa (só aquele supervisor) `chave` fora dessas 6 ou de aba que no `paineis` do mesmo mês leva `so_bap`;
-  - `mes_anterior`: as regras da tabela, e `abas`/`paineis` pelas mesmas regras do `vc_painel`.
+  - `mes_anterior`: as regras da tabela, e `abas`/`paineis` pelas mesmas regras do `vc_painel` (as de `abas` e de `paineis`, sem chamar o `validar_relatorio` inteiro, porque o `mes_anterior` não tem `titulo`).
   - Erro numa chave nova tira **só aquela chave** (com aviso na tela), não o `vc_painel`. A web de hoje já ignora chave de topo que não conhece no `vc_painel`.
 - As proibições do §10.1 valem em qualquer nível das chaves novas.
 
@@ -1821,7 +1821,7 @@ relatorios["vc_painel"] = {
   4. **cada bloco `barras`:** uma folha com o rótulo e uma coluna por série (`grafico.rotulos` × `series[].valores`), no `formato` do gráfico. No PC o `barras` vai ao Excel como gráfico; na web vai como tabela;
   5. **cada bloco `hbarras`:** uma folha com `rotulos` × `valores`. **Acréscimo da web:** o Exportar do PC não leva o `hbarras`;
   6. **Leitura:** as frases dos blocos `insights`, numa folha só (no PC elas vão como avisos).
-  - **Cabeçalho de cada folha:** o título da aba, o mês (o `rotulo` do `vc_painel` ou do `mes_anterior`, este com "(fechado)"; sem `rotulo` no `vc_painel`, "Mês atual"), o filtro e o `gerado_em` do pacote. O filtro é "Estado: AM" ou "Supervisor: <nome>" **só quando a aba segue o filtro**. Na aba que não segue (§10.14.1), o cabeçalho leva `AVISO_FILTRO_NAO_VALE` (§10.7.6), a mesma constante da tela, nunca o nome do filtro.
+  - **Cabeçalho de cada folha:** o título da aba, o mês (o `rotulo` do `vc_painel` ou do `mes_anterior`, este com "(fechado)"; sem `rotulo` no `vc_painel`, "Mês atual"), o filtro e a hora: o `gerado_em` do pacote, ou o `mes_anterior.montado_em` nas folhas do mês anterior. O filtro é "Estado: AM" ou "Supervisor: <nome>" **só quando a aba segue o filtro**. Na aba que não segue (§10.14.1), o cabeçalho leva `AVISO_FILTRO_NAO_VALE` (§10.7.6), a mesma constante da tela, nunca o nome do filtro.
 - **O que não leva:** as `tabelas` `so_exportar` do "Excel de todas as abas" do PC (Equipe, Top 30 clientes, Por UF...). Elas não estão no pacote (§10.1, "Filtro"), e a "Top 30 clientes" tem nome de cliente (regra 6, D1). Ficam no PC; levá-las à web pede ADR própria.
 - **Nome do arquivo:** `PAINEL_EXECUTIVO_<ABA>_<AAAA-MM>[_<UF>|_SUPERVISOR].xlsx`. **Sem nome de supervisor no nome do arquivo**; o nome fica só dentro da folha, para quem baixou.
 - O botão "Exportar Excel" fica na barra do rodapé da página (regra 12 do `CLAUDE.md`).
@@ -1874,7 +1874,7 @@ relatorios["vc_painel"] = {
   - `test_supervisores_acima_de_30_corta_e_avisa`;
   - `test_log_sem_nome_de_supervisor`.
 - **Web:**
-  - pacote sem as chaves continua válido; chave nova inválida sai sozinha; `mes_anterior` fora do mês exatamente anterior ou sem `montado_em` sai; o `montado_em` aparece só no carimbo da faixa, com o texto no `title`; `por_supervisor` com aba fora das 6 ou `so_bap` sai;
+  - pacote sem as chaves continua válido; chave nova inválida sai sozinha; `mes_anterior` fora do mês exatamente anterior ou sem `montado_em` sai; a faixa do mês anterior tem um carimbo só (o `montado_em`, com o texto no `title`); `por_supervisor` com aba fora das 6 ou `so_bap` sai;
   - supervisor e estado exclusivos;
   - o Excel tem os cartões da tela: aba RRM com estado = `recortes.uf[UF].cartoes` (nunca o `kpis_export`); aba que não segue o filtro (§10.14.1) = cabeçalho com `AVISO_FILTRO_NAO_VALE`, sem o nome do filtro; painel com `tabela`, `placar`, `barras` e `hbarras`;
   - o Excel não leva `tabelas` `so_exportar` nem nome de supervisor no nome do arquivo.
