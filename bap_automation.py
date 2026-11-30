@@ -7663,14 +7663,21 @@ def _tabela_extra_cobranca_web(t: dict, titulo: str, lista):
 # ---------------------------------------------------------------------------
 WEB_PACOTE_TETO_MB = 20            # trava do robo (o teto da web e 25: render.yaml)
 WEB_FAROL_TETO_MB = 8              # (T-0035, 10.8.7) formato 2: JSON do farol sem anexos
-_ANEXOS_FAROL_WEB = ("parciais", "csvs_protheus", "correcao")
+_ANEXOS_FAROL_WEB = ("parciais", "csvs_protheus", "correcao", "rh_export",
+                      "pdfs_pessoas")
 # tetos dos anexos: os MESMOS da web (web/app/pacotes.py); acima deles a web
 # recusa o farol (422), entao o robo tira so o anexo, com aviso (10.8.7)
 MAX_PNG_B64 = 3_000_000            # por imagem de parcial (caracteres base64)
+MAX_XLSX_B64 = 3_000_000           # (T-0038) Excel do RH (caracteres base64)
+MAX_PDF_PESSOA_B64 = 2_000_000     # (T-0038) PDF de uma pessoa (base64)
+MAX_PDFS_PESSOAS_B64 = 12_000_000  # (T-0038) soma dos PDFs por pessoa
+MAX_PDFS_PESSOAS = 80              # (T-0038) quantidade de PDFs por pessoa
 MAX_CSVS_WEB = 60                  # quantidade de CSVs do Protheus
 MAX_CSV_BYTES_WEB = 200_000        # por CSV (UTF-8)
 MAX_CSVS_TOTAL = 1_500_000         # soma dos CSVs (UTF-8)
 MAX_CORRECAO_BYTES = 2_000_000     # (T-0036, 10.11.4) JSON do anexo `correcao`
+AVISO_RH_FORA = "O Excel do RH ficou fora desta atualização (tamanho)."
+AVISO_PDFS_FORA = "Os PDFs por pessoa ficaram fora desta atualização (tamanho)."
 AVISO_PARCIAIS_FORA = ("As parciais em imagem ficaram fora desta "
                        "atualização (pacote grande). Veja no PC.")
 AVISO_CSVS_FORA = ("Os CSVs do Protheus ficaram fora desta atualização "
@@ -9024,6 +9031,22 @@ def _limitar_anexos_web(rid: str, farol: dict) -> tuple:
             novo = novo if novo is not None else dict(farol)
             novo.pop("csvs_protheus", None)
             avisos.append(AVISO_CSVS_FORA)
+    rhx = farol.get("rh_export")
+    if isinstance(rhx, dict) and len(str(rhx.get("xlsx") or "")) > MAX_XLSX_B64:
+        novo = novo if novo is not None else dict(farol)
+        novo.pop("rh_export", None)
+        avisos.append(AVISO_RH_FORA)
+    pdfs = farol.get("pdfs_pessoas")
+    if isinstance(pdfs, dict):
+        itens = pdfs.get("itens")
+        tams = [len(str((i or {}).get("pdf") or "")) for i in itens] \
+            if isinstance(itens, list) else [0]
+        if (not isinstance(itens, list) or len(itens) > MAX_PDFS_PESSOAS
+                or any(n > MAX_PDF_PESSOA_B64 for n in tams)
+                or sum(tams) > MAX_PDFS_PESSOAS_B64):
+            novo = novo if novo is not None else dict(farol)
+            novo.pop("pdfs_pessoas", None)
+            avisos.append(AVISO_PDFS_FORA)
     cor = farol.get("correcao")
     if isinstance(cor, dict) and _tamanho_pacote_web(cor) > MAX_CORRECAO_BYTES:
         novo = novo if novo is not None else dict(farol)
@@ -9236,6 +9259,10 @@ def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
         for rid in rels:
             if rels[rid].pop("parciais", None):
                 _avisar_web(rid, rels[rid], AVISO_PARCIAIS_FORA)
+            if rels[rid].pop("rh_export", None):        # T-0038
+                _avisar_web(rid, rels[rid], AVISO_RH_FORA)
+            if rels[rid].pop("pdfs_pessoas", None):
+                _avisar_web(rid, rels[rid], AVISO_PDFS_FORA)
 
     def passo1():
         for rid in RIDS_TABELAS_WEB:
@@ -9528,6 +9555,267 @@ def parciais_web(raiz, hoje=None, log=None) -> dict:
     return saida
 
 
+def rh_export_web(raiz, hoje=None, log=None):
+    """(T-0038) O Excel do Exportar para o RH do Farol de Metas, igual ao do
+    PC (rn.exportar_rh + bv.exportar_excel): {"rotulo", "xlsx" (base64)} ou
+    None. Acima de MAX_XLSX_B64 ou com erro fica fora (uma linha no log, sem
+    dado pessoal); nunca levanta. A meta RH so existe neste anexo (RN-GER-001);
+    o periodo no rotulo: hoje fora do DU (RN-GER-007)."""
+    log = log or (lambda m: None)
+    try:
+        import tempfile                                 # noqa: PLC0415
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        import bap_visual as _bv                        # noqa: PLC0415
+        hoje = hoje or _agora_manaus().date()
+        hoje = hoje.date() if isinstance(hoje, datetime) else hoje
+        rel = _rn.exportar_rh(_rn.Contexto(
+            Path(raiz), hoje, None,
+            params_farol_web(RID_META_WEB, hoje.year, hoje.month)))
+        rel["area"] = _rn.VEN
+        with tempfile.TemporaryDirectory() as tmp:
+            arq = _bv._exportar_excel_rv(rel, Path(tmp) / "rh.xlsx")
+            b64 = base64.b64encode(Path(arq).read_bytes()).decode("ascii")
+        if len(b64) > MAX_XLSX_B64:
+            log("Excel do RH web: fora do pacote (tamanho).")
+            return None
+        rot = (f"Competência {_rn.rotulo_mes(rel.get('competencia') or '')}"
+               f" · resultado até {rel.get('resultado_ate') or ''}").strip()
+        return {"rotulo": rot[:80], "xlsx": b64}
+    except Exception as erro:                           # noqa: BLE001
+        log(f"Excel do RH web: fora do pacote ({type(erro).__name__}).")
+        return None
+
+
+def _rh_exports_web(raiz, hoje=None, log=None) -> dict:
+    """(T-0038) {RID_META_WEB: anexo} ou {} (so o Farol de Metas tem)."""
+    rh = rh_export_web(raiz, hoje, log)
+    return {RID_META_WEB: rh} if rh else {}
+
+
+def pdfs_pessoas_web(raiz, hoje=None, log=None):
+    """(T-0038) Os PDFs da parcial de cada pessoa com e-mail cadastrado, os
+    mesmos de email_parcial.preparar (Enviar Parcial via e-mail do Farol de
+    Metas): {"rotulo", "itens": [{"id": "p01", "rotulo": "<nome> · <cargo>",
+    "pdf": base64}]} ou None. Tetos MAX_PDF*: acima, fica fora (o corte avisa).
+    Sem e-mail no anexo nem no log; nunca levanta."""
+    log = log or (lambda m: None)
+    try:
+        import tempfile                                 # noqa: PLC0415
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        import email_parcial as _ep                     # noqa: PLC0415
+        from datetime import timedelta                  # noqa: PLC0415
+        hoje = hoje or _agora_manaus().date()
+        hoje = hoje.date() if isinstance(hoje, datetime) else hoje
+        params = params_farol_web(RID_META_WEB, hoje.year, hoje.month)
+        ctx = _rn.Contexto(Path(raiz), hoje, None, params)
+        pessoas = [p for p in _rn.destinatarios_parcial(ctx)
+                   if p.get("email")]
+        if not pessoas:
+            return None
+        rot = _rn.rotulo_mes(_rn.meta_do_periodo(ctx)["competencia"])
+        itens = []
+        with tempfile.TemporaryDirectory() as tmp:
+            prontos = _ep.preparar(raiz, params, pessoas, pasta=Path(tmp))
+            for n, it in enumerate(prontos, 1):
+                p = it["pessoa"]
+                itens.append({
+                    "id": f"p{n:02d}",
+                    "rotulo": (f"{str(p['cargo']).capitalize()} · "
+                               f"{_rn._curto_pessoa(p['nome'])}"
+                               + (f" · cód. {_rn._cod6(p['cod'])}"
+                                  if p["cargo"] == "VENDEDOR" and p.get("cod")
+                                  else ""))[:80],
+                    "pdf": base64.b64encode(
+                        Path(it["anexo"]).read_bytes()).decode("ascii")})
+        if not itens:
+            return None
+        return {"rotulo": (f"Parcial {rot} · resultado até "
+                           f"{hoje - timedelta(days=1):%d/%m/%Y}")[:80],
+                "itens": itens}
+    except Exception as erro:                           # noqa: BLE001
+        log(f"PDFs por pessoa web: fora do pacote ({type(erro).__name__}).")
+        return None
+
+
+def _pdfs_pessoas_web(raiz, hoje=None, log=None) -> dict:
+    """{RID_META_WEB: anexo} ou {}."""
+    x = pdfs_pessoas_web(raiz, hoje, log)
+    return {RID_META_WEB: x} if x else {}
+
+
+# (T-0038) Fila de pedidos de envio da parcial (site -> PC): GET /api/envios,
+# POST /api/envios/confirmar, no padrao das edicoes. Cada pedido novo
+# "envio_parcial_meta" monta os PDFs e manda pelo Outlook (email_parcial).
+# IDEMPOTENTE pelo id (arquivo de acrescimo local, gravado logo apos o envio).
+# Log so com contagens: sem nome, e-mail ou token (regra 6).
+PASTA_ENVIOS_WEB = Path("RELATORIOS") / "_ENVIOS_WEB"
+ARQ_ESTADO_ENVIOS_WEB = "ESTADO_ENVIOS_WEB.json"
+ARQ_FEITOS_ENVIOS_WEB = "FEITOS_ENVIOS_WEB.jsonl"
+ROTA_ENVIOS_WEB = "/api/envios"
+TIPO_ENVIO_PARCIAL_WEB = "envio_parcial_meta"
+_RX_MES_ENVIO_WEB = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+
+
+def _feitos_envios_web(raiz) -> dict:
+    """{id: registro} do arquivo de acrescimo; o ultimo registro de cada id."""
+    saida = {}
+    try:
+        for ln in (Path(raiz) / PASTA_ENVIOS_WEB / ARQ_FEITOS_ENVIOS_WEB
+                   ).read_text(encoding="utf-8").splitlines():
+            try:
+                r_ = json.loads(ln)
+                saida[str(r_["id"])] = r_
+            except (ValueError, KeyError, TypeError):
+                continue
+    except OSError:
+        pass
+    return saida
+
+
+def _gravar_feito_envio_web(raiz, reg: dict) -> None:
+    arq = Path(raiz) / PASTA_ENVIOS_WEB / ARQ_FEITOS_ENVIOS_WEB
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    with arq.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(reg, ensure_ascii=False) + "\n")
+
+
+def status_envio_web(res: dict) -> str:
+    """Funcao pura: o resultado de email_parcial.enviar vira o status que vai
+    ao site (contrato 10.15.3): enviado (todos), parcial (algum na lista de
+    erros) ou falha (nenhum enviado). O sem_outlook e decidido antes, em
+    executar_envio_parcial_web: .eml nunca conta como enviado."""
+    ok = len(res.get("enviados") or [])
+    if ok == 0:
+        return "falha"
+    return "parcial" if res.get("erros") else "enviado"
+
+
+def executar_envio_parcial_web(raiz, reg: dict, log=None, preparar=None,
+                               enviar=None, agora=None,
+                               outlook_pronto=None) -> dict:
+    """Um pedido envio_parcial_meta: PDFs + e-mails. Devolve o registro
+    {id, pedido_em, login_pediu, feito_em, status, enviados, sem_email,
+    falhas}; grava no arquivo de acrescimo ANTES de devolver (idempotencia).
+    Nunca levanta (erro vira status "falha")."""
+    log = log or (lambda m: None)
+    agora = agora or _agora_manaus()
+    out = {"id": str(reg.get("id")), "pedido_em": str(reg.get("quando") or ""),
+           "login_pediu": str(reg.get("login") or "")[:60], "feito_em": "",
+           "status": "falha", "enviados": 0, "sem_email": 0, "falhas": 0}
+    try:
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        import email_parcial as _ep                     # noqa: PLC0415
+        m = _RX_MES_ENVIO_WEB.match(str(reg.get("mes") or ""))
+        params = {"ANO": int(m.group(1)), "MÊS": int(m.group(2))} if m else {}
+        ctx = _rn.Contexto(Path(raiz), params=dict(params))
+        todas = _rn.destinatarios_parcial(ctx)
+        pessoas = [p for p in todas if p.get("email")]
+        out["sem_email"] = len(todas) - len(pessoas)
+        if pessoas:
+            # sem janela no robo: so o Outlook classico envia sozinho
+            ol, _motivo = (_ep._outlook_pronto() if outlook_pronto is None
+                           else outlook_pronto())
+            if ol is None:
+                out["status"] = "sem_outlook"
+            else:
+                _gravar_feito_envio_web(raiz, {
+                    "id": out["id"], "status": "em_andamento"})
+                itens = (preparar or _ep.preparar)(raiz, params, pessoas)
+                res = (enviar or _ep.enviar)(itens, revisar=False)
+                out["enviados"] = len(res.get("enviados") or [])
+                out["falhas"] = len(res.get("erros") or [])
+                out["status"] = status_envio_web(res)
+    except Exception as erro:                           # noqa: BLE001
+        out["status"] = "falha"
+        log(f"Envios web: pedido com falha ({type(erro).__name__}).")
+    out["feito_em"] = agora.strftime("%Y-%m-%dT%H:%M:%S-04:00")
+    _gravar_feito_envio_web(raiz, out)
+    return out
+
+
+def sincronizar_envios_web(raiz, base: str, token: str, sessao=None,
+                           log=print, executar=executar_envio_parcial_web
+                           ) -> dict:
+    """Puxa os pedidos de envio, executa os novos (idempotente pelo id),
+    guarda o estado e confirma. Tipo desconhecido = erro registrado, sem
+    enviar. Nunca levanta. Devolve o de puxar_fila_web mais os totais."""
+    tot = {"enviados": 0, "sem_email": 0, "falhas": 0}
+    try:
+        sessao = sessao or __import__("requests")
+        feitos = _feitos_envios_web(raiz)
+
+        def ja(reg, _epoca):
+            f = feitos.get(str(reg.get("id")))
+            if f is None:
+                return None
+            if f.get("status") == "em_andamento":   # rodada interrompida
+                _gravar_feito_envio_web(raiz, {
+                    "id": str(reg.get("id")), "pedido_em": str(
+                        reg.get("quando") or ""), "login_pediu": str(
+                        reg.get("login") or "")[:60], "status": "falha",
+                    "feito_em": _agora_manaus().strftime(
+                        "%Y-%m-%dT%H:%M:%S-04:00"),
+                    "enviados": 0, "sem_email": 0, "falhas": 0})
+                feitos[str(reg.get("id"))] = {"status": "falha"}
+                return "erro", "interrompido; confira no Outlook"
+            if f.get("status") in ("tipo", "sem_outlook"):
+                return "erro", ("tipo de pedido desconhecido"
+                                if f["status"] == "tipo"
+                                else "Outlook clássico indisponível")
+            return "aplicada", ""
+
+        def aplicar(reg, _extra):
+            try:
+                if reg.get("tipo") != TIPO_ENVIO_PARCIAL_WEB:
+                    _gravar_feito_envio_web(raiz, {
+                        "id": str(reg.get("id")), "status": "tipo"})
+                    feitos[str(reg.get("id"))] = {"status": "tipo"}
+                    return "erro", "tipo de pedido desconhecido"
+                f = executar(raiz, reg, log=log)
+                feitos[str(reg.get("id"))] = f
+                for k in tot:
+                    tot[k] += int(f.get(k) or 0)
+                if f.get("status") == "sem_outlook":
+                    return "erro", "Outlook clássico indisponível"
+                return "aplicada", ""
+            except Exception as erro:                   # noqa: BLE001
+                log(f"Envios web: pedido com falha ({type(erro).__name__}).")
+                return "erro", "falha ao enviar"
+
+        cont = puxar_fila_web(
+            raiz, ROTA_ENVIOS_WEB,
+            Path(raiz) / PASTA_ENVIOS_WEB / ARQ_ESTADO_ENVIOS_WEB,
+            aplicar=aplicar, ja_feitos=ja,
+            registrar=lambda *a, **k: None,
+            base=base, token=token, sessao=sessao, log=log,
+            rotulo="Envios web", mudo_404=True)
+        if any(tot.values()):
+            log(f"Envios web: {tot['enviados']} enviado(s), "
+                f"{tot['sem_email']} sem e-mail, {tot['falhas']} falha(s).")
+        return dict(cont, **tot)
+    except Exception as erro:                           # noqa: BLE001
+        log(f"Envios web: nao terminei ({type(erro).__name__}).")
+        return dict({"aplicadas": 0, "erros": 1, "pendentes": 0,
+                     "confirmado": False}, **tot)
+
+
+def _envio_parcial_web(raiz) -> dict:
+    """{RID_META_WEB: {"ultimo": {...}}} so com numeros e datas; {} se nunca
+    houve pedido executado."""
+    try:
+        ult = [f for f in _feitos_envios_web(raiz).values()
+               if f.get("status") in ("enviado", "parcial", "falha",
+                                      "sem_outlook")]
+        if not ult:
+            return {}
+        f = max(ult, key=lambda x: str(x.get("feito_em") or ""))
+        chaves = ("id", "pedido_em", "login_pediu", "feito_em", "status",
+                  "enviados", "sem_email", "falhas")
+        return {RID_META_WEB: {"ultimo": {k: f.get(k) for k in chaves}}}
+    except Exception:                                   # noqa: BLE001
+        return {}
+
+
 def csvs_importar_web(raiz, hoje=None, log=None) -> list:
     """(T-0021) Os CSVs de importacao no Protheus (reversa de loja e separacao
     de CD) dos ultimos CSV_WEB_DIAS dias, para a aba Pedidos/Solicitacao BAP
@@ -9581,7 +9869,8 @@ def csvs_importar_web(raiz, hoje=None, log=None) -> list:
 def montar_pacote_web(resultados: dict, ano: int, mes: int,
                       agora=None, raiz=None, arquivos_base=None,
                       cobranca=None, parciais=None, csvs=None,
-                      cortar: bool = True) -> dict:
+                      cortar: bool = True, rh_exports=None,
+                      pdfs_pessoas=None, envios=None) -> dict:
     """Funcao pura: recebe {"vc_painel": r} ja montado e leva so as abas
     resultado e produtividade, limpas para JSON. `cobranca` ({rid: bloco},
     T-0017 entrega 2): o bloco de cobranca_whatsapp.pacote_web do
@@ -9623,6 +9912,12 @@ def montar_pacote_web(resultados: dict, ano: int, mes: int,
         if val:
             if isinstance(parciais, dict) and parciais.get(rid):
                 val["parciais"] = parciais[rid]         # T-0026
+            if isinstance(rh_exports, dict) and rh_exports.get(rid):
+                val["rh_export"] = rh_exports[rid]      # T-0038
+            if isinstance(pdfs_pessoas, dict) and pdfs_pessoas.get(rid):
+                val["pdfs_pessoas"] = pdfs_pessoas[rid]
+            if isinstance(envios, dict) and envios.get(rid):
+                val["envio_parcial"] = envios[rid]      # so numeros e datas
             if rid == "pv_pedidos" and csvs:            # T-0021
                 val["csvs_protheus"] = [dict(c) for c in csvs]
             if rid == "an_divergencias":                # T-0036
@@ -9669,6 +9964,9 @@ def simular_pacote_farol(rid, raiz, destino, ano: int, mes: int,
                 {r_id: rels[r_id]}, raiz, hoje, False, log=lambda m: None))
     pacote = montar_pacote_web(rels, ano, mes, raiz=raiz, cobranca=cobranca,
                                parciais=parciais_web(raiz, hoje),
+                               rh_exports=_rh_exports_web(raiz, hoje),
+                               pdfs_pessoas=_pdfs_pessoas_web(raiz, hoje),
+                               envios=_envio_parcial_web(raiz),
                                csvs=csvs_importar_web(raiz, hoje))
     Path(destino).write_text(json.dumps(pacote, ensure_ascii=False,
                                         indent=1), encoding="utf-8")
@@ -11007,6 +11305,9 @@ def passo_pacote_web(simular_pacote: bool = False) -> dict:
                 sincronizar_edicoes_web(
                     PASTA_LOCAL, _base, _tk,
                     log=lambda m: log.info("%s", str(m).replace(_tk, "***")))
+                sincronizar_envios_web(       # (T-0038) pedidos de envio
+                    PASTA_LOCAL, _base, _tk,
+                    log=lambda m: log.info("%s", str(m).replace(_tk, "***")))
                 sincronizar_visitas_web(      # (T-0045) o que a nuvem baixou
                     PASTA_LOCAL, _base, _tk,
                     log=lambda m: log.info("%s", str(m).replace(_tk, "***")))
@@ -11025,6 +11326,11 @@ def passo_pacote_web(simular_pacote: bool = False) -> dict:
                                   log.warning("%s", m)),
             csvs=csvs_importar_web(PASTA_LOCAL, hoje.date(), log=lambda m:
                                    log.warning("%s", m)),
+            rh_exports=_rh_exports_web(PASTA_LOCAL, hoje.date(),
+                                       log=lambda m: log.warning("%s", m)),
+            pdfs_pessoas=_pdfs_pessoas_web(PASTA_LOCAL, hoje.date(),
+                                           log=lambda m: log.warning("%s", m)),
+            envios=_envio_parcial_web(PASTA_LOCAL),
             cortar=False)           # T-0035: corta no envio (por farol ou global)
         tam = len(json.dumps(pacote, ensure_ascii=False).encode("utf-8"))
         if simular_pacote:
