@@ -322,9 +322,6 @@ button{background:var(--verde-escuro);border-color:var(--verde-escuro)}
 .cob-desfaz button,.filtros-tab a,.caixa a{color:var(--verde-escuro)}
 /* barras: as cores do PC trocadas pelas da BAP (verde, verde-escuro, areia, cinza-verde) */
 .gb-b i,.leg i{border-radius:6px 6px 0 0}.leg i{border-radius:2px}
-.gb-b i[style*="1F4FD1" i],.hb-trilho i[style*="1F4FD1" i],.leg i[style*="1F4FD1" i]{background:var(--verde-escuro)!important}
-.gb-b i[style*="C98A00" i],.gb-b i[style*="B7791F" i],.hb-trilho i[style*="C98A00" i],.leg i[style*="C98A00" i],.leg i[style*="B7791F" i]{background:var(--grafico-2)!important}
-.gb-b i[style*="4F6D7A" i],.hb-trilho i[style*="4F6D7A" i],.leg i[style*="4F6D7A" i]{background:var(--grafico-3)!important}
 .hb-trilho{border-radius:7px;overflow:hidden;background:var(--c-eef1ee)}
 /* T-0020: coluna que só repete outra não aparece; tabelas de baixo lado a lado, como no farol do PC */
 .oc{display:none}
@@ -649,6 +646,7 @@ body.uma-tela .painel-corpo .graf .gb{flex:1;height:auto;min-height:120px}
 @media(min-width:701px){
   .bc3 .graficos{grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin:.5rem 0}
   .bc3 .graficos .graf{max-height:calc(100vh - 345px);min-height:280px;overflow:auto;padding:10px 12px}
+  .bc3 .graficos .graf.graf-tab-f{min-height:0;align-self:start}      /* tabela do Resumo: altura do conteúdo, sem branco embaixo */
   .bc3 .graf-per .gb{height:150px}
   .bc3 .graf .hb{gap:.2rem}.bc3 .graf .hb-l{grid-template-columns:minmax(60px,38%) 1fr auto;font-size:.72rem}
   .bc3 .graf .hb-rot{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -695,6 +693,29 @@ body.uma-tela .painel-corpo .graf .gb{flex:1;height:auto;min-height:120px}
   .ed-largo .ed-longo{grid-column:span 2}
   .ed-largo .ed-longo textarea{min-height:3.2rem}
 }
+/* T-0037: a edição do Fretes preenche a grade e mantém as ações no rodapé da página. */
+.bc3-corpo .ed-fretes{
+  --ed-reserva:calc(var(--alvo) + 1.5rem + 1px + env(safe-area-inset-bottom));
+  max-width:none;margin-bottom:var(--ed-reserva)
+}
+.ed-fretes .ed-campos{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.6rem 1rem}
+.ed-fretes .ed-campo{grid-column:span 2;min-width:0;margin:0}
+.ed-fretes .ed-campo:nth-of-type(-n+2){grid-column:span 3}
+.ed-fretes .ed-campo :is(input,select,textarea){
+  min-width:0;max-width:none;min-height:var(--alvo);scroll-margin-bottom:calc(var(--ed-reserva) + .8rem)
+}
+.ed-fretes .ed-botoes{
+  position:fixed;inset:auto 0 0 var(--lateral);z-index:20;margin:0;
+  padding:.75rem 24px calc(.75rem + env(safe-area-inset-bottom));
+  border-top:1px solid var(--borda);background:var(--cartao)
+}
+.ed-fretes .ed-botoes :is(button,a){min-height:var(--alvo)}
+@media(max-width:1500px){.ed-fretes .ed-botoes{padding-inline:16px}}
+@media(max-width:700px){
+  .ed-fretes .ed-campos{grid-template-columns:minmax(0,1fr)}
+  .ed-fretes .ed-campo,.ed-fretes .ed-campo:nth-of-type(-n+2){grid-column:1}
+  .ed-fretes .ed-botoes{left:0;padding-inline:14px}
+}
 /* T-0045: Atualizar visitas (tela-bc3: cartões brancos; o botão verde é o único principal de cada cartão) */
 .vz{display:grid;gap:12px;max-width:980px}
 .vz-cx{background:var(--cartao);border:1px solid var(--borda);border-radius:12px;padding:12px 16px;display:grid;gap:10px}
@@ -724,6 +745,22 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .vz-det>summary{cursor:pointer;font-size:13px;color:var(--suave);margin-bottom:8px}
 @media(max-width:700px){.vz-admin .vz-linha>form,.vz-admin .vz-linha button{flex:1 1 100%;width:100%}}
 
+/* T-0037 (UX A1): o gráfico único do Resumo ocupa a largura toda; rótulos deitados, todos os meses, >= 12 px no PC e
+   "DEZ" de 3 letras com 11 px no celular */
+.graf-larga{grid-column:1/-1}
+.bc3 .graf .gb.gb-larga{gap:6px;padding-right:0;overflow:hidden}
+.bc3 .graf .gb.gb-larga .gb-rot{font-size:12px;overflow:visible;text-overflow:clip;text-align:center;white-space:nowrap}
+.gb-larga .gb-txt{font-size:12px}
+.gb-larga .r-c{display:none}
+@media(max-width:700px){
+  .gb.gb-larga{grid-auto-columns:minmax(0,1fr)}
+  .gb-larga .r-l{display:none}.gb-larga .r-c{display:inline}
+  .gb-larga .gb-txt{font-size:11px}
+  .bc3 .graf .gb.gb-larga .gb-rot{font-size:11px;overflow:visible;font-weight:600;letter-spacing:-.02em}
+  .bc3 .graf .gb.gb-larga{overflow:visible}
+  .bc3 .graficos .graf.graf-larga{padding-left:12px;padding-right:12px}
+  .gb-larga .gb-col:nth-last-child(even) .gb-rot{visibility:hidden}      /* um rótulo sim, um não, do último mês para trás */
+}
 /* T-0050 (RN-GER-018): painel "Faróis" e "Novo usuário" da tela Usuários, como na simulação v2 (revisor-ux e marca). Só tokens do :root. */
 .f-conj[hidden]{display:none}
 /* MC-0028: aberto, o "Faróis" não fica verde (o verde-claro é só do "liberado") */

@@ -657,7 +657,8 @@ def criar_app() -> FastAPI:
         ed = t_pc.get("edicao") if isinstance(t_pc, dict) else None
         if not isinstance(ed, dict):
             return None
-        pode = edicoes.pode_editar(u["perfil"], (rid, titulo))
+        lugar = (rid, titulo)
+        pode = edicoes.pode_editar(u["perfil"], lugar)
         algum = False
         for ln in linhas:
             ch = edicoes.chave_da_linha(ed, ln["k"])
@@ -665,7 +666,8 @@ def criar_app() -> FastAPI:
             m = edicoes.marca(s, recebido)
             url = (f"/farol/{rid}/editar?" + urlencode({"tab": titulo, "chave": ch, "volta": volta})
                    if pode and ch else "")
-            ln["ed"] = {"url": url, "marca": m, "dica": edicoes.dica(s, ed, m, pode), "sem_chave": pode and not ch}
+            ln["ed"] = {"url": url, "marca": m, "dica": edicoes.dica(s, ed, m, pode, lugar), "sem_chave": pode and not ch,
+                          "msg_sem_chave": edicoes.msg_sem_chave(rid, titulo)}
             algum = algum or bool(m)
         if not pode and not algum:
             return None
@@ -827,7 +829,7 @@ def criar_app() -> FastAPI:
         except OSError:
             log.error("edição: falha ao gravar a fila")
             return pagina(request, "editar.html", status=503, erro=edicoes.MSG_FALHA_FILA,
-                          aviso="", **form_ctx(rid, tab, t, aba, k, sit, volta))
+                          aviso="", **form_ctx(rid, tab, t, aba, k, sit, volta, digitado=f))
         cobranca.registrar_acesso(cfg.dados, u["login"], rid, aba or "-", "editar")
         return volta_ed(volta)
 
