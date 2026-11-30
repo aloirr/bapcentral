@@ -453,7 +453,7 @@ ERROS_MAPI = {1: "cancelado", 2: "falha geral", 3: "sem login no e-mail",
               11: "anexo não encontrado", 26: "MAPI não suportado"}
 
 
-def enviar(itens, revisar=False, log=None) -> dict:
+def enviar(itens, revisar=False, log=None, so_outlook=False) -> dict:
     """
     Manda a parcial de cada um. Tenta, nesta ordem:
       1. Outlook classico (envia direto ou abre para revisar);
@@ -464,6 +464,13 @@ def enviar(itens, revisar=False, log=None) -> dict:
          (numeros no corpo; o PDF fica na pasta, para anexar se quiser);
       4. .eml ao lado dos PDFs (dois cliques abre o e-mail pronto).
     Devolve {enviados, abertos, eml, erros, avisos, pasta, metodo}.
+
+    so_outlook=True (uso do robo, sem ninguem no PC): so o Outlook classico
+    por automacao, sem janela. Se ele nao estiver pronto ou falhar, NAO usa
+    MAPI, navegador nem .eml. O retorno tem as mesmas chaves; eml e abertos
+    ficam vazios, cada item nao enviado entra em erros ("<nome>: <motivo>")
+    e metodo e "Outlook" (se estava pronto) ou "sem_outlook" (nao estava).
+    Com so_outlook=True, revisar e ignorado (revisar abriria janela).
     """
     saida = {"enviados": [], "abertos": [], "eml": [], "erros": [],
              "avisos": [], "metodo": "",
@@ -471,7 +478,16 @@ def enviar(itens, revisar=False, log=None) -> dict:
     if not itens:
         return saida
     ol, motivo = _outlook_pronto()
-    if ol is not None:
+    if so_outlook:
+        revisar = False
+        if ol is None:
+            saida["metodo"] = "sem_outlook"
+            saida["avisos"].append(f"Outlook: {motivo}.")
+            for it in itens:
+                saida["erros"].append(f"{it['pessoa']['nome']}: sem_outlook")
+            return saida
+        saida["metodo"] = "Outlook"
+    elif ol is not None:
         saida["metodo"] = "Outlook"
     else:
         saida["avisos"].append(f"Outlook: {motivo}.")
@@ -501,6 +517,8 @@ def enviar(itens, revisar=False, log=None) -> dict:
                 continue
             except Exception as erro:                   # noqa: BLE001
                 saida["erros"].append(f"{p['nome']}: {_motivo_outlook(erro)}")
+                if so_outlook:          # sem plano B: nada de janela
+                    continue
         elif saida["metodo"] == "MAPI" and not falhou_mapi:
             try:
                 r = _mapi_enviar(p["email"], it["assunto"],
