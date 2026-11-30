@@ -330,13 +330,14 @@ def test_RN_ROT_004_vendedor_repetido_ou_vazio_nao_grava_nada():
         assert cfg == antes
 
 
-def test_RN_ROT_004_conflito_de_supervisor_zona_de_outro_ativo():
+def test_RN_ROT_004_troca_a_mao_de_supervisor_em_zona_sem_equipe():
     cfg = _cfg()
-    antes = copy.deepcopy(cfg)
-    # Z-OUTRA (sem vendedor) ja e do Gama, ativo: o Beta nao pode pegar
-    msgs = nu.aplicar_zona(cfg, "Z-OUTRA", [], supervisor=SUP_B)
-    assert msgs and all(isinstance(m, str) and m for m in msgs)
-    assert cfg == antes
+    # Z-OUTRA (sem vendedor) esta a mao no Gama, ativo. Trocar para o Beta
+    # NAO e conflito (decisao do gerente, T-0067): sai do Gama, fica so no Beta
+    assert nu.aplicar_zona(cfg, "Z-OUTRA", [], supervisor=SUP_B) == []
+    assert _quem_tem_a_zona(cfg, "Z-OUTRA") == [SUP_B]
+    assert _pessoa_de(cfg, SUP_C)["zonas_supervisor"] == ["Z-W"]
+    assert nu.supervisor_da_zona(cfg, "Z-OUTRA").get("cod_protheus") == SUP_B
 
 
 def test_RN_ROT_004_zona_de_supervisor_inativo_nao_e_conflito():
