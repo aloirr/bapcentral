@@ -7,6 +7,7 @@ A V2 foi reprovada pelo Alexandre em 30/11/2026 ("quero algo limpo e visual"). A
 | v3_1 | Aba 2 com vendedor selecionado |
 | v3_2 | Aba 3 com zona dividida entre 2 vendedores |
 | v3_3 | Aba 3 com zona sem vendedor |
+| v4_1 / v4_2 / v4_3 | V4 da aba 3 (lista + adicionar/remover): zona dividida, zona sem vendedor, janela "+ Bairro" |
 | 00_antes_* | Como é hoje |
 
 - **Os dados não mudam.** A ligação continua em `zona.atendimento = [{vendedor, segmentos}]` e em `pessoa.zonas_supervisor`, e o `planner_nucleo.py` não é tocado. Por isso a rota, a meta e o `bap_dados` continuam iguais.
