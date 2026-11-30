@@ -425,7 +425,7 @@ def criar_app() -> FastAPI:
             return pagina(request, "farol.html", tela=None, **ctx)
         consulta = consulta_de(request)
         solicitacao = bool(t.get("subabas"))
-        subnomes, sub, juntas = [], None, []
+        subnomes, sub, juntas, fora_ligado = [], None, [], False
         if solicitacao:                                 # Solicitação BAP: sem estado, sem cartões do Resumo (D5)
             ufs, uf_ok = [], ""
             topo = render.farol_para_tela(rel, None, rid)   # sem estado, os cartões de cima são os da BAP inteira (D5)
@@ -441,6 +441,7 @@ def criar_app() -> FastAPI:
             tab = tabelas.tabela_para_tela(t, consulta, uf=uf_ok or None,
                                            excluir=frozenset() if mostrar_fora else fora_base, rid=rid)
             tab["fora_base"] = {"qtd": len(fora_base), "mostrar": mostrar_fora} if fora_base else None
+            fora_ligado = bool(fora_base and mostrar_fora)        # RN-GER-013: com os internos na tabela, os cartões não batem
             # T-0024 (R4): a dica da busca dos faróis do lote 2 (GRADE, contrato tela-bc3 §6.2)
             tabelas.aplicar_rotulos(tab, rid)                  # T-0036: sem unidade repetida no título da coluna
             tab["dica_busca"] = tabelas.dica_busca(rid, t["titulo"], len(t["linhas"]))
@@ -468,7 +469,6 @@ def criar_app() -> FastAPI:
             else:
                 kpis = topo["kpis"]
         elif t.get("kpis_padrao") is not None and not solicitacao:
-            fora_ligado = bool(tab.get("fora_base") and tab["fora_base"]["mostrar"])     # RN-GER-013: com os internos na tabela, os cartões não batem
             if tab["filtrado"] or fora_ligado or (uf_ok and rid != "vc_meta"):
                 kpis, aviso_kpis = [], tabelas.AVISO_CARTOES
             else:
@@ -477,7 +477,7 @@ def criar_app() -> FastAPI:
         else:
             kpis = topo["kpis"]
         uf = uf_ok
-        urls = urls_tabela(request, rid, aba, tab, sub, uf, bool(tab.get("fora_base") and tab["fora_base"]["mostrar"]))
+        urls = urls_tabela(request, rid, aba, tab, sub, uf, fora_ligado)
         if linhas:                                      # "carregar mais": só as linhas da página pedida (mesmo corte de perfil)
             return pagina(request, "_linhas.html", tabela=tab, **urls, **ctx)
         return pagina(request, "farol.html", tela=None, tabela=tab, juntas=juntas, kpis=kpis, **urls,
@@ -487,7 +487,7 @@ def criar_app() -> FastAPI:
 
     # ------------------------------------------------------------ T-0026: parcial em imagem e exportação
     QUANDOS = (("acum", "Acumulado"), ("d1", "D-1"), ("hoje", "Hoje"))
-    QUANDOS_ENTREGAS = (("hoje", "Hoje"), ("d1", "D-1"), ("acum", "Acumulado"))     # T-0062: o PC abre a parcial de Entregas em "Hoje"
+    QUANDOS_ENTREGAS = tuple(reversed(QUANDOS))     # T-0062: o PC abre a parcial de Entregas em "Hoje"
     PARCIAIS = ("pv_pedidos", "vc_visitas", "pl_entregas")
 
     def tem_parcial(u, rid):

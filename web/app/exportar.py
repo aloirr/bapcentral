@@ -40,24 +40,18 @@ def _num(v):
 def tabela_plana(tela: dict, bruta: dict, centavos: bool = False, ocultas: bool = False) -> dict:
     """{"titulo", "cols": [(nome, tipo)], "linhas": [[bruto...]], "textos": [[texto...]], "total": [...]|None}.
     `tela` = resultado de tabela_para_tela (com `idxs` = linhas depois de filtro, recorte e ordem);
-    `bruta` = a tabela do pacote (colunas e linhas). T-0062: `ocultas` = as colunas ocultas do pacote vão ao fim
-    do arquivo, como no PC (bap_visual.py: `cols = t["colunas"]`); só os faróis com parcial (Pedidos, Visita, Entregas)."""
+    `bruta` = a tabela do pacote (colunas e linhas). T-0062: `ocultas` = o arquivo leva todas as colunas do pacote,
+    na ordem dele e com as ocultas no meio, como o PC (bap_visual.py: `cols = t["colunas"]`); só no Excel dos faróis com
+    parcial (Pedidos, Visita, Entregas). `textos` só serve ao PDF, que nunca leva as ocultas."""
     vista = [c["i"] for c in tela["cols"]]
-    extra = [k for k, c in enumerate(bruta["colunas"]) if c.get("oculta") and k not in vista] if ocultas else []
-    todas = vista + extra
+    todas = list(range(len(bruta["colunas"]))) if ocultas else vista      # ocultas: todas, na ordem do pacote (como o PC)
     cols = [(bruta["colunas"][i]["nome"], bruta["colunas"][i]["tipo"]) for i in todas]
     linhas = [[bruta["linhas"][k][i] for i in todas] for k in tela["idxs"]]
     # com pagina_tam enorme: todas as linhas; o código do cliente que a tela tirou da grade volta no arquivo
     textos = [[(c["cod"] + " - " + c["t"]) if c.get("cod") else c["t"] for c in ln["cel"]] for ln in tela["linhas"]]
-    if extra:
-        textos = [tx + [tabelas._celula_tela(bruta["linhas"][ln["k"]][i], i, bruta["linhas"][ln["k"]], bruta["colunas"],
-                                             bruta["colunas"][i]["tipo"], centavos)["t"] for i in extra]
-                  for tx, ln in zip(textos, tela["linhas"])]
     tot = bruta.get("total")
     total = [tot[i] for i in todas] if tot and len(tot) == len(bruta["colunas"]) else None
     tx_tot = [c["t"] for c in tela["total"]] if tela.get("total") else None
-    if tx_tot and extra:
-        tx_tot = tx_tot + [""] * len(extra)
     # selo pela linha (chip_tom = nome da coluna oculta TOM ...): posição da coluna do selo -> posição do tom no arquivo
     nomes = [n for n, _ in cols]
     tom = {}
@@ -185,10 +179,10 @@ def _estilos_com_tons() -> str:
 _ESTILOS = _estilos_com_tons()
 
 
-def xlsx(tabelas: list[dict]) -> bytes:
+def xlsx(tabs: list[dict]) -> bytes:
     """Uma aba do Excel por tabela (cabeçalho fixo, filtro, formato por tipo)."""
     usados: set = set()
-    nomes = [_nome_aba(t["titulo"], usados) for t in tabelas]
+    nomes = [_nome_aba(t["titulo"], usados) for t in tabs]
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml",
@@ -200,7 +194,7 @@ def xlsx(tabelas: list[dict]) -> bytes:
                    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
                    '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>'
                    + "".join(f'<Override PartName="/xl/worksheets/sheet{k + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-                             for k in range(len(tabelas))) + '</Types>')
+                             for k in range(len(tabs))) + '</Types>')
         z.writestr("_rels/.rels",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -220,10 +214,10 @@ def xlsx(tabelas: list[dict]) -> bytes:
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                    + "".join(f'<Relationship Id="rId{k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{k + 1}.xml"/>'
-                             for k in range(len(tabelas)))
-                   + f'<Relationship Id="rId{len(tabelas) + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+                             for k in range(len(tabs)))
+                   + f'<Relationship Id="rId{len(tabs) + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
         z.writestr("xl/styles.xml", _ESTILOS)
-        for k, t in enumerate(tabelas):
+        for k, t in enumerate(tabs):
             z.writestr(f"xl/worksheets/sheet{k + 1}.xml", _folha(t))
     return buf.getvalue()
 

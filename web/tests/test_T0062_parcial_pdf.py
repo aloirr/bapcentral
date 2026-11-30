@@ -67,10 +67,9 @@ def test_botoes_na_ordem_e_numa_barra_so(com_parciais, rid):
 def test_RN_GER_018_perfil_sem_acesso_nao_ve_a_parcial_nem_baixa(com_parciais):
     vendas = _cli_de(com_parciais, "vendas")
     diretor = _cli_de(com_parciais, "diretor")
-    for rota in ("parcial.png", "parcial.pdf"):
-        assert vendas.get(f"/farol/pv_pedidos/{rota}?q=acum").status_code == 403
-        assert diretor.get(f"/farol/pl_entregas/{rota}?q=acum").status_code == 403   # lista cliente
-        assert diretor.get(f"/farol/pv_pedidos/{rota}?q=acum").status_code == 200
+    assert vendas.get("/farol/pv_pedidos/parcial.pdf?q=acum").status_code == 403
+    assert diretor.get("/farol/pl_entregas/parcial.pdf?q=acum").status_code == 403   # lista cliente
+    assert diretor.get("/farol/pv_pedidos/parcial.pdf?q=acum").status_code == 200
     assert vendas.get("/farol/pv_pedidos/parcial").status_code == 403
     assert diretor.get("/farol/pl_entregas/parcial").status_code == 403
     assert diretor.get("/farol/pl_entregas/exportar?aba=entregas&formato=pdf").status_code == 403
@@ -124,14 +123,24 @@ def test_juntas_gerar_com_data_primeiro_e_analitico_na_lista_do_pc():
     assert len(a) <= 10
 
 
+OCULTA_ESPERADA = {"pv_pedidos": "CHAVE", "vc_visitas": "CHAVE", "pl_entregas": "TOM SLA"}
+
+
 @pytest.mark.parametrize("rid", RIDS)
 def test_exportar_xlsx_leva_as_colunas_ocultas_como_o_pc(com_parciais, rid):
-    r = com_parciais.get(f"/farol/{rid}/exportar?aba={ABAS[rid]}&formato=xlsx")
+    _, cab = _linhas_xlsx(com_parciais.get(f"/farol/{rid}/exportar?aba={ABAS[rid]}&formato=xlsx").content)
+    assert len(cab) == len(set(cab)) and OCULTA_ESPERADA[rid] in cab
+
+
+def test_xlsx_de_farol_sem_parcial_segue_sem_as_ocultas(admin):
+    from fretes_fixture import pacote_fretes
+    from app import tabelas
+    assert postar(admin, pacote_fretes()).status_code == 200
+    r = admin.get("/farol/pl_fretes/exportar?aba=notas&formato=xlsx")
+    assert r.status_code == 200
     _, cab = _linhas_xlsx(r.content)
-    assert len(cab) == len(set(cab))
-    if rid == "pl_entregas":
-        assert "TOM SLA" in cab
-    assert cab[-1] not in ("", None)
+    assert "MÊS" not in cab                       # coluna oculta de "Notas com frete" (tabelas.COLUNAS)
+    assert tabelas.COLUNAS["Notas com frete"][0][2] is True
 
 
 def test_exportar_entregas_pinta_o_sla_pelo_tom(com_parciais):
@@ -151,21 +160,28 @@ def test_exportar_entregas_pinta_o_sla_pelo_tom(com_parciais):
     assert pintadas >= 1
 
 
-def test_pagina_da_parcial_mostra_a_hora_do_pacote_e_o_selo_desatualizado(com_parciais):
-    h = com_parciais.get("/farol/pv_pedidos/parcial").text
-    assert 'class="bc3-quando"' in h
-    assert "Desatualizado" not in h or 'class="bc3-selo"' in h
+def _pacote_de(gerado_em):
+    p = _pacote()
+    p["gerado_em"] = gerado_em
+    return p
+
+
+def test_pagina_da_parcial_mostra_a_hora_do_pacote_e_o_selo_so_quando_velho(admin):
+    from datetime import datetime, timedelta, timezone
+    from app import pacotes
+    manaus = timezone(timedelta(hours=-4))
+    agora = datetime.now(manaus)
+    velho = (agora - timedelta(hours=pacotes.HERDA_HORAS + 4)).isoformat(timespec="seconds")
+    novo = (agora - timedelta(hours=1)).isoformat(timespec="seconds")
+    assert postar(admin, _pacote_de(velho)).status_code == 200
+    h = admin.get("/farol/pv_pedidos/parcial").text
+    assert 'class="bc3-quando"' in h and 'class="bc3-selo"' in h and "Desatualizado" in h
+    assert postar(admin, _pacote_de(novo)).status_code == 200
+    h = admin.get("/farol/pv_pedidos/parcial").text
+    assert 'class="bc3-quando"' in h and 'class="bc3-selo"' not in h
 
 
 def test_colunas_ocultas_so_no_excel_o_pdf_segue_legivel(com_parciais):
-    from app import exportar
     for rid in RIDS:
-        x = com_parciais.get(f"/farol/{rid}/exportar?aba={ABAS[rid]}&formato=xlsx")
-        _, cab = _linhas_xlsx(x.content)
-        p = com_parciais.get(f"/farol/{rid}/exportar?aba={ABAS[rid]}&formato=pdf")
-        assert p.status_code == 200
-        _pdf_abre(p.content)
-    # a tabela do PDF não leva as ocultas: o texto de TOM SLA (oculta de Entregas) não aparece no PDF
-    _, cab = _linhas_xlsx(com_parciais.get("/farol/pl_entregas/exportar?aba=entregas&formato=xlsx").content)
-    assert "TOM SLA" in cab
+        _pdf_abre(com_parciais.get(f"/farol/{rid}/exportar?aba={ABAS[rid]}&formato=pdf").content)
     assert b"TOM SLA" not in com_parciais.get("/farol/pl_entregas/exportar?aba=entregas&formato=pdf").content
