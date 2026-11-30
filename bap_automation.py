@@ -7423,13 +7423,19 @@ def _pasta_cache_web() -> Path:
     return PASTA_LOCAL / SUBPASTA_SISTEMA / "CACHE_WEB"
 
 
+def _hash_pasta_web(raiz) -> str:
+    """Funcao pura (contrato 10.14.5): os 12 primeiros hex do sha256 de
+    str(Path(raiz).resolve())."""
+    import hashlib                                      # noqa: PLC0415
+    return hashlib.sha256(str(Path(raiz).resolve()).encode("utf-8")
+                          ).hexdigest()[:12]
+
+
 def _arquivo_cache_web(pasta, raiz) -> Path:
     """O JSON do cache do mes anterior, com o hash do caminho resolvido da
     pasta de dados `raiz` no nome: pastas de dados diferentes (simulacao,
     producao, teste) nunca dividem o cache."""
-    import hashlib                                      # noqa: PLC0415
-    h = hashlib.sha1(str(Path(raiz).resolve()).encode("utf-8")).hexdigest()
-    return Path(pasta) / f"painel_mes_anterior_{h[:10]}.json"
+    return Path(pasta) / f"painel_mes_anterior_{_hash_pasta_web(raiz)}.json"
 
 
 def _supervisores_do_parametro_web(r, cortados=None) -> list:
@@ -7551,6 +7557,7 @@ def _ler_cache_mes_anterior_web(pasta, raiz, hoje, ano: int, mes: int):
         b = d.get("bloco")
         if (d.get("dia") == hoje.isoformat() and isinstance(b, dict)
                 and d.get("marca") == _marca_cache_web()
+                and d.get("pasta") == _hash_pasta_web(raiz)
                 and (b.get("ano"), b.get("mes")) == (int(ano), int(mes))):
             return b
     except (OSError, ValueError, AttributeError):
@@ -7565,7 +7572,7 @@ def _gravar_cache_mes_anterior_web(pasta, raiz, hoje, bloco: dict) -> None:
         tmp = arq.with_suffix(".tmp")
         tmp.write_text(json.dumps(
             {"dia": hoje.isoformat(), "marca": _marca_cache_web(),
-             "bloco": bloco}, ensure_ascii=False), encoding="utf-8")
+             "pasta": _hash_pasta_web(raiz), "bloco": bloco}, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, arq)
     except OSError as erro:
         log.warning("Pacote web: cache do mes anterior nao gravado (%s).",
