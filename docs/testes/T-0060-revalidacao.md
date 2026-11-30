@@ -10,7 +10,7 @@ Conferido em 30/11/2026:
   - 12 DU fechados até ontem (lista B);
   - restam 6 DU na lista A e 7 na lista B;
 - o dia de Manaus da máquina (`rn.hoje_manaus`) fica preso em 19/11 no módulo, como na produção (o D15 mostra o que acontece quando os dois diferem);
-- testes em `tests/test_T0060_revalidacao_numeros.py`: **26 passam e 21 são xfail estritos**, um por defeito, cada um falhando na asserção do número.
+- testes em `tests/test_T0060_revalidacao_numeros.py`: **27 passam e 21 são xfail estritos** (`raises=AssertionError`), um por defeito, cada um falhando na asserção do número. A regra de teste e os ajudantes ficam em `tests/regra_T0060.py`; a base de 19/11 é montada uma vez na sessão (`base_19_11`, `tests/conftest.py`), para o lote 1 e o lote 2 (RD-0292).
 
 Aqui só há números agregados da BAP. Os itens injetados usam códigos fictícios (999901...), sem nome, CNPJ ou telefone (regra 6). Nada é gravado em `RELATORIOS/`: o histórico do Diretor vai para a cópia do `tests/conftest.py`, e o `tests/test_suite_nao_grava_base_congelada.py` continua verde.
 
@@ -40,12 +40,12 @@ O desconto 15,0% × 15,1% é a T-0048, com xfail em `tests/test_T0036_analista_r
 |---|---|---|---|---|---|---|---|---|
 | Cabeçalho | dados até · DU | TABELA_BAP | A | última NF ≤ hoje; DU passados com hoje | 19/11 · 13 de 19 | 19/11 · 13 de 19 | ✅ | lote 1 `..._diretor_grupo_A_hoje_e_grupo_B_ontem` |
 | Título do bloco 1 | DU | — | A | DU com hoje, como o cabeçalho | · 13 de 19 DU | · 12 de 19 DU | ❌ D11 | `test_RN_GER_007_diretor_titulo_do_bloco_1_com_os_du_do_grupo_A` |
-| Faturamento líquido | Realizado | Farol de Pedidos / Metas / Executivo | A | Σ VND − Σ DEV de 01/11 a 19/11, sem 000040 | R$ 112.701 (R$ 113 mil) | R$ 113 mil | ✅ | `test_RN_GER_002_diretor_faturamento_valor_e_media_du` |
+| Faturamento líquido | Realizado | Farol de Pedidos / Metas / Executivo | A | Σ VND − Σ DEV de 01/11 a 19/11, sem 000040 | R$ 112.701 (R$ 113 mil) | R$ 113 mil | ✅ | lote 1 (112.701); o formato e a média/DU: `test_RN_GER_002_diretor_faturamento_valor_e_media_du` |
 | Faturamento líquido | Média/DU | — | A | real ÷ 13 | R$ 8.669 (R$ 8,7 mil) | R$ 8,7 mil | ✅ | idem |
 | Faturamento líquido | Projeção | — | A | real ÷ 13 × 19 | R$ 164.717 | R$ 165 mil | ✅ | lote 1 |
 | Faturamento líquido | GAP meta | Farol de Metas (FAT. META) | A | desafio − real | R$ 1.387.299 (R$ 1,39 mi) | R$ 1,39 mi | ✅ | `test_RN_GER_007_diretor_faturamento_gap_e_ating_projetado` |
 | Faturamento líquido | % ating. proj. | Farol de Metas | A | projeção ÷ desafio | 11% | 11% | ✅ | idem |
-| Positivação | Realizado | Farol de Metas (POSIT.) | A | clientes com líquido > 0 até 19/11 | 45 | 45 | ✅ | `test_RN_GER_003_diretor_positivacao_media_gap_e_ating` |
+| Positivação | Realizado | Farol de Metas (POSIT.) | A | clientes com líquido > 0 até 19/11 | 45 | 45 | ✅ | lote 1 |
 | Positivação | Média/DU | — | A | 45 ÷ 13 | 3,5 | 3,5 | ✅ | idem |
 | Positivação | Projeção | — | A | 45 ÷ 13 × 19 | 66 | 66 | ✅ | lote 1 |
 | Positivação | GAP meta | Farol de Metas | A | 163 − 45 | 118 | 118 | ✅ | idem |
@@ -82,7 +82,7 @@ O desconto 15,0% × 15,1% é a T-0048, com xfail em `tests/test_T0036_analista_r
 | Inadimplência | Realizado | Farol de Inadimplência | — | títulos vencidos em aberto (foto) | R$ 375.007 = Σ estados do RRM | R$ 375 mil | ✅ | `test_RN_GER_007_diretor_inadimplencia_foto_do_dia_bate_com_farol_e_ufs` |
 | Compram, têm limite e estão em dia | Realizado | Farol de Clientes (BASE_CLIENTE) | A | receita 6m > 0, limite > 0, sem atraso, sem compra líquida no mês | 177 | 177 | ✅ | `test_RN_GER_007_diretor_compraveis_projecao_com_hoje` |
 | Compram, têm limite e estão em dia | Projeção e média/DU | — | A | 177 − (já compraram ÷ 13) × 6 | 165 · 2,1 | 165 · 2,1 | ✅ | idem |
-| Contas-chave | Realizado e meta | TABELA_BAP | A | ≥ R$ 10 mil de jul a out (29); compraram até 19/11 | 5 de 29 | 5 · meta 29 | ✅ | `test_RN_GER_005_diretor_contas_chave_jul_a_out_e_projecao` |
+| Contas-chave | Realizado e meta | TABELA_BAP | A | ≥ R$ 10 mil de jul a out (29); compraram até 19/11 | 5 de 29 | 5 · meta 29 | ✅ | `test_RN_GER_007_diretor_contas_chave_jul_a_out_e_projecao` |
 | Contas-chave | Projeção, GAP e % | — | A | min(29, 5 ÷ 13 × 19); 29 − 5; 7,3 ÷ 29 | 7 · 24 · 25% | 7 · 24 · 25% | ✅ | idem |
 | Contas-chave | Meta com 000040 | — | — | sem a conta 000040 | 29 | 30 | ❌ D16a | `test_RN_GER_005_diretor_contas_chave_sem_a_000040` |
 | Estoque sem preço de venda | Realizado | ESTOQUE_BAP | — | Σ estoque × P. PEDIDO com preço capital ou interior ≤ 0 | R$ 546.509 | R$ 547 mil | ✅ | `test_RN_GER_007_diretor_estoque_sem_preco_foto_do_dia` |
@@ -132,7 +132,7 @@ O desconto 15,0% × 15,1% é a T-0048, com xfail em `tests/test_T0036_analista_r
 | Cartão | Número | Farol de origem | Lista | Regra / fórmula | Esperado na fixture | Mostrado | Bate? | Teste |
 |---|---|---|---|---|---|---|---|---|
 | Desafio comercial | valor e falta | Farol de Metas | A | 1,5 mi; 1,5 mi − real | R$ 1.500.000 · falta R$ 1.387.299 | igual | ✅ | `test_RN_GER_007_diretor_faturamento_gap_e_ating_projetado` |
-| Real · até 19/11 | valor | Farol de Pedidos (Faturado) / Diretor | A | líquido até 19/11 | R$ 112.701 | R$ 112.701 | ✅ | `test_RN_GER_002_diretor_faturamento_valor_e_media_du` |
+| Real · até 19/11 | valor | Farol de Pedidos (Faturado) / Diretor | A | líquido até 19/11 | R$ 112.701 | R$ 112.701 | ✅ | lote 1 (`..._numero_do_diretor_faturamento_bate_com_o_executivo`) |
 | Real · até 19/11 | com 000040 | — | A | sem a conta 000040 | R$ 112.701 | R$ 162.701 | ❌ D16b | `test_RN_GER_005_executivo_real_sem_a_000040` |
 | Projeção | valor e texto | — | A | real ÷ 13 × 19 | R$ 164.717 | R$ 164.717 | ✅ | lote 1 |
 | Projeção | último DU (30/11) | — | A | o mês corre: "no ritmo de hoje" | não "mês fechado" | mês fechado | ❌ D14 | `test_RN_GER_007_executivo_no_ultimo_du_nao_diz_mes_fechado` |
@@ -143,20 +143,20 @@ O desconto 15,0% × 15,1% é a T-0048, com xfail em `tests/test_T0036_analista_r
 | Faturamento · Devoluções | valor e % | TABELA_BAP | A | Σ DEV; ÷ faturado líquido | R$ 5.552 · 4,9% | igual | ✅ | idem |
 | Volume | valor e projeção | TABELA_BAP | A | unidades VND − DEV; ÷ 13 × 19 | 2.497 · 3.649 | igual | ✅ | idem |
 | Volume · Projeção | último DU | — | A | "no ritmo de hoje" | não "mês fechado" | mês fechado | ❌ D14 | `test_RN_GER_007_executivo_no_ultimo_du_nao_diz_mes_fechado` |
-| Positivação · Positivados | valor | Farol de Metas | A | líquido > 0 | 45 | 45 | ✅ | `test_RN_GER_003_diretor_positivacao_media_gap_e_ating` |
+| Positivação · Positivados | valor | Farol de Metas | A | líquido > 0 | 45 | 45 | ✅ | lote 1 (`..._numero_do_diretor_positivacao_bate_com_o_executivo`) |
 | Positivação · M3M | valor | TABELA_BAP | A | média de ago, set e out | 73 | 73 | ✅ | `test_RN_GER_003_executivo_positivacao_m3m_e_placar` |
 | Positivação · Meta | falta | Farol de Metas | A | 163 − 45 | falta 118 | falta 117 | ❌ D7 | `test_RN_GER_003_executivo_meta_de_positivacao_falta_igual_ao_metas` |
 | Itens por pedido · Pedidos faturados | valor | Farol de Pedidos | A | (filial, pedido) com líquido > 0 | 58 | 58 | ✅ | `test_RN_GER_007_cartoes_faturamento_positivacao_pedidos_e_ticket` |
-| Itens por pedido · Ticket por pedido | valor | — | A | líquido ÷ pedidos faturados | R$ 1.943 | R$ 1.943 | ✅ | `test_RN_GER_002_placar_ticket_por_pedido_pelo_liquido` (1ª asserção) |
+| Itens por pedido · Ticket por pedido | valor | — | A | líquido ÷ pedidos faturados | R$ 1.943 | R$ 1.943 | ✅ | lote 1 (`test_RN_GER_002_ticket_e_liquido_por_pedido_faturado`) |
 | Produtividade · Visitas | valor e projeção | Farol de Visita | B | 989 · até 18/11; 1.566 | 989 · 1.566 | 1.074 · 1.445 | ❌ D1 | `test_RN_GER_007_executivo_visitas_ate_ontem_igual_ao_diretor` |
 | Produtividade · Conversão | valor | Diretor (% conv. nos visitados) | B | um número só | 8% (7,8%) | 9% (9,1%) | ❌ D6 | `test_RN_GER_007_executivo_conversao_igual_ao_diretor` |
 | Produtividade · Aderência | valor | Farol de Visita até ontem | B | 565 de 1.007 | 56% · até 18/11 | 55% · até 19/11 | ❌ D5 | `test_RN_GER_007_executivo_aderencia_ate_ontem_igual_ao_diretor` |
-| Preço · "Faturamento NOV/26" | valor | TABELA_BAP | A | faturado = líquido | R$ 112.701 (ou rótulo "Venda") | R$ 118.254 (bruto) | ❌ D10 | `test_RN_GER_002_executivo_preco_faturamento_e_o_liquido` |
+| Preço · "Faturamento NOV/26" | valor | TABELA_BAP | A | faturado = líquido | R$ 112.701 com "Faturamento", ou o bruto com o rótulo "Venda" (decisão do Alexandre) | R$ 118.254 (bruto) | ❌ D10 | `test_RN_GER_002_executivo_preco_faturamento_e_o_liquido_ou_rotulo_venda` |
 | Inadimplência · Em atraso | valor | Farol de Inadimplência | — | foto | R$ 375.007 | igual | ✅ | `test_RN_GER_007_diretor_inadimplencia_foto_do_dia_bate_com_farol_e_ufs` |
 | Placar · Meta x Real | valor e impacto | Farol de Metas | A | proj. ÷ desafio; proj. − desafio | 11% · −1.335.283 | igual | ✅ | `test_RN_GER_003_executivo_positivacao_m3m_e_placar` |
 | Placar · M3M | valor | — | A | proj. ÷ M3M − 1 | −30,5% | −30,5% | ✅ | `test_RN_GER_002_executivo_devolucoes_m3m_e_volume` |
 | Placar · Clientes | valor | — | A | 45; M3M 73 | 45 · M3M 73 | igual | ✅ | `test_RN_GER_003_executivo_positivacao_m3m_e_placar` |
-| Placar · Novos e reativados | cad. com compra | Farol de Metas | B | um número só com os cartões | 5 (até 18/11) | 4 de 180 | ❌ D4 | `test_RN_GER_007_cadastros_com_compra_um_numero_so` |
+| Placar · Novos e reativados | cad. com compra | Farol de Metas | B | um número só com os cartões | aguarda decisão do Alexandre (5 ou 4 até 18/11) | 4 de 180 | ❌ D4 | `test_RN_GER_007_cadastros_com_compra_um_numero_so` |
 | Placar · Visitas | valor | Farol de Metas (acomp) | B | 989 · até 18/11 | 989 | 1.074 | ❌ D1 | `test_RN_GER_007_executivo_visitas_ate_ontem_igual_ao_diretor` |
 | Placar · Pedidos em aberto | valor e impacto | Farol de Pedidos | A | VEA | 10 pedidos · R$ 12.696 | igual | ✅ | `test_RN_GER_002_pedidos_em_aberto_cartoes_executivo_e_farol_de_pedidos` |
 | Placar · Ticket e IPP | valor | aba Itens por pedido | A | líquido ÷ pedidos faturados | R$ 1.943 | R$ 2.039 (bruto) | ❌ D9 | `test_RN_GER_002_placar_ticket_por_pedido_pelo_liquido` |
@@ -168,10 +168,10 @@ O desconto 15,0% × 15,1% é a T-0048, com xfail em `tests/test_T0036_analista_r
 | Cartão | Número | Farol de origem | Lista | Regra / fórmula | Esperado na fixture | Mostrado | Bate? | Teste |
 |---|---|---|---|---|---|---|---|---|
 | Faturamento · desafio | real, projeção e nec./dia | — | A | 112.701; 164.717; R$ 231.216 | igual | igual | ✅ | `test_RN_GER_007_diretor_faturamento_gap_e_ating_projetado` |
-| Positivação | projeção, meta até a data e nec./dia | — | A | 66 (40%); 163,25 × 13 ÷ 19 = 112; (163,25 − 45) ÷ 6 = 19,7 | igual | igual | ✅ | `test_RN_GER_007_metas_faturamento_e_positivacao_batem_com_o_diretor` |
+| Positivação | projeção, meta até a data e nec./dia | — | A | 66 (40%); 163,25 × 13 ÷ 19 = 112; (163,25 − 45) ÷ 6 = 19,7 | igual | igual | ✅ | `test_RN_GER_007_metas_positivacao_bate_com_o_diretor` |
 | Visitas | real, projeção e nec./dia | Farol de Visita | B | 989 · até 18/11; 1.566; (1.620 − 989) ÷ 7 = 90,1 | 989 · 1.566 · 90,1 | 1.074 · 1.570 · 78,0 | ❌ D2 | `test_RN_GER_007_metas_visitas_ate_ontem` |
 | Peças | real, projeção e nec./dia | RRM / cartões | B | 10.674 · até 18/11; 16.900; (600.000 − 10.674) ÷ 7 = 84.189 | igual ao RRM | R$ 11.015 · R$ 16.099 · R$ 98.164 | ❌ D3 | `test_RN_GER_007_metas_pecas_ate_ontem_igual_ao_rrm` |
-| Cad. com compra | real | cartões / RRM | B | um número só, até ontem | 5 | 4 | ❌ D4 | `test_RN_GER_007_cadastros_com_compra_um_numero_so` |
+| Cad. com compra | real | cartões / RRM | B | um número só, até ontem; candidatos até 18/11: 5 (regra dos cartões) ou 4 (regra do Metas) | aguarda decisão do Alexandre | 4 (Metas) × 5 (cartões) | ❌ D4 | `test_RN_GER_007_cadastros_com_compra_um_numero_so` |
 | Acomp do Metas | DU restantes | — | A/B | o hoje do contexto (19/11) | 6 e 7 | 0 e 1 (dia da máquina, 30/11) | ❌ D15 | `test_RN_GER_007_acomp_do_metas_usa_o_hoje_do_contexto` |
 
 ### RN-GER-005 · conta 000040 (itens fictícios injetados: R$ 50 mil em 10/11, R$ 200 mil em 15/10)
@@ -182,7 +182,7 @@ O desconto 15,0% × 15,1% é a T-0048, com xfail em `tests/test_T0036_analista_r
 | Diretor · contas-chave | meta | 29 | 30 | ❌ D16a | `test_RN_GER_005_diretor_contas_chave_sem_a_000040` |
 | Executivo · Real | valor | R$ 112.701 | R$ 162.701 | ❌ D16b | `test_RN_GER_005_executivo_real_sem_a_000040` |
 | Cartões · peças e itens | valor | R$ 11.015 · 172 | R$ 61.015 · 173 | ❌ D16c | `test_RN_GER_005_cartoes_pecas_e_itens_sem_a_000040` |
-| Cartões · pedidos | valor | igual | igual | ✅ | idem (1ª asserção) |
+| Cartões · pedidos | valor | igual | igual | ✅ | `test_RN_GER_005_cartoes_pedidos_sem_a_000040` |
 | TOP 30 (função pura) | lista | sem o cliente da 000040 | com ele | ❌ D16d | `test_RN_GER_005_top30_sem_a_000040` |
 | `positivou` (função pura) | cliente só da 000040 | False | True | ❌ D16e | `test_RN_GER_005_positivou_sem_a_000040` |
 
@@ -205,14 +205,14 @@ Cada defeito tem um xfail estrito no teste citado. Quando o dono corrigir, o tes
 | D1 | Visitas no Executivo vão até hoje: aba Produtividade 1.074 (projeção 1.445) e placar 1.074. O Diretor mostra 989. | modulo-farois | `relatorios_nucleo.py` · `farol_visitas` (cartão Visitas); `visao_executiva.py` · `montar` (cartão 5) | Grupo B: 989 com " · até 18/11" e projeção 989 ÷ 12 × 19 = 1.566, a mesma conta do Diretor (`rn.visitas_de_hoje`). |
 | D2 | Cartão Visitas do Farol de Metas: real 1.074 (com hoje), projeção 1.570 pela regra A, nec./dia 78,0. | modulo-farois (com modulo-metas) | `relatorios_nucleo.py` · `_cartoes_farol` | Real até ontem (989 · até 18/11), projeção 1.566 e nec./dia (1.620 − 989) ÷ 7 = 90,1. |
 | D3 | Cartão Peças do Farol de Metas: R$ 11.015 até hoje, projeção R$ 16.099 (÷ 13), nec./dia R$ 98.164 (÷ 6). | modulo-farois (com modulo-metas) | `relatorios_nucleo.py` · `_cartoes_farol` e `GRUPO_B_FAROL` (sem "PEÇAS") | R$ 10.674 · até 18/11, projeção R$ 16.900 e nec./dia R$ 84.189, iguais ao RRM. |
-| D4 | Cadastros com compra: 5 nos cartões e no RRM (até 18/11) × 4 no Farol de Metas e no placar "Novos e reativados" (até hoje). O RRM compara o 5 com a meta 180 do Metas. | modulo-metas com modulo-farois | `meta_nucleo.py` (`cadastro_com_compra` por linha da carteira) × `painel_cartoes._da_tabela` e `painel_rrm._da_tabela_uf` | Uma regra só (a do Metas, que dá a meta) e até ontem (grupo B, com o período no rótulo). |
+| D4 | Cadastros com compra com 2 números: 5 nos cartões e no RRM × 4 no Farol de Metas e no placar "Novos e reativados". O RRM compara o 5 com a meta 180 do Metas. **Aguarda decisão do Alexandre** sobre a regra. Os dois candidatos até 18/11 (grupo B): (a) regra dos cartões/RRM: clientes com `dtcad` da TABELA_BAP em 01/11–18/11 e positivados (líquido > 0) até 18/11 = **5**; (b) regra do Metas: clientes com `DATA_CADASTRO` da BASE_CLIENTE em 01/11–18/11 e positivados até 18/11 = **4** (até 19/11 também 4). A diferença é 1 cliente com `dtcad` 04/11 na TABELA_BAP e sem data na BASE_CLIENTE (fora da base). O teste confere só que é um número só. | modulo-metas com modulo-farois | `meta_nucleo.py` (`cadastro_com_compra` por linha da carteira) × `painel_cartoes._da_tabela` e `painel_rrm._da_tabela_uf` | Uma regra só, escolhida pelo Alexandre, até ontem (grupo B, com o período no rótulo). |
 | D5 | Aderência no Executivo vai até hoje: 55% (562 de 1.019, "até 19/11"). | modulo-farois | `relatorios_nucleo.py` · `farol_visitas` (cartão Aderência) | Até ontem: 56% (565 de 1.007) · até 18/11, como o Diretor. |
 | D6 | Conversão com 2 números: Executivo 9% (% CONV. do Farol de Visita, por vendedor e com hoje: 9,1%) × Diretor e RRM 7,8% (o cliente conta uma vez, até ontem). É o "8,2 × 9%" do R-20261128-002739. | modulo-farois | `relatorios_nucleo.py` · `painel_executivo` (kpi "Conversão") e `farol_visitas` (% CONV.); `painel_diretor.calcular` | Um número só, com a regra do recado 20261109-1100 (a do Diretor) e até ontem [SUPOSIÇÃO: a regra do Diretor é a vigente]. |
 | D7 | Executivo, aba Positivação: "falta 117" soma a falta vendedor a vendedor (46 positivados somados × 45 clientes). | modulo-farois | `relatorios_nucleo.py` · `painel_executivo` (`tot_pos` / `kpis_pos`) | Falta = meta − positivados da BAP = 163 − 45 = 118, como o Metas e o Diretor. |
 | D8 | Placar "Devoluções" diz 4,7% do faturado (÷ venda bruta). A aba Faturamento diz 4,9%. | modulo-farois | `visao_executiva.py` · `montar` (cartão 12) | Dividir pelo faturado líquido (RN-GER-002): 4,9%. |
 | D9 | Placar "Ticket e IPP": R$ 2.039 (venda bruta ÷ pedidos com VND; M3M R$ 3.151). O Executivo mostra R$ 1.943 (M3M R$ 2.821). | modulo-farois | `visao_executiva.py` · `montar` (cartão 10) | Líquido ÷ pedidos faturados (`rn.pedidos_faturados_ate`), igual à aba Itens por pedido. |
 | D10 | Aba Preço: "Faturamento NOV/26" é a venda bruta (R$ 118.254). | modulo-farois | `relatorios_nucleo.py` · `farol_preco` | Mostrar o líquido (R$ 112.701) ou trocar o rótulo para "Venda". |
-| D11 | Título do bloco 1 do Diretor: "· 12 de 19 DU" (grupo B) ao lado do faturamento, que conta hoje. O cabeçalho diz 13 de 19. | modulo-farois | `painel_diretor.py` · `_du_titulo` | Usar `ndp_a`: "· 13 de 19 DU". |
+| D11 | Título do bloco 1 do Diretor: "· 12 de 19 DU" (grupo B) ao lado do faturamento, que conta hoje. O cabeçalho diz 13 de 19. | modulo-farois | `painel_diretor.py` · `_du_titulo` | Usar `ndp_a`: "· 13 de 19 DU". Os cartões de markup e desconto do bloco 1 não têm projeção (RN-GER-007) e mantêm o período deles no rótulo. |
 | D12a | Subtítulo dos cartões: "novembro até 18/11" para todos. | modulo-farois | `painel_cartoes.py` · `subtitulo` (e `calcular`, que só devolve `dados_ate`) | "novembro até 19/11" (grupo A), e " · até 18/11" nos cartões do grupo B, como o RRM. |
 | D12b | A regra do faturamento diz "até ontem" nos cartões e no RRM. | modulo-farois | `painel_cartoes.py` · `calcular` (card "fat"); `painel_rrm.py` · `calcular` (ajuda "fat") | Tirar "até ontem": o real conta hoje. |
 | D13 | "+ N pedidos em aberto (x por DU)" divide pelos DU até ontem. | modulo-farois | `painel_cartoes.py` · `calcular` (`du_card("ped")`) | Dividir por `ndp_a` (pedidos são grupo A). |
@@ -229,7 +229,7 @@ Os itens do R-20261128-002739-gerente-projetos ficaram assim:
 - "Corte do Espelho (TMA, jornada, 1.074 × 990)": D1, D2 e D5. A jornada (7h04) e o TMA (15:34) do Diretor batem com o Farol de Visita até 18/11.
 - "Conversão 8,2 × 9%": D6.
 - "DU parcial das visitas": a meta até a data do Farol de Visita (1.037 até 18/11; 1.118 com hoje) e o MTD do RRM (95,4%) usam a meta somada dia a dia desde a admissão. Isso não é 1.620 × 12 ÷ 19. Não é defeito: é a regra de 21/10 (`_cartao_indicador`, `meta_ate`).
-- "Cadastros AM": a barra AM do RRM (1 cadastro até 18/11, projeção 1,6) segue a regra "estado da 1ª nota" [SUPOSIÇÃO do RRM]. Cai no D4 (5 × 4).
+- "Cadastros AM": a barra AM do RRM (1 cadastro até 18/11, projeção 1,6) segue a regra "estado da 1ª nota" [SUPOSIÇÃO do RRM]. Cai no D4 (5 × 4, aguarda decisão do Alexandre).
 - "RR '—'": sem nota em RR, o RRM mostra R$ 0 (regra de 10/11: "estado sem nota no mês = 0, não em branco"). Sem positivado, o ticket fica em branco. ✅ [SUPOSIÇÃO: o R$ 0 é o esperado].
 - "TOP 30": 5 de 30 ✅. A 000040 entra na lista: D16d.
 - "Mês fechado do Executivo e da parcial": D14. A parcial no último DU está certa (lote 1).

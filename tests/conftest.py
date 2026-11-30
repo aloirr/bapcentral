@@ -80,3 +80,29 @@ def web_app():
 def web_visitas():
     with _web_do_checkout("visitas") as (visitas,):
         yield visitas
+
+
+# ---------------------------------------------------------------------------
+# T-0060 (RD-0292): a base congelada montada UMA vez em 19/11/2026, para o
+# lote 1 (test_T0060_painel_x_pedidos) e o lote 2
+# (test_T0060_revalidacao_numeros). O dia de Manaus da máquina fica em 19/11
+# durante a montagem, como na produção (hoje do contexto = hoje de Manaus).
+# O Diretor é calculado sem gravar o histórico.
+@pytest.fixture(scope="session")
+def base_19_11():
+    import painel_diretor as pdr                        # noqa: PLC0415
+    import relatorios_nucleo as rn                      # noqa: PLC0415
+    from regra_T0060 import HOJE, PARAMS                # noqa: PLC0415
+    mp = pytest.MonkeyPatch()
+    mp.setattr(rn, "hoje_manaus", lambda: HOJE)
+    try:
+        ctx = rn.Contexto(RAIZ, HOJE, None, dict(PARAMS))
+        itens = [it for it in ctx.tabela["itens"] if not it.get("_ped")]
+        base = {"ctx": ctx, "itens": itens,
+                "exe": rn.montar("vc_painel", RAIZ, hoje=HOJE,
+                                 params=dict(PARAMS)),
+                "dir": pdr.calcular(ctx, 2026, 11, gravar_hist=False),
+                "ac": rn.meta_do_periodo(ctx)["acomp"]}
+    finally:
+        mp.undo()
+    return base

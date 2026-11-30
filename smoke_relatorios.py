@@ -25,6 +25,7 @@ Nao grava nada nas planilhas de verdade: o teste de cache roda numa copia.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import re
 import os
@@ -63,7 +64,9 @@ import painel_diretor as _pd_hist                            # noqa: E402
 # smoke, ele e lido de uma copia numa pasta temporaria e gravado nela (o
 # mesmo do tests/conftest.py). Outra raiz segue o caminho normal.
 _HIST_REAL = _pd_hist._hist_path(AQUI)
-_HIST_COPIA = Path(tempfile.mkdtemp(prefix="smoke_hist_")) / _pd_hist.ARQ_HIST
+_HIST_TMP = tempfile.mkdtemp(prefix="smoke_hist_")
+atexit.register(shutil.rmtree, _HIST_TMP, True)
+_HIST_COPIA = Path(_HIST_TMP) / _pd_hist.ARQ_HIST
 if _HIST_REAL.exists():
     shutil.copy2(_HIST_REAL, _HIST_COPIA)
 _hist_path_original = _pd_hist._hist_path

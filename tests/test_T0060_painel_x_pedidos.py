@@ -21,9 +21,7 @@ NOV/26: 19; passados com hoje: 13). Nada é gravado em RELATORIOS/ (o
 histórico do Diretor vai para a cópia do tests/conftest.py). Os testes das
 funções puras usam itens fictícios, sem dado pessoal.
 """
-from collections import defaultdict
 from datetime import date
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -32,101 +30,25 @@ import meta_nucleo as mn
 import painel_diretor as pdr
 import painel_rrm as prm
 import relatorios_nucleo as rn
-
-RAIZ = Path(__file__).resolve().parent.parent
-HOJE = date(2026, 11, 19)
-PARAMS = {"ANO": "2026", "MÊS": "11"}
-# NOV/26: seg a sex menos 02/11 (Finados) e 20/11 (Consciência Negra).
-DU_MES, DU_PASSADOS_COM_HOJE = 19, 13
-AM, PA, MA = "0101002", "0101005", "0101006"
-
-
-# ------------------------------------------------------------ regra (teste)
-def _liq(it):
-    if it["tipo"] == "VND":
-        return it["valor"]
-    if it["tipo"] == "DEV":
-        return -abs(it["valor"])
-    return None
-
-
-def _do_mes(itens, ate):
-    """Notas do mês de `ate`, até `ate` (inclusive), sem a conta 000040."""
-    for it in itens:
-        d = it.get("dt_nf")
-        if not d or d > ate or (d.year, d.month) != (ate.year, ate.month):
-            continue
-        if str(it.get("vend") or "").strip().zfill(6) == "000040":
-            continue
-        if _liq(it) is None:
-            continue
-        yield it
-
-
-def _regra_real(itens, ate):
-    return sum(_liq(it) for it in _do_mes(itens, ate))
-
-
-def _regra_por_cliente(itens, ate):
-    s = defaultdict(float)
-    for it in _do_mes(itens, ate):
-        s[it["cliente"]] += _liq(it)
-    return {c for c, v in s.items() if v > 0.005}
-
-
-def _regra_por_pedido(itens, ate):
-    s = defaultdict(float)
-    for it in _do_mes(itens, ate):
-        if it.get("pedido"):
-            s[(it["filial"], it["pedido"])] += _liq(it)
-    return {k for k, v in s.items() if v > 0.005}
-
-
-def _regra_por_uf(itens, ate):
-    s = defaultdict(float)
-    for it in _do_mes(itens, ate):
-        s[rn.uf_da_filial(it["filial"]) or "?"] += _liq(it)
-    return dict(s)
-
-
-def _it(d, tipo, valor, cliente="C1", filial=AM, pedido="P1",
-        vend="000101"):
-    return {"dt_nf": d, "tipo": tipo, "valor": valor, "cliente": cliente,
-            "filial": filial, "pedido": pedido, "vend": vend, "qtd": 1}
+from regra_T0060 import (  # noqa: F401  (RD-0292: regra e leitura comuns)
+    AM, DU_MES, HOJE, MA, PA, PARAMS, RAIZ)
+from regra_T0060 import DU_A as DU_PASSADOS_COM_HOJE
+from regra_T0060 import card as _card
+from regra_T0060 import item as _it
+from regra_T0060 import kpis as _kpis
+from regra_T0060 import linha as _linha
+from regra_T0060 import regra_pecas as _regra_pecas
+from regra_T0060 import regra_por_cliente as _regra_por_cliente
+from regra_T0060 import regra_por_pedido as _regra_por_pedido
+from regra_T0060 import regra_por_uf as _regra_por_uf
+from regra_T0060 import regra_real as _regra_real
 
 
 # ------------------------------------------------------- montagem (dado real)
 @pytest.fixture(scope="module")
-def base():
-    ctx = rn.Contexto(RAIZ, HOJE, None, dict(PARAMS))
-    itens = [it for it in ctx.tabela["itens"] if not it.get("_ped")]
-    exe = rn.montar("vc_painel", RAIZ, hoje=HOJE, params=dict(PARAMS))
-    dire = pdr.calcular(rn.Contexto(RAIZ, HOJE, None, dict(PARAMS)),
-                        2026, 11, gravar_hist=False)
-    ac = rn.meta_do_periodo(ctx)["acomp"]
-    return {"itens": itens, "exe": exe, "dir": dire, "ac": ac}
-
-
-def _kpis(rel, painel=None):
-    if painel is None:
-        return {k["rotulo"]: k for k in rel["kpis"]}
-    p = next(x for x in rel["paineis"] if x.get("titulo") == painel)
-    return {k["rotulo"]: k for k in p["kpis"]}
-
-
-def _linha(k, rot):
-    """O valor da linha de rótulo exato `rot` de um cartão."""
-    return dict((a, b) for a, b, *_ in k["linhas"])[rot]
-
-
-def _regra_pecas(ctx, itens, ate):
-    """Peças (rn._eh_pecas) líquidas do mês até `ate`, sem a 000040."""
-    return sum(_liq(it) for it in _do_mes(itens, ate)
-               if rn._eh_pecas(ctx, it["cod"]))
-
-
-def _card(dire, chave):
-    return next(c for c in dire["cards"] if c["chave"] == chave)
+def base(base_19_11):
+    """A base de 19/11 montada uma vez na sessão (tests/conftest.py)."""
+    return base_19_11
 
 
 ROT_REAL = "Real" + rn.sufixo_periodo(HOJE)
