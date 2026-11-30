@@ -717,7 +717,7 @@ body.uma-tela .painel-corpo .graf .gb{flex:1;height:auto;min-height:120px}
   .ed-fretes .ed-botoes{left:0;padding-inline:14px}
 }
 /* T-0045: Atualizar visitas (tela-bc3: cartões brancos; o botão verde é o único principal de cada cartão) */
-.vz{display:grid;gap:12px;max-width:980px}
+.vz{display:grid;gap:12px}   /* T-0063: a largura útil toda (regra 12), sem coluna vazia à direita */
 .vz-cx{background:var(--cartao);border:1px solid var(--borda);border-radius:12px;padding:12px 16px;display:grid;gap:10px}
 .vz-cx h2{margin:0;font-size:var(--t-corpo);color:var(--suave);text-transform:uppercase;letter-spacing:.04em}
 .vz-linha{display:flex;gap:10px 14px;align-items:flex-end;flex-wrap:wrap;margin:0}
@@ -849,3 +849,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .pdfs-grade .pdf-cartao a{white-space:nowrap;font-weight:600;color:var(--verde-escuro);text-decoration:none}.pdfs-grade .pdf-cartao small{color:var(--suave);margin-left:auto}
 @media (max-width:600px){.bc3-acoes-meta{display:flex;flex-wrap:wrap;width:100%}.bc3-acoes-meta .bc3-bt{flex:1 1 0;min-height:44px;height:auto;white-space:normal;justify-content:center;text-align:center;padding:4px 6px}.bc3-acoes-meta .como{flex:1 1 100%}}
 .nb{white-space:nowrap}
+/* T-0063 (regra 12): barra de botões única no rodapé do bloco Admin (ação principal à esquerda, todos juntos); campo do recado acima dela */
+.vz-barra{padding-top:10px;border-top:1px solid var(--borda)}
+.vz-recado{display:grid;gap:3px;font-size:12px;color:var(--suave)}.vz-recado input{min-height:36px;max-width:420px}
+/* faixa verde com 2 números (Atualizar visitas): as duas colunas dividem a largura, sem buraco, no PC e no celular */
+.bc3-faixa.simples .bc3-ks:has(>.bc3-k:nth-child(2):last-child){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
