@@ -1,6 +1,7 @@
 """T-0066 (B11, decisões de 30/11/2026; contrato visitas-nuvem v1.5): paridade entre o recado que o `scripts/coord.mjs`
-grava e o que o site (`web/app/recados.py`) aceita como recado de retomada (RN-VIS-007), a tela sem saída pelo PC e as
-frases que o contrato v1.5 §5 fixa.
+grava e o que o site (`web/app/recados.py`) aceita como recado de retomada (RN-VIS-007), as frases do contrato v1.5 (§5
+e §4.5) que a web não fixa por literal e os 409 do Retomar que os testes da web não pegam. O resto é de
+`web/tests/test_T0066_retomar_recado.py` (RD-0349).
 
 O recado vem do código REAL do `coord.mjs`: o teste recorta do comando `enviar` o `gerarId` e o `montar` e os roda no
 node, com o `horaLocal` do `coord-lib.mjs` e um relógio fixo. Sem rede, sem gravar nada (nem no disco, nem no
@@ -132,17 +133,9 @@ def test_RN_VIS_007_remetente_que_nao_e_o_do_site_fica_fora(web):
 
 
 @precisa_node
-@pytest.mark.parametrize("assunto,passa", [
-    ("Retomar as visitas", True),
-    ("RETOMAR AS VISITAS da pausa de hoje", True),
-    ("Pode retomar as visitas", True),
-    ("Não retomar as visitas", False),
-    ("Nao retomar as visitas ainda", False),
-    ("Nunca retomar visitas sem conferir", False),
-    ("Retomar o robô", False),
-    ("Visitas: relatório do mês", False),
-])
+@pytest.mark.parametrize("assunto,passa", [("Retomar as visitas", True), ("Não retomar as visitas", False)])
 def test_RN_VIS_007_o_leitor_aceita_o_recado_do_coord_mjs_pela_regra_do_assunto(web, monkeypatch, assunto, passa):
+    """O caminho do recado real até o `Leitor`; os casos da regra do assunto ficam em web/tests/test_T0066_retomar_recado.py."""
     recados, _ = web
     r = recado_do_coord(assunto)
     lt = _leitor(recados, monkeypatch, [(r["id1"], r["texto1"])])
@@ -154,81 +147,17 @@ def test_RN_VIS_007_o_leitor_aceita_o_recado_do_coord_mjs_pela_regra_do_assunto(
         assert lido.estado == "b" and lt.conferir(r["id1"], _desde(recados)).estado == "b"
 
 
-@precisa_node
-def test_RN_VIS_007_sufixo_2_no_mesmo_segundo_o_mais_novo_que_passa_vale(web, monkeypatch):
-    recados, _ = web
-    a = recado_do_coord("Relatorio das visitas")                     # 1º do segundo: não é de retomada
-    b = recado_do_coord("Retomar as visitas")                        # 2º do mesmo segundo: -2-
-    lista = [(a["id1"], a["texto1"]), (b["id2"], b["texto2"])]
-    lt = _leitor(recados, monkeypatch, lista)
-    assert lt.ler(_desde(recados)).recado == b["id2"]
-    assert lt.conferir(b["id2"], _desde(recados)).estado == "a"
-    assert lt.conferir(a["id1"], _desde(recados)).estado == "b"
-    # a ordem do mesmo segundo é a do sufixo: o -2- (mais novo) é conferido antes do 1º
-    ordem = [c[0] for c in recados.candidatos(GitHubFalso(lista).arvore, _desde(recados))]
-    assert ordem == [b["id2"], a["id1"]]
-
-
-@precisa_node
-def test_RN_VIS_007_recado_de_antes_da_pausa_nao_vale(web, monkeypatch):
-    recados, _ = web
-    r = recado_do_coord("Retomar as visitas")
-    lt = _leitor(recados, monkeypatch, [(r["id1"], r["texto1"])])
-    depois = datetime(2026, 11, 30, 13, 18, 4, tzinfo=recados.MANAUS)
-    assert lt.ler(depois).estado == "b" and lt.conferir(r["id1"], depois).estado == "b"
-
-
-# ===================================================================================================== (2) sem o PC
-PROIBIDAS = ("atualizar visitas do pc", "programa do pc", "bap tools")
-
-
-def _textos(v):
-    if isinstance(v, str):
-        yield v
-    elif isinstance(v, dict):
-        for x in v.values():
-            yield from _textos(x)
-    elif isinstance(v, (list, tuple, set, frozenset)):
-        for x in v:
-            yield from _textos(x)
-
-
-def test_RN_VIS_007_nenhuma_frase_do_site_manda_o_usuario_ao_pc(web):
-    """Contrato v1.5 §5 ("Sem saída pelo PC"): varre todas as constantes de texto de `visitas.py` e `recados.py`."""
-    recados, visitas = web
-    textos = [(m.__name__, k, t) for m in (visitas, recados) for k, v in vars(m).items()
-              if not k.startswith("__") and isinstance(v, (str, dict, list, tuple, set, frozenset))
-              for t in _textos(v)]
-    assert any(k == "CODIGOS" for _, k, _ in textos) and any(k == "LOGIN_BARRADO_TEXTO" for _, k, _ in textos)
-    achados = [(m, k, p) for m, k, t in textos for p in PROIBIDAS if p in t.lower()]
-    assert achados == []
-    for nome in ("_PC", "_PC_RETOMA", "USE_O_PC"):                  # saem dos textos (v1.5)
-        assert not hasattr(visitas, nome), nome
-
-
-# ===================================================================================================== (3) web × contrato
-# Contrato visitas-nuvem v1.5 com os ajustes de 9ce7686 (§5 "Textos sem o PC" e §4.5 "O recado de retomada"): as frases
-# que ele fixa, literais. O texto é da web (fonte única); aqui só a conferência.
+# ===================================================================================================== (2) web × contrato
+# Contrato visitas-nuvem v1.5 com os ajustes (55a2d03; §5 "Textos sem o PC" e §4.5 "O recado de retomada"): as frases
+# que ele fixa e que a web não fixa por literal nos testes dela (as outras ficam em web/tests). O texto é da web.
 _A = REMETENTE.capitalize()
 _FRASES_DO_CONTRATO = {
     "_SUPORTE": "Avise o suporte.",
-    "LOGIN_BARRADO_TEXTO": "Amanhã o site volta sozinho.",            # login recusado E teto de 8 acessos (RN-VIS-005/008)
-    "FECHO_LIDO": f"O admin retoma aqui quando o {_A} autorizar.",
-    "FECHO_MANUAL": f"O admin retoma aqui com o número do recado do {_A}.",
     "RECADO_ACHADO": "Autorizado pelo recado de {quando}.",
     "RECADO_FALTA": f"Falta recado do {_A} com “retomar as visitas” no assunto, depois da pausa.",
     "RECADO_NAO_LEU": "Não deu para ler os recados agora.",
     "NAO_PAUSADA": "A nuvem não está pausada.",
     "PAUSA_MUDOU": "A pausa mudou; confira a tela e aperte Retomar de novo.",
-}
-_CODIGOS_DO_CONTRATO = {
-    "TELA_MUDOU": "A tela da Máxima mudou. Avise o suporte.",
-    "DESCOMPRESSAO_TETO": "Um dia não foi aceito pelo site ({d}): Excel grande demais. Avise o suporte.",
-    "ERRO_INTERNO": "Algo deu errado. Avise o suporte.",
-    "MAXIMA_CONFIRMACAO": "A Máxima pediu uma confirmação; o admin retoma aqui.",
-    "MAXIMA_CAPTCHA": "A Máxima pediu uma confirmação; o admin retoma aqui.",
-    "MAXIMA_BLOQUEIO": "A Máxima bloqueou o acesso do site; o admin retoma aqui.",
-    "DADO_PESSOAL": "O Espelho da Máxima trouxe{q}; o site não guarda esse dado. {f}",
 }
 
 
@@ -238,10 +167,9 @@ def test_RN_VIS_007_constantes_de_frase_da_web_iguais_ao_contrato(web, nome):
     assert getattr(visitas, nome) == _FRASES_DO_CONTRATO[nome]
 
 
-@pytest.mark.parametrize("codigo", sorted(_CODIGOS_DO_CONTRATO))
-def test_RN_VIS_007_textos_de_CODIGOS_iguais_ao_contrato(web, codigo):
+def test_RN_VIS_007_modelo_do_DADO_PESSOAL_igual_ao_contrato(web):
     _, visitas = web
-    assert visitas.CODIGOS[codigo][1] == _CODIGOS_DO_CONTRATO[codigo]
+    assert visitas.CODIGOS["DADO_PESSOAL"][1] == "O Espelho da Máxima trouxe{q}; o site não guarda esse dado. {f}"
 
 
 def test_RN_VIS_008_login_barrado_e_teto_de_8_usam_a_mesma_constante(web):
@@ -257,23 +185,7 @@ def test_RN_VIS_007_os_codigos_de_suporte_terminam_na_mesma_constante(web):
         assert visitas.CODIGOS[c][1].endswith(" " + visitas._SUPORTE), c
 
 
-def test_RN_VIS_007_RE_RECADO_aceita_o_mesmo_que_o_padrao_do_contrato(web):
-    """§4.5 escreve `^R-(\\d{8})-(\\d{6})(?:-\\d+)?-alexandre$`; a web captura também o sufixo. O que importa é aceitar e
-    recusar os mesmos ids e dar a mesma data e hora."""
-    import re
-    recados, _ = web
-    contrato = re.compile(r"^R-(\d{8})-(\d{6})(?:-\d+)?-" + REMETENTE + "$")
-    ids = [f"R-20261130-131803-{REMETENTE}", f"R-20261130-131803-2-{REMETENTE}", f"R-20261130-131803-12-{REMETENTE}",
-           f"R-20261130-131803--{REMETENTE}", f"R-20261130-131803-x-{REMETENTE}", "R-20261130-131803-po",
-           f"R-2026113-131803-{REMETENTE}", f"R-20261130-131803-{REMETENTE}.md", f" R-20261130-131803-{REMETENTE}"]
-    for i in ids:
-        mc, mw = contrato.match(i), recados.RE_RECADO.match(i)
-        assert bool(mc) == bool(mw), i
-        if mc:
-            assert mc.group(1, 2) == mw.group(1, 2)
-
-
-# ===================================================================================================== (4) o 409 do Retomar
+# ===================================================================================================== (3) o 409 do Retomar
 # §4.5: recusas 409 `{"erro": str}`: sem pausa = NAO_PAUSADA; a pausa mudou entre a tela e o clique = RECADO_FALTA para
 # quem veio pelo recado lido e PAUSA_MUDOU para os outros (sem o token, ou pausa de outro código); com o token, o id que
 # não passa = RECADO_FALTA e a falha de leitura = RECADO_NAO_LEU. Em toda recusa, nenhuma linha nova no `pedidos.jsonl`.
@@ -335,25 +247,6 @@ def test_RN_VIS_007_retomar_lido_com_a_pausa_mudando_no_meio_e_RECADO_FALTA(web,
     assert _retomadas(tmp_path) == []
 
 
-def test_RN_VIS_007_retomar_manual_com_a_pausa_mudando_no_meio_e_PAUSA_MUDOU(web, monkeypatch, tmp_path):
-    """Sem o token (modo manual): o id digitado no formato do coord.mjs (com o -2-) e outra pausa na 2ª leitura do estado."""
-    recados, visitas = web
-    _pausar(tmp_path)
-    v = visitas.Visitas(tmp_path, leitor=recados.Leitor(""))
-    lido, n = visitas.Visitas._ler, {"n": 0}
-
-    def _ler_que_muda(self, agora_):
-        n["n"] += 1
-        if n["n"] == 2:                                   # a 1ª é a do começo do POST; a 2ª, a da gravação
-            _pausar(tmp_path, desde=_OUTRA_PAUSA)
-        return lido(self, agora_)
-
-    monkeypatch.setattr(visitas.Visitas, "_ler", _ler_que_muda)
-    erro = _recusa(visitas, v, f"R-20261130-131803-2-{REMETENTE}", _agora(recados))
-    assert erro == visitas.PAUSA_MUDOU and erro != visitas.RECADO_FALTA
-    assert _retomadas(tmp_path) == []
-
-
 def test_RN_VIS_007_retomar_de_outra_pausa_com_token_e_PAUSA_MUDOU_sem_ler_o_github(web, monkeypatch, tmp_path):
     """Pausa de outro código (MAXIMA_SENHA) com o token ligado: não lê recado; a pausa que muda dá PAUSA_MUDOU."""
     recados, visitas = web
@@ -373,13 +266,12 @@ def test_RN_VIS_007_retomar_de_outra_pausa_com_token_e_PAUSA_MUDOU_sem_ler_o_git
     assert gh.urls == [] and _retomadas(tmp_path) == []
 
 
-@precisa_node
-def test_RN_VIS_007_retomar_lido_id_que_nao_passa_e_RECADO_FALTA_e_falha_de_leitura_e_RECADO_NAO_LEU(web, monkeypatch, tmp_path):
+def test_RN_VIS_007_retomar_lido_com_falha_de_leitura_e_409_com_RECADO_NAO_LEU(web, monkeypatch, tmp_path):
+    """O corpo do 409, direto. O teste da web (`post_com_falha_de_leitura_e_409_com_a_frase_do_d_e_nada_gravado`) procura a
+    frase na página DEPOIS do redirecionamento, que relê e mostra o estado d de qualquer jeito: com o 409 trocado para
+    RECADO_FALTA ele continua passando (contraprova de 30/11/2026)."""
     recados, visitas = web
-    nao = recado_do_coord("Não retomar as visitas")
     _pausar(tmp_path)
-    v = _visitas_lido(web, monkeypatch, tmp_path, GitHubFalso([(nao["id1"], nao["texto1"])]))
-    assert _recusa(visitas, v, nao["id1"], _agora(recados)) == visitas.RECADO_FALTA
     v = _visitas_lido(web, monkeypatch, tmp_path, lambda url, token, timeout: (500, b""))
     assert _recusa(visitas, v, f"R-20261130-131803-{REMETENTE}", _agora(recados)) == visitas.RECADO_NAO_LEU
     assert _retomadas(tmp_path) == []
@@ -390,19 +282,3 @@ def test_RN_VIS_007_retomar_sem_pausa_e_NAO_PAUSADA(web, tmp_path):
     _pausar(tmp_path, codigo=None)
     v = visitas.Visitas(tmp_path, leitor=recados.Leitor(""))
     assert _recusa(visitas, v, "", _agora(recados)) == visitas.NAO_PAUSADA
-
-
-@precisa_node
-@pytest.mark.parametrize("modo", ["lido", "manual"])
-def test_RN_VIS_007_retomar_que_passa_grava_a_origem(web, monkeypatch, tmp_path, modo):
-    """O caminho feliz dos dois modos, com o id do coord.mjs (o -2- no manual): uma linha no `pedidos.jsonl` com a origem."""
-    recados, visitas = web
-    r = recado_do_coord("Retomar as visitas")
-    _pausar(tmp_path)
-    if modo == "lido":
-        v, rid = _visitas_lido(web, monkeypatch, tmp_path, GitHubFalso([(r["id1"], r["texto1"])])), r["id1"]
-    else:
-        v, rid = visitas.Visitas(tmp_path, leitor=recados.Leitor("")), r["id2"]
-    assert v.retomar(rid, "admin", _agora(recados)) == "Retomado."
-    linhas = _retomadas(tmp_path)
-    assert len(linhas) == 1 and linhas[0]["recado"] == rid and linhas[0]["origem"] == modo
