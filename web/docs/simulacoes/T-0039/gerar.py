@@ -17,56 +17,103 @@ from painel22_fixture import pacote_completo  # noqa: E402
 import simular_farol  # noqa: E402
 
 SUPS = ["Supervisor Alfa", "Supervisor Beta", "Supervisor Gama"]       # nomes inventados (regra 6)
-BARRAS_UF = [["PA", 28600.0, "R$ 28,6 mil", "9%", "alerta"], ["MA", 87000.0, "R$ 87,0 mil", "110%", "ok"],
-             ["AM", 49100.0, "R$ 49,1 mil", "95%", "atencao"], ["RR", 0.0, "R$ 0", "", ""]]
-FX_ANT = [["set", "+4%", "ok", "R$ 1,42 mi"], ["ago", "-3%", "alerta", "R$ 1,53 mi"], ["jul (bench.)", "-6%", "alerta", "R$ 1,57 mi"]]
+UFS = ("AM", "MA", "PA")
 
 
-def _sem_estados(c):
-    c["estados"] = None
-    return c
+def _brl(mil: float) -> str:
+    if mil >= 1000:
+        return f"R$ {mil / 1000:.2f} mi".replace(".", ",")
+    return (f"R$ {mil:.0f} mil" if mil >= 100 else f"R$ {mil:.1f} mil").replace(".", ",")
 
 
-def _rrm(f: float, fechado: bool, sup: bool, com_uf: bool) -> dict:
-    """As 3 abas RRM (resultado, produtividade, por dia útil). `f` escala os números; `fechado` tira anéis MTD e a projeção."""
-    def v(mil):
-        x = mil * f
-        return f"R$ {x / 1000:.2f} mi".replace(".", ",") if x >= 1000 else f"R$ {x:.0f} mil"
-    barras = [[u, x * f, t if f == 1 else ("R$ %.1f mil" % (x * f / 1000)).replace(".", ",") if x else "R$ 0", pc, tom] for u, x, t, pc, tom in BARRAS_UF]  # o supervisor: só a parte dele nos estados
-    if fechado:
-        res = [_cartao("Faturamento líquido", v(1480), "realizado em outubro", [("MÊS", 98.7, v(1500))], uf_bars=barras, faixa=FX_ANT),
-               _cartao("Positivação", str(round(158 * f)), "clientes no mês", [("MÊS", 97.0, str(round(163 * f)))], uf_bars=barras,
-                       faixa=[["set", "+2%", "ok", str(round(155 * f))], ["ago", "-1%", "alerta", str(round(160 * f))], ["jul (bench.)", "-4%", "alerta", str(round(165 * f))]]),
-               _cartao("Pedidos faturados", str(round(171 * f)), "realizado em outubro", uf_bars=barras,
-                       faixa=[["set", "+5%", "ok", str(round(163 * f))], ["ago", "+1%", "ok", str(round(169 * f))], ["jul (bench.)", "-2%", "alerta", str(round(174 * f))]])]
-        sub = "visão absoluta · outubro fechado (22 dias úteis) · variação × mês anterior"
-    else:
-        res = [_cartao("Faturamento líquido · proj.", v(165), "projeção do mês", [("MTD", 11.2 if f == 1 else 8.4, "1,03 mi" if f == 1 else v(300)), ("MÊS", 100.4 if f == 1 else 84.0, "1,50 mi" if f == 1 else v(412))], uf_bars=barras,
-                       faixa=None if f == 1 else [["out", "-12%", "alerta", v(395)], ["set", "-18%", "alerta", v(420)], ["jul (bench.)", "-40%", "alerta", v(580)]]),
-               _cartao("Positivação", str(round(45 * f * 3)), "projeção do mês 66", [("MTD", 40.0, "112"), ("MÊS", 93.0, "163")], uf_bars=barras,
-                       faixa=[["out", "-7%", "alerta", "71"], ["set", "-9%", "alerta", "72"], ["jul (bench.)", "-48%", "alerta", "126"]]),
-               _cartao("Pedidos faturados · proj.", str(round(85 * f * 3)), "projeção do mês", uf_bars=barras,
-                       faixa=[["out", "+10%", "ok", "77"], ["set", "+1%", "ok", "84"], ["jul (bench.)", "-50%", "alerta", "168"]])]
-        sub = "visão absoluta · novembro até 27/11 (19 de 21 dias úteis) · variação × mês fechado"
-    f0 = [["out", "+3%", "ok", "290"], ["set", "-2%", "alerta", "300"], ["jul (bench.)", "-9%", "alerta", "322"]]
-    prod = [_cartao("Visitas", str(round(310 * f)), "", [("MÊS", 70.0, str(round(440 * f)))], uf_bars=barras, faixa=f0),
-            _cartao("Visitas por dia útil", "23,8", "média do mês", uf_bars=barras, faixa=f0),
-            _cartao("Clientes visitados", str(round(212 * f)), "no mês", uf_bars=barras, faixa=f0),
-            _cartao("Km por cliente", "14,2", "média do mês", uf_bars=barras, faixa=f0)]
-    abas = {"resultado": _aba("res", "Painel · resultado", res), "produtividade": _aba("prod", "Painel · produtividade", prod),
-            "por_dia_util": _aba("du", "Painel · por dia útil", [_cartao("Faturamento por DU", v(8.7 * 6), uf_bars=barras)])}
-    for a in abas.values():
+def _cnt(n: float) -> str:
+    return str(int(round(n)))
+
+
+def _dec(x: float) -> str:
+    return f"{x:.1f}".replace(".", ",")
+
+
+def _tom(p: float) -> str:
+    return "ok" if p >= 100 else ("atencao" if p >= 80 else "alerta")
+
+
+def _var(p: float) -> str:
+    return f"{'+' if p >= 0 else '-'}{abs(p):.0f}%"
+
+
+def _mk(titulo, fmt, total, vals, *, sem_pct=False, leg, pcts=None, aneis=(), aneis_uf=None, faixa=(), leg_barras="", fx_fmt=None):
+    """Um cartão da BAP (com barras por estado) e os 3 cartões por estado (sem barras), no formato do PC.
+    `vals` = valor de cada estado (soma = total); `pcts` = % da meta de cada estado (None = só a participação no total);
+    `faixa` = [(rótulo, variação %, valor anterior)]."""
+    ff = fx_fmt or fmt
+    fx = lambda k: [[r, _var(v), "ok" if v >= 0 else "alerta", ff(a * k)] for r, v, a in faixa]
+    barras = [[u, vals[u], fmt(vals[u]), ("" if sem_pct else f"{pcts[u]:.0f}%" if pcts else f"{vals[u] * 100 / total:.0f}%"),
+               (_tom(pcts[u]) if pcts else "")] for u in UFS]
+    bap = _cartao(titulo, fmt(total), leg, aneis, uf_bars=barras, faixa=fx(1))
+    bap["estados"]["legenda"] = leg_barras
+    ufs = {}
+    for u in UFS:
+        k = vals[u] / total
+        an = [(r, p, s) for r, p, s in (aneis_uf(u) if aneis_uf else [])]
+        c = _cartao(titulo, fmt(vals[u]), leg, an, faixa=fx(k))
+        c["estados"] = None
+        ufs[u] = c
+    return bap, ufs
+
+
+def _rrm(fechado: bool, com_uf: bool) -> dict:
+    """As 3 abas RRM da BAP inteira. Fechado: sem anel MTD, sem "proj." e sem "projeção"; a legenda vem do PC
+    ("real ÷ meta"); as comparações são com set/ago/jul (nas 3 abas). `com_uf`: os recortes por estado do PC."""
+    k = 1.41 if fechado else 1.0                  # visitas do mês fechado (22 DU) x até agora (19 DU)
+    cmp3 = (("set", 4, 1420), ("ago", -3, 1530), ("jul (bench.)", -6, 1570)) if fechado else \
+           (("out", 3, 1440), ("set", -4, 1540), ("jul (bench.)", -6, 1570))
+    lb_res = "atingimento da meta do mês (real ÷ meta)" if fechado else "atingimento da meta do mês (projeção ÷ meta)"
+    fat_v = {"AM": 640.0, "MA": 535.0, "PA": 305.0} if fechado else {"AM": 650.0, "MA": 520.0, "PA": 310.0}
+    fat_p = {"AM": 102, "MA": 97, "PA": 86} if fechado else {"AM": 104, "MA": 96, "PA": 78}
+    fat = _mk("Faturamento líquido" if fechado else "Faturamento líquido · proj.", _brl, 1480.0, fat_v,
+              leg="real ÷ meta" if fechado else "projeção do mês", pcts=fat_p, leg_barras=lb_res, faixa=cmp3,
+              aneis=[("MÊS", 98.7, "R$ 1,50 mi")] if fechado else [("MTD", 68.0, "R$ 1,02 mi"), ("MÊS", 98.7, "R$ 1,50 mi")],
+              aneis_uf=lambda u: [("MÊS", fat_p[u], _brl(fat_v[u] * 100 / fat_p[u]))])
+    pos_v = {"AM": 69.0, "MA": 55.0, "PA": 34.0}
+    pos_p = {"AM": 101, "MA": 95, "PA": 92}
+    pos = _mk("Positivação", _cnt, 158.0, pos_v, leg="real ÷ meta" if fechado else "projeção do mês", pcts=pos_p, leg_barras=lb_res,
+              faixa=(("set", 2, 155), ("ago", -1, 160), ("jul (bench.)", -4, 165)) if fechado else (("out", 2, 155), ("set", -1, 160), ("jul (bench.)", -4, 165)),
+              aneis=[("MÊS", 97.0, "163")] if fechado else [("MTD", 69.0, "112"), ("MÊS", 97.0, "163")],
+              aneis_uf=lambda u: [("MÊS", pos_p[u], _cnt(pos_v[u] * 100 / pos_p[u]))])
+    ped_v = {"AM": 75.0, "MA": 60.0, "PA": 36.0}
+    ped = _mk("Pedidos faturados" if fechado else "Pedidos faturados · proj.", _cnt, 171.0, ped_v,
+              leg="real do mês" if fechado else "projeção do mês", pcts={"AM": 103, "MA": 94, "PA": 88}, leg_barras=lb_res,
+              faixa=(("set", 5, 163), ("ago", 1, 169), ("jul (bench.)", -2, 174)) if fechado else (("out", 5, 163), ("set", 1, 169), ("jul (bench.)", -2, 174)))
+    fx_p = (("set", 3, 425), ("ago", -2, 447), ("jul (bench.)", -9, 481)) if fechado else (("out", 3, 296), ("set", -2, 316), ("jul (bench.)", -9, 340))
+    vis = _mk("Visitas", _cnt, 310.0 * k, {u: v * k for u, v in {"AM": 140.0, "MA": 100.0, "PA": 70.0}.items()}, leg="real do mês",
+              leg_barras="participação no total da BAP", faixa=fx_p, aneis=[("MÊS", 70.5 * k if k == 1 else 99.5, _cnt(440 * k))],
+              aneis_uf=lambda u: [("MÊS", 70.5, _cnt({"AM": 200, "MA": 140, "PA": 100}[u]))])
+    dd = 19 if not fechado else 22
+    vdu = _mk("Visitas por dia útil", _dec, 310.0 * k / dd, {u: v * k / dd for u, v in {"AM": 140.0, "MA": 100.0, "PA": 70.0}.items()},
+              leg="média do mês", leg_barras="participação no total da BAP", faixa=(("set", 2, 15.9), ("ago", -1, 16.4), ("jul (bench.)", -8, 17.7)) if fechado else (("out", 2, 15.9), ("set", -1, 16.4), ("jul (bench.)", -8, 17.7)), fx_fmt=_dec)
+    cli = _mk("Clientes visitados", _cnt, 212.0 * k, {u: v * k for u, v in {"AM": 96.0, "MA": 70.0, "PA": 46.0}.items()}, leg="no mês",
+              leg_barras="participação no total da BAP", faixa=(("set", 1, 210), ("ago", -2, 216), ("jul (bench.)", -6, 226)) if fechado else (("out", 1, 210), ("set", -2, 216), ("jul (bench.)", -6, 226)))
+    km = _mk("Km por cliente", _dec, 14.2, {"AM": 12.1, "MA": 15.8, "PA": 17.0}, leg="média por cliente visitado", sem_pct=True,
+             leg_barras="participação no total da BAP", faixa=(("set", -1, 14.3), ("ago", 2, 13.9), ("jul (bench.)", 5, 13.5)) if fechado else (("out", -1, 14.3), ("set", 2, 13.9), ("jul (bench.)", 5, 13.5)), fx_fmt=_dec)
+    du = _mk("Faturamento por DU", _brl, 1480.0 / 21, {u: v / 21 for u, v in fat_v.items()}, leg="média por dia útil do mês",
+             leg_barras="participação no total da BAP", faixa=(("set", 4, 66), ("ago", -3, 71), ("jul (bench.)", -6, 75)) if fechado else (("out", 3, 69), ("set", -4, 73), ("jul (bench.)", -6, 75)))
+    sub = ("visão absoluta · outubro fechado (22 dias úteis) · variação × mês anterior" if fechado
+           else "visão absoluta · novembro até 27/11 (19 de 21 dias úteis) · variação × mês fechado")
+    spec = (("resultado", "res", "Painel · resultado", [fat, pos, ped]),
+            ("produtividade", "prod", "Painel · produtividade", [vis, vdu, cli, km]),
+            ("por_dia_util", "du", "Painel · por dia útil", [du]))
+    abas = {}
+    for chave, vk, tit, cards in spec:
+        a = _aba(vk, tit, [c[0] for c in cards])
         d = a["painel"]["blocos"][0]["dados"]
-        d["sub"] = {d_k: sub for d_k in d["sub"]}
+        d["sub"] = {vk: sub}
+        d["dados_ate"] = "2026-10-31" if fechado else "2026-11-27"
         if fechado:
-            d.update(comp="2026-10", mes=10, dados_ate="2026-10-31")
-        else:
-            d["dados_ate"] = "2026-11-27"
-    if com_uf and not sup and not fechado:     # estado: visões prontas do PC (3 estados)
-        for chave in ("resultado", "produtividade"):
-            vis = "res" if chave == "resultado" else "prod"
-            cs = abas[chave]["painel"]["blocos"][0]["dados"][vis]
-            abas[chave]["recortes"] = {"uf": {uf: {"cartoes": [_sem_estados(deepcopy(c)) for c in cs]} for uf in ("AM", "MA", "PA")}}
+            d.update(comp="2026-10", mes=10)
+        if com_uf:
+            a["recortes"] = {"uf": {u: {"cartoes": [c[1][u] for c in cards]} for u in UFS}}
+        abas[chave] = a
     return abas
 
 
@@ -100,14 +147,23 @@ def pacote() -> dict:
     p = pacote_completo()
     p["gerado_em"] = "2026-11-30T06:40:00-04:00"
     rel = p["relatorios"]["vc_painel"]
+    for pn in rel["paineis"].values():                       # dado inventado mais realista: gráficos em R$ mil, % com 1 casa
+        for blocos in [pn.get("painel", {}).get("blocos", [])] + [r.get("painel", {}).get("blocos", []) for r in (pn.get("recortes") or {}).values()]:
+            for b in blocos:
+                for sr in (b.get("grafico") or {}).get("series", []):
+                    sr["valores"] = [x * 20000.0 for x in sr["valores"]]
+                for c in b.get("colunas") or []:
+                    if c["tipo"] == "pct":
+                        c["tipo"] = "pct1"
     base_p = rel["paineis"]
-    rel["abas"] = _rrm(1.0, False, False, True)
+    rel["rotulo"] = "NOV/2026"
+    rel["abas"] = _rrm(False, True)
     _kpis_export(rel["abas"])
     rel["supervisores"] = SUPS
     fs = dict(zip(SUPS, (0.45, 0.35, 0.2)))
     rel["por_supervisor"] = {s: {"paineis": _escala(base_p, f, True)} for s, f in fs.items()}   # sem `abas`: o RRM é da BAP inteira
-    ant = {"ano": 2026, "mes": 10, "fechado": True, "montado_em": "2026-11-30T06:12:00-04:00", "titulo": "Painel Executivo · OUT/2026", "abas": _rrm(1.0, True, False, False),
-           "paineis": _escala(base_p, 0.9), "supervisores": SUPS}
+    ant = {"ano": 2026, "mes": 10, "fechado": True, "rotulo": "OUT/2026", "montado_em": "2026-11-30T06:12:00-04:00",
+           "abas": _rrm(True, True), "paineis": _escala(base_p, 0.9), "supervisores": SUPS}
     _kpis_export(ant["abas"])
     ant["por_supervisor"] = {s: {"paineis": _escala(base_p, 0.9 * f, True)} for s, f in fs.items()}
     rel["mes_anterior"] = ant
@@ -121,14 +177,16 @@ def main(saida: Path) -> None:
                ("admin", "/painel?aba=resultado&sup=1"),                         # p3: aba da BAP inteira com supervisor (aviso) e rodapé fixo
                ("admin", "/painel?aba=produtividade&mes=ant"),                   # p4: 4 cartões, última linha esticada
                ("admin", "/painel?aba=resultado&uf=AM"),                         # p5: estado escolhido (supervisor sem uso)
-               ("admin", "/painel/exportar?aba=faturamento&sup=1")]              # o Excel: aba Faturamento, supervisor, mês corrente
+               ("admin", "/painel/exportar?aba=faturamento&sup=1"),
+               ("admin", "/painel/exportar?aba=resultado&mes=ant&uf=AM")]              # o Excel: aba Faturamento, supervisor, mês corrente
     bruto: list = []
     pgs = simular_farol.paginas(pacote(), pedidos, bruto=bruto)
     for i, (st, html) in enumerate(pgs[:5], 1):
         assert st == 200, (i, st)
         (saida / f"p{i}.html").write_text(html, encoding="utf-8")
-    assert pgs[5][0] == 200
+    assert pgs[5][0] == 200 and pgs[6][0] == 200
     (saida / "painel_executivo_exemplo.xlsx").write_bytes(bruto[5])
+    (saida / "painel_executivo_exemplo_mes_fechado.xlsx").write_bytes(bruto[6])
     print("ok", saida)
 
 

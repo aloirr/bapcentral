@@ -846,7 +846,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 @media(min-width:701px){.bc3-filtros{flex:none}}
 .bc3-sel select{background-color:var(--c-00000026);color:var(--branco);border:0;border-radius:8px;min-height:30px;padding:3px 10px;font-family:inherit;font-size:12px;font-weight:600;line-height:1.2;max-width:230px;cursor:pointer}
 .bc3-sel select option{color:var(--texto);background:var(--cartao)}
-.bc3-faixa .bc3-selo.ok{color:var(--faixa-ok);background:var(--c-00000026);border-color:transparent;margin:0;font-size:11px}
+.bc3-sel select:disabled{opacity:.55;cursor:default}
+.bc3-faixa .bc3-selo.ok{color:var(--faixa-ok);background:var(--c-00000026);border-color:transparent;margin:0;font-size:12px}
 .bc3-rodape{position:fixed;inset:auto 0 0 var(--lateral);z-index:20;display:flex;gap:8px;align-items:center;padding:.6rem 24px calc(.6rem + env(safe-area-inset-bottom));border-top:1px solid var(--borda);background:var(--cartao)}
 .bc3-rodape .bc3-bt{min-height:var(--alvo);text-decoration:none}
 main.bc3-corpo.painel-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 1.4rem + env(safe-area-inset-bottom))}
@@ -855,7 +856,9 @@ main.bc3-corpo.painel-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 1
 .rrm>.rc:last-child:nth-child(3n+1){grid-column:1/-1}
 .rrm>.rc:nth-last-child(2):nth-child(3n+1),.rrm>.rc:last-child:nth-child(3n+2){grid-column:span 3}
 @media(max-width:1100px){.rrm{grid-template-columns:repeat(2,minmax(0,1fr))}.rrm>.rc,.rrm>.rc:nth-last-child(2):nth-child(3n+1),.rrm>.rc:last-child:nth-child(3n+2){grid-column:span 1}.rrm>.rc:last-child:nth-child(odd){grid-column:1/-1}}
-@media(max-width:700px){.bc3-filtros{margin-left:0;justify-content:flex-start;width:100%;margin-top:8px}.bc3-filtros .bc3-uf{margin:0}.bc3-sel select{min-height:var(--alvo);max-width:none}.bc3-sel{flex:1 1 100%}.bc3-sel select{width:100%}
+@media(max-width:700px){.bc3-filtros{margin:8px 0 0;width:100%;flex-direction:column;align-items:stretch;gap:8px}.bc3-filtros>*{width:100%;margin:0}
+  .bc3-filtros .bc3-uf{display:flex}.bc3-filtros .bc3-uf a{flex:1;justify-content:center}.bc3-sel select{min-height:var(--alvo);max-width:none;width:100%}
+  .painel-corpo .bc3-faixa .bc3-ks{min-height:0}
   .rrm{grid-template-columns:1fr}.rrm>.rc,.rrm>.rc:last-child:nth-child(odd){grid-column:auto}
   .bc3-rodape{left:0;padding-inline:14px}.bc3-rodape .bc3-bt{flex:1 1 100%;justify-content:center}main.bc3-corpo.painel-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 1.6rem + env(safe-area-inset-bottom))}}
 /* T-0039: no PC a grade de gráficos e tabelas também enche a largura: a última linha estica (3 por linha; 1 sobra = largura toda; 2 sobram = metade cada) */
@@ -865,3 +868,6 @@ main.bc3-corpo.painel-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 1
   body.uma-tela .painel-corpo .graficos>.graf-larga,body.uma-tela .painel-corpo .graficos>.graf:last-child:nth-child(3n+1){grid-column:1/-1}
   body.uma-tela .painel-corpo .graficos>.graf:nth-last-child(2):nth-child(3n+1),body.uma-tela .painel-corpo .graficos>.graf:last-child:nth-child(3n+2){grid-column:span 3}
 }
+/* T-0039: no estado escolhido os cartões têm a altura do conteúdo (sem miolo vazio) */
+body.uma-tela .painel-corpo .rrm-recorte{align-content:start}
+body.uma-tela .painel-corpo .rrm-recorte>.rc{align-self:start}

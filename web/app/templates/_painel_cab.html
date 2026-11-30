@@ -6,20 +6,23 @@
 <header class="bc3-faixa">
   <div class="bc3-tt">
     <h1>Painel Executivo{% if tela and tela.como_ler %}<span class="bc3-info" tabindex="0" role="note" title="{{ tela.como_ler }}" aria-label="Como ler: {{ tela.como_ler }}">ⓘ</span>{% endif %}</h1>
-    {% if vi and vi.fechado %}<span class="bc3-selo ok" title="Mês fechado: sem hoje e sem projeção (RN-GER-007)">Mês fechado · {{ vi.mes_ant_rot }}{% if du %} · {{ du.split(" · ")[0] }}{% endif %}</span>
+    {# mês fechado: a faixa mostra o carimbo da MONTAGEM do mês anterior (o aviso da hora vai no title) e o selo curto; o mês já está no seletor #}
+    {% if vi and vi.fechado %}{% call quando(vi.montado_iso or gerado_em, vi.aviso_hora) %} · <span class="bc3-selo ok" title="Mês fechado: sem hoje e sem projeção (RN-GER-007)">Fechado{% if du %} · {{ du.split(" · ")[0] }}{% endif %}</span>{% endcall %}
     {% else %}{% call quando(gerado_em, sub_painel) %}{% if du %} · {{ du }}{% endif %}{% endcall %}{% endif %}
     {{ selo_velho(desatualizado) }}
-    {# T-0039: mês, supervisor e estado juntos, no lugar dos filtros de antes; supervisor e estado são exclusivos #}
+    {# T-0039: mês, supervisor e estado juntos, no lugar dos filtros de antes. Exclusivos nos dois sentidos: com supervisor o estado some;
+       com estado o supervisor fica neutro e desligado #}
     <div class="bc3-filtros">
-      {% if vi and vi.tem_mes %}<nav class="bc3-uf" aria-label="Mês (o anterior é o mês fechado)">
+      {% if vi and vi.tem_mes %}<nav class="bc3-uf" aria-label="Mês">
         <a href="{{ purl(mes='') }}" class="{{ 'on' if not vi.fechado }}">{{ vi.mes_atual_rot }}</a><a href="{{ purl(mes='ant') }}" class="{{ 'on' if vi.fechado }}">{{ vi.mes_ant_rot }}</a>
       </nav>{% endif %}
-      {% if vi and vi.sups %}<form method="get" action="/painel" class="bc3-sel">
+      {% if vi and vi.sups %}<form method="get" action="/painel" class="bc3-sel{{ ' off' if uf }}">
         <input type="hidden" name="aba" value="{{ aba }}">{% if vi.mes %}<input type="hidden" name="mes" value="{{ vi.mes }}">{% endif %}
-        <select name="sup" data-auto aria-label="Supervisor"><option value="">Todos os supervisores</option>{% for s in vi.sups %}<option value="{{ loop.index0 }}"{{ ' selected' if s == vi.sup }}>{{ s }}</option>{% endfor %}</select>
+        <select name="sup" data-auto aria-label="Supervisor"{{ ' disabled title="Com estado escolhido, o supervisor fica desligado"'|safe if uf }}><option value="">Todos os supervisores</option>{% if not uf %}{% for s in vi.sups %}<option value="{{ loop.index0 }}"{{ ' selected' if s == vi.sup }}>{{ s }}</option>{% endfor %}{% endif %}</select>
         <noscript><button type="submit" class="bc3-bt">Aplicar</button></noscript>
       </form>{% endif %}
-      {% if filtro_ufs %}{{ filtro_uf(purl(uf=''), filtro_ufs, uf) }}
+      {% if vi and vi.sup %}{# supervisor escolhido: o seletor de estado fica escondido #}
+      {% elif filtro_ufs %}{{ filtro_uf(purl(uf=''), filtro_ufs, uf) }}
       {% elif ufs_off %}{{ filtro_uf_off(ufs_off) }}{% endif %}
     </div>
   </div>

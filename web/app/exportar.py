@@ -72,18 +72,22 @@ def _nome_aba(nome: str, usados: set) -> str:
     return n
 
 
-def _celula_xlsx(ref: str, v, tipo: str, estilo_txt: int = 0) -> str:
+_TOTAL_VERDE = {2: 10, 3: 11, 4: 12, 5: 13, 6: 14, 7: 15}      # estilo da coluna -> o mesmo com negrito e fundo verde-claro
+
+
+def _celula_xlsx(ref: str, v, tipo: str, estilo_txt: int = 0, verde: bool = False) -> str:
     if v is None or v == "":
-        return ""
+        return f'<c r="{ref}" s="{estilo_txt}"/>' if verde else ""
     if tipo in ("data", "dia") and isinstance(v, str) and RE_DATA.match(v):
         try:
             d = (date.fromisoformat(v) - EXCEL_EPOCA).days
-            return f'<c r="{ref}" s="7"><v>{d}</v></c>'
+            return f'<c r="{ref}" s="{15 if verde else 7}"><v>{d}</v></c>'
         except ValueError:
             pass
     n = _num(v)
     if tipo in _NUM and n is not None:
-        return f'<c r="{ref}" s="{_FMT.get(tipo, 6)}"><v>{n!r}</v></c>'
+        e = _FMT.get(tipo, 6)
+        return f'<c r="{ref}" s="{_TOTAL_VERDE[e] if verde else e}"><v>{n!r}</v></c>'
     txt = escape(_CTRL.sub("", str(v)))
     return f'<c r="{ref}" t="inlineStr" s="{estilo_txt}"><is><t xml:space="preserve">{txt}</t></is></c>'
 
@@ -107,7 +111,8 @@ def _folha(t: dict) -> str:
         r += 1
     if t.get("total"):
         xs.append(f'<row r="{r}">' + "".join(
-            _celula_xlsx(_ref(j, r), v, cols[j][1], 8) for j, v in enumerate(t["total"])) + "</row>")
+            _celula_xlsx(_ref(j, r), v, cols[j][1], 9 if t.get("total_verde") else 8, bool(t.get("total_verde")))
+            for j, v in enumerate(t["total"])) + "</row>")
         r += 1
     ultima = _ref(max(len(cols) - 1, 0), max(r - 1, 1))
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -128,11 +133,12 @@ _ESTILOS = (
     '<fonts count="3"><font><sz val="10"/><name val="Calibri"/></font>'
     '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
     '<font><b/><sz val="10"/><name val="Calibri"/></font></fonts>'
-    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
-    f'<fill><patternFill patternType="solid"><fgColor rgb="{marca.argb_xlsx(marca.VERDE_ESCURO)}"/></patternFill></fill></fills>'
+    '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+    f'<fill><patternFill patternType="solid"><fgColor rgb="{marca.argb_xlsx(marca.VERDE_ESCURO)}"/></patternFill></fill>'
+    f'<fill><patternFill patternType="solid"><fgColor rgb="{marca.argb_xlsx(marca.TOKENS["--verde-claro"])}"/></patternFill></fill></fills>'
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    '<cellXfs count="9"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    '<cellXfs count="16"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
     '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
     '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
@@ -140,7 +146,15 @@ _ESTILOS = (
     '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
-    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    # T-0039: linha TOTAL do Excel do Painel: negrito, fundo verde-claro do manual, mesmo formato de número da coluna
+    '<xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="164" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="165" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="166" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="3" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="4" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="167" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/></cellXfs>'
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
 
 
@@ -189,10 +203,14 @@ def xlsx(tabelas: list[dict]) -> bytes:
 
 # ------------------------------------------------------------------ Painel Executivo (T-0039, simulação)
 _SIT = {"ok": "BOM", "atencao": "ATENÇÃO", "alerta": "RUIM"}
+# Textos do §10.7.6 do contrato (uma constante só, usada na tela e no cabeçalho do Excel)
+AVISO_FILTRO_NAO_VALE = "BAP inteira: o filtro não vale nesta aba."
+AVISO_MES_ANTERIOR_HORA = "Mês anterior montado às {hora}."
 
 
 def _tab_xlsx(titulo: str, cols: list, linhas: list, total=None, topo=None) -> dict:
-    return {"titulo": titulo, "cols": cols, "linhas": linhas, "total": total, "textos": [], "centavos": False, "topo": topo or []}
+    return {"titulo": titulo, "cols": cols, "linhas": linhas, "total": total, "textos": [], "centavos": False, "topo": topo or [],
+            "total_verde": True}
 
 
 def painel_para_xlsx(rel: dict, aba: str, vi: dict, uf: str, gerado_em: str = "") -> list[dict]:
@@ -201,10 +219,11 @@ def painel_para_xlsx(rel: dict, aba: str, vi: dict, uf: str, gerado_em: str = ""
     rrm = (rel.get("abas") or {}).get(aba)
     pn = (rel.get("paineis") or {}).get(aba)
     a = rrm or pn or {}
-    mes = f"{vi['mes_ant_rot']} (fechado)" if vi["fechado"] else vi["mes_atual_rot"]
+    mes = f"{vi['rotulo_ant']} (fechado)" if vi["fechado"] else vi["rotulo"]
     segue = bool(vi["sup"]) and aba in ("resumo", "faturamento", "volume", "positivacao", "itens", "markup")   # as abas que seguem o supervisor
-    filtro = f"Supervisor: {vi['sup']}" if segue else ("BAP inteira (o filtro não vale nesta aba)" if vi["sup"] else (f"Estado: {uf}" if uf else "BAP inteira"))
-    topo = [a.get("titulo", aba), f"Mês: {mes}", filtro, f"Dados do PC de: {gerado_em}"]
+    filtro = f"Supervisor: {vi['sup']}" if segue else (AVISO_FILTRO_NAO_VALE if vi["sup"] else (f"Estado: {uf}" if uf else "BAP inteira"))
+    topo = [f"{marca.EMPRESA} · Painel Executivo · {str(a.get('titulo', aba)).replace('Painel · ', '').capitalize()}",
+            f"Mês: {mes}", filtro, f"Dados do PC de: {gerado_em}"]
     fonte = ((pn or {}).get("recortes") or {}).get(uf) if (uf and pn) else None
     fonte = fonte or a
     tabs = []

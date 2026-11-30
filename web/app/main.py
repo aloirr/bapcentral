@@ -346,11 +346,16 @@ def criar_app() -> FastAPI:
                 if k in ps and isinstance(corpos.get(k), dict):
                     ps[k] = {**{x: y for x, y in ps[k].items() if x not in ("recortes", "kpis", "painel")}, **corpos[k]}
             vis = {**base, "paineis": ps}
+        def curto(r):                                    # "NOV/2026" -> "Nov/26" (o `rotulo` vem do robô, contrato §10.14.1)
+            r = str(r or "")
+            return f"{r[:1]}{r[1:3].lower()}/{r[-2:]}" if len(r) == 8 and r[3] == "/" else ""
+        hora = fmt_manaus(ma.get("montado_em"))[-5:].replace(":", "h") if ma and fechado and ma.get("montado_em") else ""
         info = {"sups": sups, "sup": sup_nome, "sup_i": sup_i, "mes": "ant" if fechado else "", "fechado": fechado,
-                "tem_mes": bool(ma), "mes_ant_rot": (f"{MES3[ma['mes']].capitalize()}/{str(ma['ano'])[2:]}" if ma else ""),
-                "mes_atual_rot": (f"{MES3[rel['mes']].capitalize()}/{str(rel['ano'])[2:]}" if rel.get("mes") else "Atual"),
-                "montado": (fmt_manaus(ma.get("montado_em"))[-5:].replace(":", "h") if ma and fechado and ma.get("montado_em") else ""),
+                "tem_mes": bool(ma), "mes_ant_rot": curto((ma or {}).get("rotulo")) or "Mês anterior",
+                "mes_atual_rot": curto(rel.get("rotulo")) or "Mês atual",
+                "rotulo": str(rel.get("rotulo") or "Mês atual"), "rotulo_ant": str((ma or {}).get("rotulo") or ""),
                 "montado_iso": (ma.get("montado_em") if ma and fechado else ""),
+                "aviso_hora": (exportar.AVISO_MES_ANTERIOR_HORA.format(hora=hora) if hora else ""),
                 "ano_mes": (f"{base['ano']}-{base['mes']:02d}" if base.get("ano") and base.get("mes") else "")}
         return vis, info
 
@@ -360,23 +365,18 @@ def criar_app() -> FastAPI:
         rel, vi = visao_painel(ind.farol(PAINEL_RID), sup, mes)
 
         def pg(**kw):
-            ufs_base = []
-            if vi["sup"]:                                    # supervisor e estado são exclusivos: o estado fica desligado
+            if vi["sup"]:                                    # supervisor e estado são exclusivos: com supervisor o estado SOME
                 kw["filtros"] = None
                 kw["uf"] = ""
-                ufs_base = kw.get("ufs_off") or sorted({u for q in render.localizar_paineis(base_rel) for u in q["ufs"]}
-                                                       | {u for a in render.localizar_abas(base_rel) for u in render.filtros(a)["ufs"]})
-                kw["ufs_off"] = ufs_base
+                kw["ufs_off"] = []
             q0 = {"uf": kw.get("uf", ""), "sup": vi["sup_i"], "mes": vi["mes"]}
 
             def purl(**o):
                 q = {"aba": kw.get("aba", aba), **q0, **o}
                 return "/painel?" + urlencode({k: v for k, v in q.items() if v})
             ex = urlencode({k: v for k, v in {"aba": kw.get("aba", aba), **q0}.items() if v})
-            kw["aviso_sup"] = bool(vi["sup"]) and kw.get("aba", aba) not in PAINEIS_SUP
+            kw["aviso_sup"] = exportar.AVISO_FILTRO_NAO_VALE if (vi["sup"] and kw.get("aba", aba) not in PAINEIS_SUP) else ""
             return pagina(request, "painel.html", vi=vi, purl=purl, exportar_url="/painel/exportar?" + ex, **kw)
-        base_rel = ind.farol(PAINEL_RID) or {}
-        base_rel = (base_rel.get("mes_anterior") if vi["fechado"] else base_rel) or {}
         abas = render.localizar_abas(rel) if rel else []
         paineis = render.localizar_paineis(rel) if rel else []     # T-0022: as outras 9 abas do PC
         if not abas and not paineis:
