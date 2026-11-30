@@ -230,21 +230,6 @@ _D3 = HOJE - timedelta(days=3)
 _INDICE_RETENTATIVA = {_ymd(ONTEM): _fechado(ONTEM), _ymd(_D3): _fechado(_D3, erros=2, refeito=False)}
 
 
-def test_RN_VIS_009_agenda_desligada_no_trabalho_e_ignorada():
-    assert agenda.deve_rodar(_agora(9), _trab(agenda="desligada")) == "agenda"
-
-
-def test_RN_VIS_009_pedido_roda_mesmo_com_agenda_desligada():
-    assert agenda.deve_rodar(_agora(9), _trab(agenda="desligada", pedido=dict(_PEDIDO_ONTEM))) == "pedido"
-
-
-def test_RN_VIS_009_retentativa_roda_mesmo_com_agenda_desligada():
-    """Ontem fechado (sem agenda) e 3 dias atrás baixado pela nuvem com vendedor faltando, não refeito."""
-    t = _trab(agenda="desligada", indice=_INDICE_RETENTATIVA)
-    assert agenda.deve_rodar(_agora(9), t) == "retentativa"
-    assert agenda.dias_da_rodada("retentativa", t, HOJE) == [_D3]
-
-
 @pytest.mark.parametrize("extra,esperado", [
     ({}, "agenda"), ({"pedido": _PEDIDO_ONTEM}, "pedido"), ({"indice": _INDICE_RETENTATIVA}, "retentativa"),
     ({"diagnostico": {"estado": "pendente"}}, "diagnostico"), ({"diagnostico": {"estado": "falhou"}}, None),
