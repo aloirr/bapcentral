@@ -163,7 +163,7 @@ Ordem das conferências na concessão (depois do 400 de formato): rodada ativa (
 | `null` (concessão dada, sem `progresso` ainda), `login`, `inicio` | 1 |
 | `maxgestao`, `menu` | 2 |
 | `filtros` | 3 |
-| `grade`, `espelho`, `salvar` (`feitos` de 0 a 2) | 4 |
+| `grade`, `espelho`, `salvar` (`feitos` de 0 a 2), `envio` (o diagnóstico não envia lote; está aqui para a tabela e o `PASSO_DA_FASE` da web dizerem o mesmo) | 4 |
 | `filtro` | 5 |
 | — (o `fim` chegou) | 6, fechado pelo `fim` |
 
@@ -363,7 +363,7 @@ A nuvem **não tira print** em nenhum caso. O código e a fase bastam; a investi
   - `{c}`: a coluna;
   - `{t}`: "Tentamos de novo às HHhMM." ou "Tente mais tarde.".
 - **`STATUS_DO_CODIGO`** sai do `CODIGOS`. O `status` de cada código tem de ser o da tabela acima (teste).
-- **"Situação"**, a palavra que a tela mostra no lugar do código: `SITUACAO` (`ok` → "Em dia", `parcial` → "Parcial", `erro` → "Erro"), com a cor de `SITUACAO_COR`. Com `pausado`, a situação é "Pausado"; durante a rodada, "Baixando".
+- **"Situação"**, a palavra que a tela mostra no lugar do código: `SITUACAO` (`ok` → "Em dia", `parcial` → "Parcial", `erro` → "Erro"), com a cor de `SITUACAO_COR`. Com `pausado`, a situação é "Pausado"; durante a rodada, o mesmo vocabulário do bloco "Agora" (§4.5; RN-VIS-010).
 - **O código** (e a `fase`, quando houver) aparece pequeno, "para o suporte". É a decisão 6 B: o código no lugar do print.
 - **`TETO_DIA`:** no bloco "Agora" e na nota dos botões, com `TRAVADO["teto"]` (§4.5).
 - O `NADA_A_FAZER` aparece na lista de rodadas (texto em `CODIGOS`; no pedido sem dia, com o período): é assim que o pedido sem dia mostra por que saiu da fila.
