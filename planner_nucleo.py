@@ -1524,11 +1524,9 @@ def zonas_da_equipe(cfg: dict, cod_supervisor: str) -> set:
     cod = texto(cod_supervisor)
     if not cod:
         return set()
-    equipe = {p["cod_protheus"] for p in cfg.get("pessoas") or []
-              if p.get("cargo") == "VENDEDOR" and p.get("ativo") is not False
-              and texto(p.get("responde_a")) == cod}
     return {z["id"] for z in cfg.get("zonas") or []
-            if equipe & set(vendedores_da_zona(z))}
+            if any(p["cod_protheus"] == cod for p in
+                   supervisores_pela_equipe(cfg, atendimento_da_zona(z)))}
 
 
 def supervisor_da_zona(cfg: dict, zona_id, exceto: str = "") -> dict:
@@ -1562,14 +1560,6 @@ def conflitos_de_zona_supervisor(cfg: dict, cod: str, zona_ids) -> list:
     return saida
 
 
-def segmentos_na_zona(z: dict, cod: str):
-    """Os segmentos do vendedor na zona ([] = todos); None se nao atende."""
-    for a in atendimento_da_zona(z):
-        if a.get("vendedor") == cod:
-            return list(a.get("segmentos") or [])
-    return None
-
-
 def zonas_do_vendedor(cfg: dict, cod: str) -> list:
     return [z for z in cfg["zonas"] if cod and cod in vendedores_da_zona(z)]
 
@@ -1593,39 +1583,155 @@ def vendedor_da_zona_para(z: dict, segmento: str) -> str:
 
 def segmentos_sem_vendedor(z: dict) -> list:
     """Os segmentos que ninguem atende nesta zona (vazio se alguem tem TODOS)."""
-    at = atendimento_da_zona(z)
-    if not at or any(not a.get("segmentos") for a in at):
-        return [] if at else list(SEGMENTOS)
-    cobertos = {_seg_norm(s) for a in at for s in a["segmentos"]}
-    return [s for s in SEGMENTOS if _seg_norm(s) not in cobertos]
+    return segmentos_livres_na_zona(z, "")
 
 
-def conflitos_de_atendimento(cfg: dict, cod: str, zona_ids, segmentos,
-                             ignorar=()) -> list:
-    """
-    O que impede o vendedor `cod` de atender estas zonas com estes
-    segmentos: outro vendedor ja tem o mesmo segmento na zona (ou os dois
-    ficariam com TODOS). Lista vazia = pode gravar.
-    """
-    nomes = {p["cod_protheus"]: p.get("nome", "") for p in cfg.get("pessoas") or []}
-    meus = {_seg_norm(s) for s in segmentos or []}
+def segmentos_livres_na_zona(z: dict, cod: str) -> list:
+    """Os segmentos (na ordem de SEGMENTOS) que nenhum OUTRO vendedor da
+    zona tem. Se outro vendedor da zona esta com TODOS (lista vazia),
+    devolve []."""
+    outros = [a for a in atendimento_da_zona(z)
+              if texto(a.get("vendedor")) and a.get("vendedor") != cod]
+    if any(not (a.get("segmentos") or []) for a in outros):
+        return []
+    tomados = {_seg_norm(s) for a in outros for s in a.get("segmentos") or []}
+    return [s for s in SEGMENTOS if _seg_norm(s) not in tomados]
+
+
+def conflitos_do_atendimento(atendimento: list) -> list:
+    """Mensagens (lista vazia = pode gravar) para o atendimento
+    [{vendedor, segmentos}] de UMA zona: o mesmo segmento com dois
+    vendedores; dois vendedores com TODOS; o mesmo vendedor duas vezes;
+    vendedor vazio."""
     msgs = []
-    for z in cfg["zonas"]:
-        if z["id"] not in set(zona_ids):
+    vistos = set()
+    todos = []
+    dono_do_segmento = {}
+    for a in atendimento or []:
+        quem = texto(a.get("vendedor"))
+        if not quem:
+            msgs.append("Há uma linha de vendedor sem vendedor escolhido.")
             continue
-        for a in atendimento_da_zona(z):
-            if a.get("vendedor") == cod or a.get("vendedor") in set(ignorar):
-                continue
-            outros = {_seg_norm(s) for s in a.get("segmentos") or []}
-            quem = f"{a['vendedor']} {nomes.get(a['vendedor'], '')}".strip()
-            if not meus and not outros:
-                msgs.append(f"{z.get('codigo', z['id'])}: {quem} ja atende TODOS "
-                            f"os segmentos - escolha os segmentos deste vendedor")
-            elif meus & outros:
-                comuns = [s for s in SEGMENTOS if _seg_norm(s) in meus & outros]
-                msgs.append(f"{z.get('codigo', z['id'])}: {', '.join(comuns)} "
-                            f"ja e de {quem}")
+        if quem in vistos:
+            msgs.append(f"O vendedor {quem} aparece duas vezes na zona.")
+            continue
+        vistos.add(quem)
+        segs = [s for s in a.get("segmentos") or [] if texto(s)]
+        if not segs:
+            todos.append(quem)
+        for s in segs:
+            chave = _seg_norm(s)
+            outro = dono_do_segmento.get(chave)
+            if outro and outro != quem:
+                msgs.append(f"{s} tem dois vendedores na zona: "
+                            f"{outro} e {quem}.")
+            else:
+                dono_do_segmento[chave] = quem
+    if len(todos) > 1:
+        msgs.append("Só um vendedor da zona pode ficar com TODOS os "
+                    f"segmentos: {', '.join(todos)}.")
     return msgs
+
+
+def supervisores_pela_equipe(cfg: dict, atendimento: list) -> list:
+    """Os supervisores (dicts de pessoa, ordem por nome, sem repetir) dos
+    vendedores ATIVOS do atendimento: o responde_a de cada um, quando o
+    chefe e SUPERVISOR. E a UNICA regra de "supervisor pela equipe"."""
+    achados = {}
+    for a in atendimento or []:
+        cod = texto(a.get("vendedor"))
+        if pessoa_por_codigo(cfg, cod).get("ativo") is False:
+            continue                  # vendedor inativo nao conta (cadeira vaga)
+        chefe = chefe_de(cfg, cod)
+        if chefe and chefe.get("cargo") == "SUPERVISOR":
+            achados[chefe["cod_protheus"]] = chefe
+    return sorted(achados.values(),
+                  key=lambda p: (texto(p.get("nome")), p["cod_protheus"]))
+
+
+def aplicar_zona(cfg: dict, zona_id: str, atendimento: list,
+                 supervisor: str = "") -> list:
+    """Grava na zona o atendimento (com _sincronizar_titular) e acerta o
+    pessoa.zonas_supervisor: tira a zona de todos os supervisores; se a
+    zona NAO tem supervisor pela equipe e `supervisor` veio, poe a zona so
+    nele (substitui o anterior; com equipe, o supervisor a mao e ignorado).
+    Antes de gravar, confere conflitos_do_atendimento. Se houver conflito,
+    NAO muda nada e devolve as mensagens. Sem conflito, devolve []."""
+    z = next((x for x in cfg.get("zonas") or [] if x.get("id") == zona_id),
+             None)
+    if z is None:
+        return [f"A zona {zona_id} não existe."]
+    novo = [{"vendedor": texto(a.get("vendedor")),
+             "segmentos": [s for s in a.get("segmentos") or [] if s]}
+            for a in atendimento or []]
+    msgs = conflitos_do_atendimento(novo)
+    if msgs:
+        return msgs
+    sup = texto(supervisor)
+    por_equipe = supervisores_pela_equipe(cfg, novo)
+    z["atendimento"] = novo
+    _sincronizar_titular(z)
+    for p in cfg.get("pessoas") or []:
+        if p.get("cargo") != "SUPERVISOR" or "zonas_supervisor" not in p:
+            continue
+        resto = [x for x in p["zonas_supervisor"] if x != zona_id]
+        if resto:
+            p["zonas_supervisor"] = resto
+        else:
+            p.pop("zonas_supervisor")
+    if sup and not por_equipe:
+        p = pessoa_por_codigo(cfg, sup)
+        if p:
+            p["zonas_supervisor"] = sorted(
+                set(p.get("zonas_supervisor") or []) | {zona_id})
+    return []
+
+
+def chaves_da_zona(cfg: dict, zona_id: str) -> list:
+    """TODAS as chaves de area gravadas no cfg para a zona (mesmo as que a
+    base atual nao tem), em ordem. So le o cfg."""
+    return sorted(c for c, z in (cfg.get("areas") or {}).items()
+                  if z == zona_id)
+
+
+def bairros_da_zona(cfg: dict, areas: list, zona_id: str) -> list:
+    """As areas da zona (cfg['areas'][chave] == zona_id), por cidade e
+    bairro."""
+    dono = cfg.get("areas") or {}
+    return sorted((a for a in areas or [] if dono.get(a["chave"]) == zona_id),
+                  key=lambda a: (a.get("cidade") or "", a.get("bairro") or "",
+                                 a.get("uf") or ""))
+
+
+def rotulo_cidade(area: dict, varias_ufs: bool) -> str:
+    """'Manaus' ou, quando a zona tem bairros de mais de uma UF,
+    'Manaus/AM'."""
+    nome = texto(area.get("cidade")).title()
+    uf = texto(area.get("uf")).upper()
+    return f"{nome}/{uf}" if varias_ufs and uf else nome
+
+
+def zonas_e_segmentos_por_pessoa(cfg: dict) -> tuple:
+    """({cod: 'Z-AM-01, Z-AM-02'}, {cod: 'AUTOPEÇAS, ...' ou 'TODOS'}): as
+    zonas (do supervisor: as da equipe e as da ficha dele) e os segmentos de
+    cada pessoa, tirados do cfg. Sem zona ou sem ser vendedor: '-'."""
+    cod_da_zona = {z["id"]: z.get("codigo", "") for z in cfg["zonas"]}
+    zonas_txt, segs_txt = {}, {}
+    for p in cfg["pessoas"]:
+        c = p["cod_protheus"]
+        minhas = zonas_do_vendedor(cfg, c)
+        codigos = [z.get("codigo", "") for z in minhas]
+        if p.get("cargo") == "SUPERVISOR":
+            codigos += [cod_da_zona.get(z, z) for z in
+                        set(p.get("zonas_supervisor") or [])
+                        | zonas_da_equipe(cfg, c)]
+        zonas_txt[c] = ", ".join(sorted(set(codigos))) or "-"
+        segs = {s for z in minhas for a in atendimento_da_zona(z)
+                if a["vendedor"] == c for s in a["segmentos"]}
+        segs_txt[c] = ("-" if p.get("cargo") != "VENDEDOR" or not minhas
+                       else rotulo_segmentos([s for s in SEGMENTOS
+                                              if s in segs]))
+    return zonas_txt, segs_txt
 
 
 def definir_atendimento(cfg: dict, cod: str, zona_ids, segmentos) -> None:
@@ -1729,10 +1835,6 @@ def limpar_excecoes(cfg: dict, clientes=None) -> int:
         if not reg:
             excecoes.pop(chave)
     return antes - len(excecoes)
-
-
-def areas_da_zona(cfg: dict, zona_id: str) -> list:
-    return sorted(c for c, z in cfg["areas"].items() if z == zona_id)
 
 
 def aplicar_area(cfg: dict, chaves, zona_id: str) -> None:
@@ -3141,11 +3243,6 @@ def chave_da_cidade(uf, cidade) -> str:
 SEMANAS_DA_ROTA = 6          # nenhum mes tem mais que seis semanas
 
 
-def semanas_do_mes(mes: str, feriados=None) -> list:
-    """[1, 2, 3, 4] - as semanas que o mes realmente tem."""
-    return sorted({d[2] for d in dias_do_mes(mes, feriados or [])})
-
-
 def rota_semanal_da_zona(zona: dict) -> dict:
     """
     A ROTA DA ZONA SEMANA A SEMANA:
@@ -3213,36 +3310,6 @@ def _rota_da_agenda_velha(zona: dict) -> dict:
         itens.sort(key=lambda it: (99 if it["dia"] is None else it["dia"],
                                    it["cidade"]))
     return rota
-
-
-def gravar_rota_semanal(zona: dict, rota: dict) -> dict:
-    """
-    Guarda a rota na zona e deixa a agenda antiga coerente com ela.
-
-    A agenda continua sendo escrita de proposito: ela e o que uma copia
-    mais velha do programa - ou qualquer leitura que ainda chame
-    dias_marcados_da_zona - vai encontrar. Nela cabe uma semana so por
-    cidade, entao fica a PRIMEIRA em que a cidade aparece.
-    """
-    limpa = {}
-    for sem, itens in (rota or {}).items():
-        lista = [{"cidade": it["cidade"],
-                  "dia": (None if it.get("dia") is None else int(it["dia"]))}
-                 for it in (itens or []) if it.get("cidade")]
-        if lista:
-            limpa[str(int(sem))] = lista
-    zona["rota_semanal"] = limpa
-    agenda = {}
-    for sem in sorted(limpa, key=int):
-        for it in limpa[sem]:
-            if it["cidade"] in agenda:
-                continue
-            marca = {"semana": int(sem)}
-            if it["dia"] is not None:
-                marca["dia"] = int(it["dia"])
-            agenda[it["cidade"]] = marca
-    zona["agenda"] = agenda
-    return limpa
 
 
 def dias_marcados_da_zona(zona: dict) -> dict:
