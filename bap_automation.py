@@ -7365,6 +7365,276 @@ def montar_por_uf_web(rid: str, rel, raiz, params: dict, hoje=None) -> dict:
     return saida
 
 
+# ---------------------------------------------------------------------------
+# (T-0039, contrato 10.14) Painel Executivo: filtro por supervisor e mes
+# anterior fechado. O robo so chama o `montar` com outros parametros; nenhuma
+# regra de calculo do Painel muda aqui. Regra 6: nome de supervisor nunca vai
+# a log (so a contagem).
+# ---------------------------------------------------------------------------
+WEB_PAINEL_POR_SUPERVISOR = True        # o por_supervisor do mes atual
+WEB_PAINEL_MES_ANTERIOR = True          # o mes anterior, 1 vez por dia (cache)
+WEB_PAINEL_EXTRA_LIMITE_S = 600         # trava: supervisores + mes anterior
+MAX_RECORTES_WEB = 30                   # = relatorios_nucleo.MAX_RECORTES
+_TODOS_RECORTE_WEB = "(todos)"          # = relatorios_nucleo.TODOS_RECORTE
+AVISO_SUPERVISOR_FORA = ("Filtro por supervisor fora desta atualização "
+                         "({motivo}). Veja no PC.")
+AVISO_MES_ANTERIOR_FORA = ("Mês anterior fora desta atualização "
+                           "({motivo}). Veja no PC.")
+AVISO_SUPERVISORES_CORTADOS = ("Filtro por supervisor só com os 30 primeiros. "
+                               "Veja os outros no PC.")
+ARQ_CACHE_MES_ANTERIOR_WEB = "painel_mes_anterior.json"
+# marca do cache do mes anterior: muda quando o formato do bloco muda
+WEB_PAINEL_MES_ANTERIOR_MARCA = "T0039-1"
+
+
+def _marca_cache_web() -> str:
+    """Funcao pura: marca + versao_contrato (marca diferente = refaz)."""
+    try:
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        v = int(getattr(_rn, "VERSAO_CONTRATO", 1))
+    except Exception:                                   # noqa: BLE001
+        v = 1
+    return f"{WEB_PAINEL_MES_ANTERIOR_MARCA}/c{v}"
+
+
+def _aviso_painel_web(aviso: str, motivo: str) -> str:
+    """Funcao pura: o aviso com o {motivo} (pacote grande | tempo | falha)."""
+    return aviso.replace("{motivo}", motivo)
+
+
+def _pasta_cache_web() -> Path:
+    """Pasta de cache do robo (fora do repositorio e da pasta de dados)."""
+    return Path(tempfile.gettempdir()) / "BAP_TOOLS_cache_web"
+
+
+def _supervisores_do_parametro_web(r, cortados=None) -> list:
+    """Funcao pura: as opcoes da caixa SUPERVISOR do PC, na ordem do PC, sem
+    '(todos)', sem repeticao; 1 a 60 caracteres, sem `_` no comeco; ate
+    MAX_RECORTES_WEB. '(SEM SUPERVISOR)' fica se o PC o lista."""
+    saida = []
+    for p in (r or {}).get("parametros") or []:
+        if isinstance(p, dict) and p.get("nome") == "SUPERVISOR":
+            for v in p.get("valores") or []:
+                v = v[0] if isinstance(v, (list, tuple)) and v else v
+                if not isinstance(v, str):
+                    continue
+                v = v.strip()
+                if (not v or v == _TODOS_RECORTE_WEB or len(v) > 60
+                        or v.startswith("_") or v in saida):
+                    continue
+                saida.append(v)
+            break
+    if len(saida) > MAX_RECORTES_WEB:
+        log.warning("Pacote web: %d supervisores no filtro; ficam os %d "
+                    "primeiros.", len(saida), MAX_RECORTES_WEB)
+        if cortados is not None:
+            cortados.append(len(saida))
+    return saida[:MAX_RECORTES_WEB]
+
+
+def montar_por_supervisor_web(rid: str, rel, raiz, params: dict, hoje=None,
+                              prazo=None, situacao=None) -> dict:
+    """{SUPERVISOR: vc_painel montado com o parametro SUPERVISOR} (o filtro do
+    PC), no molde do montar_por_uf_web; guarda so `paineis` (memoria).
+    Supervisor que falhar fica fora; o log diz so a contagem. `prazo` = marca
+    de `time.monotonic()` depois da qual para (trava de tempo); `situacao`
+    (dict opcional) recebe {"total", "montados", "tempo": bool}."""
+    import relatorios_nucleo as _rn                     # noqa: PLC0415
+    cortados = []
+    sups = _supervisores_do_parametro_web(rel, cortados)
+    saida, tempo = {}, False
+    for sup in sups:
+        if prazo is not None and time.monotonic() > prazo:
+            tempo = True
+            break
+        try:
+            r_sup = _rn.montar(rid, Path(raiz), hoje=hoje,
+                               params=dict(params, SUPERVISOR=sup))
+        except Exception as erro:                       # noqa: BLE001
+            log.warning("Pacote web: %s de um supervisor fora do pacote "
+                        "(%s).", rid, type(erro).__name__)
+            continue
+        saida[sup] = {"paineis": r_sup.get("paineis")}
+    log.info("Painel por supervisor: %d de %d montados%s.", len(saida),
+             len(sups), " (parou por tempo)" if tempo else "")
+    if situacao is not None:
+        situacao.update(total=len(sups), montados=len(saida), tempo=tempo,
+                        cortados=bool(cortados))
+    return saida
+
+
+def bloco_por_supervisor_web(r_por_sup, grafico_com_nome=None) -> dict:
+    """Funcao pura (T-0039, 10.14.1): de {SUP: vc_painel montado com
+    SUPERVISOR} devolve {"supervisores": [...], "por_supervisor": {SUP:
+    {"paineis": {chave: CorpoPainel}}}}. So as chaves de _PAINEIS_UF_WEB (as
+    abas RRM e as 3 so_bap ignoram o filtro no PC). Mesmo `_corpo_painel_web`
+    dos recortes por estado; supervisor sem nenhum painel fica fora (e de
+    `supervisores`). Sem nenhum: {}."""
+    if grafico_com_nome is None:
+        grafico_com_nome = WEB_GRAFICOS_COM_NOME
+    por_sup = {}
+    for sup, r_sup in (r_por_sup or {}).items():
+        if not isinstance(r_sup, dict):
+            continue
+        por_titulo = {p.get("titulo"): p for p in r_sup.get("paineis") or []
+                      if isinstance(p, dict)}
+        paineis = {}
+        for titulo, chave in PAINEIS_WEB:
+            if chave in _PAINEIS_UF_WEB and titulo in por_titulo:
+                paineis[chave], _a = _corpo_painel_web(
+                    por_titulo[titulo], _TIPOS_PAINEL_WEB, grafico_com_nome)
+        if paineis:
+            por_sup[sup] = {"paineis": paineis}
+    if not por_sup:
+        return {}
+    return {"supervisores": list(por_sup), "por_supervisor": por_sup}
+
+
+def bloco_mes_anterior_web(ano: int, mes: int, r_ant, por_uf=None,
+                           por_sup=None, grafico_com_nome=None,
+                           montado_em=None) -> dict:
+    """Funcao pura (T-0039, 10.14.1): o `mes_anterior` do vc_painel do pacote.
+    `ano`/`mes` = o mes ANTERIOR; `r_ant` = vc_painel montado com esse mes;
+    `por_uf` = {UF: r} do mesmo mes; `por_sup` = {SUP: r} do mesmo mes.
+    {"ano","mes","fechado": True,"montado_em"?,"rotulo",
+    "abas","paineis","avisos"?,
+    "supervisores"?,"por_supervisor"?}. Sem `mes_anterior` aninhado. Sem
+    montagem valida: {}."""
+    if not isinstance(r_ant, dict) or r_ant.get("erro_montagem"):
+        return {}
+    import relatorios_nucleo as _rn                     # noqa: PLC0415
+    base = selecionar_abas_web(r_ant)
+    rotulo = f"{_rn.MESES_CURTOS[int(mes)]}/{int(ano)}"
+    bloco = {"ano": int(ano), "mes": int(mes), "fechado": True,
+             "rotulo": rotulo, "abas": base.get("abas") or {},
+             "paineis": selecionar_paineis_web(r_ant, por_uf,
+                                               grafico_com_nome)}
+    if montado_em:      # hora da montagem (ISO, Manaus): aviso e Excel da web
+        bloco["montado_em"] = str(montado_em)
+    if base.get("avisos"):
+        bloco["avisos"] = list(base["avisos"])
+    bloco.update(bloco_por_supervisor_web(por_sup, grafico_com_nome))
+    return bloco
+
+
+def _ler_cache_mes_anterior_web(pasta, hoje, ano: int, mes: int):
+    """O `mes_anterior` ja pronto do dia (JSON local), ou None se for de outro
+    dia, de outro (ano, mes) ou estiver ilegivel."""
+    try:
+        d = json.loads((Path(pasta) / ARQ_CACHE_MES_ANTERIOR_WEB)
+                       .read_text(encoding="utf-8"))
+        b = d.get("bloco")
+        if (d.get("dia") == hoje.isoformat() and isinstance(b, dict)
+                and d.get("marca") == _marca_cache_web()
+                and (b.get("ano"), b.get("mes")) == (int(ano), int(mes))):
+            return b
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def _gravar_cache_mes_anterior_web(pasta, hoje, bloco: dict) -> None:
+    try:
+        pasta = Path(pasta)
+        pasta.mkdir(parents=True, exist_ok=True)
+        tmp = pasta / (ARQ_CACHE_MES_ANTERIOR_WEB + ".tmp")
+        tmp.write_text(json.dumps({"dia": hoje.isoformat(), "marca": _marca_cache_web(),
+                                   "bloco": bloco},
+                                  ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, pasta / ARQ_CACHE_MES_ANTERIOR_WEB)
+    except OSError as erro:
+        log.warning("Pacote web: cache do mes anterior nao gravado (%s).",
+                    type(erro).__name__)
+
+
+def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
+                             pasta_cache=None, limite_s=None) -> dict:
+    """(T-0039) Do vc_painel do mes ja montado, monta o que o Painel
+    Executivo da web ainda pede. Devolve {"vc_painel_sup": {SUP: r},
+    "vc_painel_ant": {"ano","mes","bloco"}, "vc_painel_avisos": [str]}
+    (chaves ausentes = parte fora). Cada parte num try proprio; trava de
+    tempo `limite_s` (WEB_PAINEL_EXTRA_LIMITE_S) para tudo o que e extra: o
+    mes atual nunca espera o mes anterior. O mes anterior e montado com MES
+    anterior (o painel_diretor so grava o historico quando o corte cai no mes
+    de `hoje`) e fica em JSON local: 1 montagem por dia."""
+    import relatorios_nucleo as _rn                     # noqa: PLC0415
+    saida, avisos = {}, []
+    hoje_d = hoje.date() if hasattr(hoje, "date") else (hoje or
+                                                        _agora_manaus().date())
+    prazo = time.monotonic() + (WEB_PAINEL_EXTRA_LIMITE_S if limite_s is None
+                                else limite_s)
+    params = {"ANO": str(ano), "MÊS": str(mes)}
+    if WEB_PAINEL_POR_SUPERVISOR:
+        sit = {}
+        try:
+            por_sup = montar_por_supervisor_web(
+                "vc_painel", rel, raiz, params, hoje, prazo, sit)
+            if por_sup:
+                saida["vc_painel_sup"] = por_sup
+            if sit.get("cortados"):
+                avisos.append(AVISO_SUPERVISORES_CORTADOS)
+            if sit.get("tempo"):
+                avisos.append(_aviso_painel_web(AVISO_SUPERVISOR_FORA,
+                                                "tempo"))
+        except Exception as erro:                       # noqa: BLE001
+            log.warning("Pacote web: Painel por supervisor fora (%s).",
+                        type(erro).__name__)
+            avisos.append(_aviso_painel_web(AVISO_SUPERVISOR_FORA, "falha"))
+    if WEB_PAINEL_MES_ANTERIOR:
+        import painel_diretor as _pdr                    # noqa: PLC0415
+        a_ant, m_ant = _pdr._mes_ant(int(ano), int(mes))
+        pasta = pasta_cache or _pasta_cache_web()
+        bloco = _ler_cache_mes_anterior_web(pasta, hoje_d, a_ant, m_ant)
+        if bloco:
+            log.info("Pacote web: mes anterior reaproveitado do cache do dia.")
+        elif time.monotonic() > prazo:
+            avisos.append(_aviso_painel_web(AVISO_MES_ANTERIOR_FORA, "tempo"))
+        else:
+            try:
+                p_ant = {"ANO": str(a_ant), "MÊS": str(m_ant)}
+                r_ant = _rn.montar("vc_painel", Path(raiz), hoje=hoje,
+                                   params=dict(p_ant))
+                completo = True
+                try:    # os estados do mes anterior (recortes das abas)
+                    por_uf = montar_por_uf_web("vc_painel", r_ant, raiz,
+                                               p_ant, hoje)
+                except Exception as erro:               # noqa: BLE001
+                    por_uf = {}
+                    completo = False
+                    log.warning("Pacote web: mes anterior por estado fora "
+                                "(%s).", type(erro).__name__)
+                sit, por_sup_ant = {}, {}
+                if WEB_PAINEL_POR_SUPERVISOR:
+                    try:
+                        por_sup_ant = montar_por_supervisor_web(
+                            "vc_painel", r_ant, raiz, p_ant, hoje, prazo, sit)
+                    except Exception as erro:           # noqa: BLE001
+                        completo = False
+                        log.warning("Pacote web: mes anterior por supervisor "
+                                    "fora (%s).", type(erro).__name__)
+                bloco = _para_json(bloco_mes_anterior_web(
+                    a_ant, m_ant, r_ant, por_uf, por_sup_ant,
+                    montado_em=_agora_manaus().isoformat()))
+                if bloco and sit.get("tempo"):
+                    completo = False
+                    bloco.setdefault("avisos", []).append(
+                        _aviso_painel_web(AVISO_SUPERVISOR_FORA, "tempo"))
+                if bloco and completo and bloco.get("abas"):
+                    _gravar_cache_mes_anterior_web(pasta, hoje_d, bloco)
+            except Exception as erro:                   # noqa: BLE001
+                bloco = None
+                log.warning("Pacote web: mes anterior fora (%s).",
+                            type(erro).__name__)
+                avisos.append(_aviso_painel_web(AVISO_MES_ANTERIOR_FORA,
+                                                "falha"))
+        if bloco:
+            saida["vc_painel_ant"] = {"ano": a_ant, "mes": m_ant,
+                                      "bloco": bloco}
+    if avisos:
+        saida["vc_painel_avisos"] = avisos
+    return saida
+
+
 def _coluna_meta_web(c, com_grupos):
     c = c if isinstance(c, dict) else {"nome": c, "tipo": "texto"}
     col = {"nome": c["nome"], "tipo": c.get("tipo") or "texto"}
@@ -7695,6 +7965,9 @@ _CORTES_FAROL_WEB = {
     "pl_entregas": ("junta_pendencias_fora", "entregas_so_recentes",
                     "tabelas"),
     "vc_visitas": ("cliente_a_cliente_fora", "tabelas"),
+    # (T-0039, 10.14.5) o mes atual do Painel nunca sai por corte
+    "vc_painel": ("supervisor_mes_anterior_fora", "mes_anterior_fora",
+                  "supervisor_fora"),
     # (T-0036, 10.11.5) os outros tres do Analista so perdem as `tabelas`
     "vc_markup": ("markup_todos_ativos", "markup_todos_fora",
                   "markup_produto_fora", "tabelas"),
@@ -9232,6 +9505,12 @@ def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
     novo = copy.deepcopy(pacote)
     rels = novo.get("relatorios") or {}
 
+    def _painel(corte):         # T-0039 (10.14.5): depois do passo 0
+        def passo():
+            if isinstance(rels.get("vc_painel"), dict):
+                corte("vc_painel", rels["vc_painel"])
+        return passo
+
     def passo0():               # T-0026: primeiro, as imagens das parciais
         for rid in rels:
             if rels[rid].pop("parciais", None):
@@ -9251,7 +9530,11 @@ def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
         for rid in RIDS_TABELAS_WEB:
             if rid in rels:
                 _corte_tabelas_web(rid, rels[rid])
-    for passo in (passo0, passo1, passo2, passo3):
+    for passo in (passo0,
+                  _painel(_corte_supervisor_mes_anterior_web),
+                  _painel(_corte_mes_anterior_web),
+                  _painel(_corte_supervisor_web),
+                  passo1, passo2, passo3):
         passo()
         if _tamanho_pacote_web(novo) <= limite:
             break
@@ -9266,6 +9549,33 @@ def _json_farol_web(farol: dict) -> bytes:
     """Os bytes do farol como vao no corpo (10.8.3)."""
     return json.dumps(farol, ensure_ascii=False, allow_nan=False,
                       separators=(",", ":")).encode("utf-8")
+
+
+def _corte_supervisor_mes_anterior_web(rid: str, f: dict) -> None:
+    """(T-0039) 1o corte do vc_painel: supervisores do mes anterior."""
+    ma = f.get("mes_anterior")
+    if isinstance(ma, dict):
+        a = ma.pop("por_supervisor", None)
+        b = ma.pop("supervisores", None)
+        if a is not None or b is not None:
+            _avisar_web(rid, ma, _aviso_painel_web(AVISO_SUPERVISOR_FORA,
+                                                 "pacote grande"))
+
+
+def _corte_mes_anterior_web(rid: str, f: dict) -> None:
+    """(T-0039) 2o corte do vc_painel: o mes anterior inteiro."""
+    if f.pop("mes_anterior", None) is not None:
+        _avisar_web(rid, f, _aviso_painel_web(AVISO_MES_ANTERIOR_FORA,
+                                                "pacote grande"))
+
+
+def _corte_supervisor_web(rid: str, f: dict) -> None:
+    """(T-0039) 3o corte do vc_painel: supervisores do mes atual."""
+    a = f.pop("por_supervisor", None)
+    b = f.pop("supervisores", None)
+    if a is not None or b is not None:
+        _avisar_web(rid, f, _aviso_painel_web(AVISO_SUPERVISOR_FORA,
+                                                "pacote grande"))
 
 
 def _cortar_farol_web(rid: str, farol: dict, teto_mb=None) -> dict:
@@ -9296,6 +9606,10 @@ def _cortar_farol_web(rid: str, farol: dict, teto_mb=None) -> dict:
               "markup_todos_fora": _corte_aba_web("Todos os produtos"),
               "markup_produto_fora": _corte_aba_web("Por produto"),
               "historico_fora": _corte_historico_web,
+              "supervisor_mes_anterior_fora":
+                  _corte_supervisor_mes_anterior_web,
+              "mes_anterior_fora": _corte_mes_anterior_web,
+              "supervisor_fora": _corte_supervisor_web,
               "tabelas": _corte_tabelas_web}
     for nome in _CORTES_FAROL_WEB.get(rid, ("tabelas",)):
         if nome == "entregas_so_recentes":
@@ -9578,6 +9892,34 @@ def csvs_importar_web(raiz, hoje=None, log=None) -> list:
     return saida
 
 
+def _anexar_supervisor_e_mes_anterior_web(val: dict, resultados: dict,
+                                          ano: int, mes: int) -> None:
+    """(T-0039) Acrescenta ao vc_painel do pacote as chaves opcionais
+    `supervisores`, `por_supervisor` e `mes_anterior` (e os avisos de parte
+    fora). Cada parte num try proprio: falhou = fica fora, so com a
+    contagem no log (regra 6). `rotulo` = o mes do pacote ("NOV/2026")."""
+    try:
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        val["rotulo"] = f"{_rn.MESES_CURTOS[int(mes)]}/{int(ano)}"
+    except Exception as erro:                           # noqa: BLE001
+        log.warning("Pacote web: rotulo do mes fora (%s).",
+                    type(erro).__name__)
+    try:
+        bloco = _para_json(bloco_por_supervisor_web(
+            resultados.get("vc_painel_sup")))
+        if bloco:
+            val.update(bloco)
+    except Exception as erro:                           # noqa: BLE001
+        log.warning("Pacote web: Painel por supervisor fora (%s).",
+                    type(erro).__name__)
+    ant = resultados.get("vc_painel_ant")
+    if isinstance(ant, dict) and isinstance(ant.get("bloco"), dict):
+        val["mes_anterior"] = ant["bloco"]
+    avisos = list(resultados.get("vc_painel_avisos") or [])
+    if avisos:
+        val["avisos"] = list(val.get("avisos") or []) + avisos
+
+
 def montar_pacote_web(resultados: dict, ano: int, mes: int,
                       agora=None, raiz=None, arquivos_base=None,
                       cobranca=None, parciais=None, csvs=None,
@@ -9606,6 +9948,7 @@ def montar_pacote_web(resultados: dict, ano: int, mes: int,
                 pn = {}
             if pn:
                 val["paineis"] = pn
+            _anexar_supervisor_e_mes_anterior_web(val, resultados or {}, ano, mes)
             limpos["vc_painel"] = val
     for rid in FAROIS_WEB:                  # (T-0017) cada farol isolado
         rel = (resultados or {}).get(rid)
@@ -9664,6 +10007,9 @@ def simular_pacote_farol(rid, raiz, destino, ano: int, mes: int,
         if r_id in ("vc_painel", RID_META_WEB) + RIDS_KPIS_POR_UF_WEB:  # por estado
             rels[r_id + "_uf"] = montar_por_uf_web(r_id, rels[r_id], raiz,
                                                    params, hoje)
+        if r_id == "vc_painel":                         # T-0039
+            rels.update(montar_extras_painel_web(rels[r_id], raiz, ano, mes,
+                                                 hoje))
         if r_id == RID_COBRANCA_WEB:
             cobranca.update(preparar_cobranca_web(
                 {r_id: rels[r_id]}, raiz, hoje, False, log=lambda m: None))
@@ -9689,6 +10035,8 @@ def coletar_relatorios_web(ano: int, mes: int) -> dict:
     except Exception as erro:                           # noqa: BLE001
         log.warning("Pacote web: Painel por estado fora (%s).",
                     type(erro).__name__)
+    saida.update(montar_extras_painel_web(saida["vc_painel"], PASTA_LOCAL,
+                                          ano, mes))      # T-0039
     for rid in FAROIS_WEB:
         try:
             saida[rid] = _rn.montar(rid, PASTA_LOCAL,
