@@ -28,18 +28,19 @@ def conflitos_do_atendimento(atendimento: list) -> list:
 
 def supervisores_pela_equipe(cfg: dict, atendimento: list) -> list:
     """Os supervisores (dicts de pessoa, ordem por nome, sem repetir) dos
-    vendedores do atendimento: o responde_a de cada um, quando o chefe e
-    SUPERVISOR."""
+    vendedores ATIVOS do atendimento: o responde_a de cada um, quando o
+    chefe e SUPERVISOR (o mesmo criterio do zonas_da_equipe)."""
 
 def aplicar_zona(cfg: dict, zona_id: str, atendimento: list, supervisor: str = "") -> list:
     """Grava na zona o atendimento (com _sincronizar_titular) e acerta o
     pessoa.zonas_supervisor:
     - tira a zona de todos os supervisores;
     - se a zona NAO tem supervisor pela equipe e `supervisor` veio, poe a
-      zona so nele.
-    Antes de gravar, confere conflitos_do_atendimento e
-    conflitos_de_zona_supervisor. Se houver conflito, NAO muda nada e devolve
-    as mensagens. Sem conflito, devolve []."""
+      zona so nele (substitui o anterior; nao e conflito);
+    - com equipe, o `supervisor` a mao e ignorado.
+    Antes de gravar, confere conflitos_do_atendimento (o unico conflito).
+    Se houver conflito, NAO muda nada e devolve as mensagens. Sem conflito,
+    devolve []."""
 
 def bairros_da_zona(cfg: dict, areas: list, zona_id: str) -> list:
     """As areas da zona (cfg['areas'][chave] == zona_id), por cidade e bairro."""
