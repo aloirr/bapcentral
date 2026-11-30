@@ -810,6 +810,8 @@ Visita não tem recorte por estado (RN-GER-006: a tabela não traz a UF do clien
 | `AVISO_MES_ANTERIOR_FORA` | o robô, em `avisos` do `vc_painel` (§10.14.5) | `Mês anterior fora desta atualização ({motivo}). Veja no PC.` `{motivo}` como acima |
 | `AVISO_MES_ANTERIOR_HORA` | a web, a partir de `mes_anterior.montado_em` (§10.14.1, §10.14.5): com o mês anterior na tela, o carimbo da faixa mostra a data e a hora (Manaus) do `montado_em` no lugar das do `gerado_em` (um carimbo só), e o texto completo vai no `title` do carimbo, nunca numa linha solta no corpo | `Mês anterior montado em {DD}/{MM} às {HH}h{MM}.` (hora de Manaus) |
 | `AVISO_FILTRO_NAO_VALE` | a web, na aba que não segue o filtro e no cabeçalho do Excel dela (§10.14.1, §10.14.3) | `BAP inteira: o filtro não vale nesta aba.` |
+| `AVISO_SUPERVISOR_RECUSADO` | a web, em `avisos` do `vc_painel` (ou do `mes_anterior`), ao tirar `supervisores`/`por_supervisor` inválidos (§10.14.2) | `Filtro por supervisor fora desta atualização (dados inválidos). Veja no PC.` |
+| `AVISO_MES_ANTERIOR_RECUSADO` | a web, em `avisos` do `vc_painel`, ao tirar o `mes_anterior` inválido (§10.14.2) | `Mês anterior fora desta atualização (dados inválidos). Veja no PC.` |
 
 **Ordem dos avisos do farol** (decisão do gerente, achado 13; o robô grava `avisos` já nesta ordem, nos três `rid`):
 1. `AVISO_ABAS_FORA` (falta de dado é o mais importante);
@@ -1797,7 +1799,7 @@ relatorios["vc_painel"] = {
   - `supervisores`: lista de `str`, com os limites acima;
   - `por_supervisor`: chaves contidas em `supervisores`; cada `paineis[chave]` com `chave` numa das 6 abas de `_PAINEIS_UF_WEB` (§10.14.1) e corpo pelo `_corpo_erro`. A web recusa (só aquele supervisor) `chave` fora dessas 6 ou de aba que no `paineis` do mesmo mês leva `so_bap`;
   - `mes_anterior`: as regras da tabela, e `abas`/`paineis` pelas mesmas regras do `vc_painel` (as de `abas` e de `paineis`, sem chamar o `validar_relatorio` inteiro, porque o `mes_anterior` não tem `titulo`).
-  - Erro numa chave nova tira **só aquela chave** (com aviso na tela), não o `vc_painel`. A web de hoje já ignora chave de topo que não conhece no `vc_painel`.
+  - Erro numa chave nova tira **só aquela chave** (com `AVISO_SUPERVISOR_RECUSADO` ou `AVISO_MES_ANTERIOR_RECUSADO`, §10.7.6), não o `vc_painel`. A web de hoje já ignora chave de topo que não conhece no `vc_painel`.
 - As proibições do §10.1 valem em qualquer nível das chaves novas.
 
 #### 10.14.3 Exportar Excel do Painel (na web, a partir do pacote)
@@ -1859,7 +1861,7 @@ relatorios["vc_painel"] = {
 
 **Tamanho.** O `vc_painel` medido na T-0014 tinha 41 KB (§10.7.8); com os `paineis` e os `recortes` por estado da T-0022 ele cresceu. Cada supervisor soma o tamanho de um recorte por estado das 6 abas de `_PAINEIS_UF_WEB` (§10.14.1); o `mes_anterior` soma um `vc_painel` inteiro, mais os supervisores dele. [SUPOSIÇÃO: estimativa] O `vc_painel` fica entre 2 e 3 vezes o tamanho de hoje, bem abaixo do teto de 8 MB do farol (`WEB_FAROL_TETO_MB`, formato 2). A simulação do robô mede e registra o número no PR.
 
-**Corte** (formato 2: `_CORTES_FAROL_WEB["vc_painel"]`; formato 1: um passo novo no `_cortar_pacote_web`, **depois do passo 0** (imagens das parciais) e antes do passo 1, porque as imagens pesam mais e o PC as tem, e o mês anterior e os supervisores valem mais na web que as linhas das tabelas só no fim), nesta ordem, até caber:
+**Corte** (formato 2: `_CORTES_FAROL_WEB["vc_painel"]`; formato 1: um passo novo no `_cortar_pacote_web`, **antes de qualquer passo existente**, inclusive antes dos passos da T-0038 (PDFs por pessoa, Excel do RH e parciais em imagem, nesta ordem). Decisão do gerente sênior com a T-0038, a pedido do Alexandre: os extras do Painel saem primeiro e nunca se cortam os PDFs nem o Excel do RH antes deles; o `envio_parcial` do `vc_meta` nunca é cortado), nesta ordem, até caber:
 1. `mes_anterior.por_supervisor` e `mes_anterior.supervisores` saem, com `AVISO_SUPERVISOR_FORA` nos `avisos` do `mes_anterior`;
 2. o `mes_anterior` sai, com `AVISO_MES_ANTERIOR_FORA` nos `avisos` do `vc_painel`;
 3. `por_supervisor` e `supervisores` saem, com `AVISO_SUPERVISOR_FORA` nos `avisos` do `vc_painel`.
@@ -1873,7 +1875,7 @@ relatorios["vc_painel"] = {
   - `test_mes_anterior_nao_grava_hist_do_diretor`;
   - `test_mes_anterior_de_janeiro_e_dezembro` (cobre `painel_diretor._mes_ant`);
   - `test_por_supervisor_so_nas_abas_do_filtro`;
-  - `test_corte_vc_painel_ordem` (nos dois formatos);
+  - `test_corte_vc_painel_ordem` (nos dois formatos; no formato 1, os 3 extras do Painel saem antes dos PDFs por pessoa, do Excel do RH e das parciais em imagem, e o `envio_parcial` do `vc_meta` fica);
   - `test_cache_mes_anterior_refaz_com_marca_nova` (e com outro dia, outro mês ou outra `versao_contrato`);
   - `test_cache_mes_anterior_separado_por_pasta_de_dados`;
   - `test_simulacao_nao_usa_cache_mes_anterior` (não lê nem grava);
