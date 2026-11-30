@@ -838,3 +838,6 @@ button:disabled{opacity:.5;cursor:not-allowed}
 }
 @media(prefers-reduced-motion:no-preference){.u-farois[open]>form{animation:f-abre .16s ease-out}}
 @keyframes f-abre{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+/* T-0062: barra única de ações da parcial, no rodapé e sempre à vista (PC: fim da coluna sem rolagem; celular: grudada embaixo) */
+.parcial-barra{position:sticky;bottom:0;z-index:20;flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0 calc(10px + env(safe-area-inset-bottom));background:var(--fundo);border-top:1px solid var(--borda)}
+@media(max-width:700px){.parcial-barra .bc3-bt{flex:1 1 calc(50% - 8px);justify-content:center;min-height:var(--alvo)}.parcial-barra .como{flex:1 1 100%}}
