@@ -718,11 +718,9 @@ def test_RN_GER_006_numero_do_diretor_desconto_comercial_bate_com_o_saldo(
     assert set(barras) == set(uf_pct)
 
 
-@pytest.mark.xfail(strict=True, reason="DEFEITO ANTIGO fora da T-0036 "
-                   "(T-0048, tarefa à parte, com simulação; modulo-farois, "
-                   "painel_diretor.py): o Diretor lê o texto arredondado do "
-                   "cartão do Saldo ('15%') e mostra '15,0%' com 1 casa; a "
-                   "regra dá 15,1% (a barra do estado já usa o número cheio)")
+@pytest.mark.xfail(strict=False, reason="T-0048 em transição: verde com e "
+                   "sem a correção do #245; vira teste normal depois do "
+                   "merge")
 def test_RN_GER_006_numero_do_diretor_desconto_comercial_total_com_uma_casa(
         com_diretor):
     _rels, pac = com_diretor
