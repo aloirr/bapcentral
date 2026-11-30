@@ -28,7 +28,7 @@
 | | `BAP_MAXIMA_USUARIO` | **segredo** (`sync: false`), criado pelo Alexandre no painel | o mesmo usuário da Máxima que o robô do notebook usa (D4 revista, ADR 0004, adendo 1) |
 | | `BAP_MAXIMA_SENHA` | **segredo** (`sync: false`), criado pelo Alexandre no painel | a senha desse usuário. **Só neste serviço** |
 | `bap-central` (site) | `BAP_VISITAS_TOKEN` | `render.yaml`: `generateValue: true` (o Render sorteia) | confere o Bearer das rotas do cron |
-| | `BAP_RECADOS_LEITURA_TOKEN` | **segredo** (`sync: false`), criado pelo Alexandre no painel (v1.5) | **opcional.** Token fine-grained só com "Contents: read" e só no repositório `aloirr/bapcentral-recados`. Com ele, o site lê o recado de retomada da pausa `DADO_PESSOAL` (§4.5); sem ele, a tela mantém o campo manual. **Só neste serviço**; vai só no header `Authorization`, nunca em código, log, recado ou tela |
+| | `BAP_RECADOS_LEITURA_TOKEN` | **segredo**, criada pelo Alexandre no painel do Render, no `bap-central`; não vai no `render.yaml` (v1.5) | **opcional.** Token fine-grained só com "Contents: read" e só no repositório `aloirr/bapcentral-recados`. Com ele, o site lê o recado de retomada da pausa `DADO_PESSOAL` (§4.5); sem ele, a tela mantém o campo manual. **Só neste serviço**; vai só no header `Authorization`, nunca em código, log, recado ou tela |
 
 - **Proibido no cron** (a única lista; os testes conferem as duas partes):
   - no ambiente: `DEBUG` que contenha `pw`, `PWDEBUG` e `PLAYWRIGHT_*` de trace ou vídeo. Com qualquer um, o `rodar.py` sai com `CONFIG_INSEGURA` antes de abrir o navegador;
