@@ -28,7 +28,7 @@ def _csrf(c, url):
     return re.search(r'name="csrf" value="([^"]+)"', c.get(url).text).group(1)
 
 
-def paginas(pacote: dict, pedidos: list[tuple[str, str]], fila: list[dict] | None = None) -> list[tuple[int, str]]:
+def paginas(pacote: dict, pedidos: list[tuple[str, str]], fila: list[dict] | None = None, bruto: list | None = None) -> list[tuple[int, str]]:
     """Cada pedido é (perfil, caminho). O HTML sai com o CSS embutido (para tirar o PNG sem servidor)."""
     css = (AQUI / "app" / "static" / "estilo.css").read_text(encoding="utf-8")
     js = (AQUI / "app" / "static" / "bc3.js").read_text(encoding="utf-8")           # RD-0006: lidos uma vez
@@ -66,6 +66,8 @@ def paginas(pacote: dict, pedidos: list[tuple[str, str]], fila: list[dict] | Non
                                            "confirma": "senha-simulacao-4", "csrf": _csrf(c, "/senha")})
                     sessoes[perfil] = c
                 r = sessoes[perfil].get(url)
+                if bruto is not None:                      # T-0039: os bytes de um download (xlsx)
+                    bruto.append(r.content)
                 html = r.text.replace('<link rel="stylesheet" href="/static/estilo.css">', f"<style>{css}</style>")
                 # T-0036: o JS (uma tela no PC, lista do celular) e o logo também vão dentro do HTML
                 html = html.replace('<script src="/static/bc3.js"></script>', f"<script>{js}</script>")

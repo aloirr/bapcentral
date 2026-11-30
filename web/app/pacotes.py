@@ -366,16 +366,9 @@ def validar_topo(c) -> list[str]:
     return erros
 
 
-def validar_relatorio(k, r) -> list[str]:
-    """T-0035: a regra de um relatório do pacote (o corpo do laço do formato 1), farol a farol."""
-    if k not in ACEITOS:
-        return [f"relatório não aceito: {str(k)[:40]}"]
-    if k in FAROIS:
-        return validar_farol(k, r)
+def _abas_erros(k: str, abas) -> list[str]:
+    """As abas RRM (resultado, produtividade, por dia útil) do `vc_painel` e do `mes_anterior`."""
     erros: list[str] = []
-    if not isinstance(r, dict) or not isinstance(r.get("titulo"), str):
-        return [f"{k}: titulo ausente"]
-    abas = r.get("abas")
     if not isinstance(abas, dict):
         return [f"{k}: abas ausente"]
     for chave, visao in ABAS:
@@ -401,6 +394,22 @@ def validar_relatorio(k, r) -> list[str]:
         er = _recortes_erros(a.get("recortes"))
         if er:
             erros.append(f"{k}.abas.{chave}: {er}")
+    return erros
+
+
+def validar_relatorio(k, r) -> list[str]:
+    """T-0035: a regra de um relatório do pacote (o corpo do laço do formato 1), farol a farol."""
+    if k not in ACEITOS:
+        return [f"relatório não aceito: {str(k)[:40]}"]
+    if k in FAROIS:
+        return validar_farol(k, r)
+    erros: list[str] = []
+    if not isinstance(r, dict) or not isinstance(r.get("titulo"), str):
+        return [f"{k}: titulo ausente"]
+    abas = r.get("abas")
+    if not isinstance(abas, dict):
+        return [f"{k}: abas ausente"]
+    erros += _abas_erros(k, abas)
     if r.get("paineis") is not None:
         erros += _paineis_erros(k, r["paineis"])
     return erros
@@ -417,6 +426,129 @@ def validar(c) -> list[str]:
     for k, r in rels.items():
         erros += validar_relatorio(k, r)
     return erros[:10]
+
+
+# ---------------------------------------------------------------------------------------------
+# T-0039 (contrato §10.14): supervisor, mês anterior fechado e rótulo do mês no `vc_painel`
+# ---------------------------------------------------------------------------------------------
+MESES_CURTOS = ("JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ")
+RE_ROTULO = re.compile(r"^(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)/\d{4}$")
+PAINEIS_SUPERVISOR = ("resumo", "faturamento", "volume", "positivacao", "itens", "markup")   # = _PAINEIS_UF_WEB do robô
+SUPERVISOR_MAX = 60                                  # caracteres do nome (contrato §10.14.1)
+# Avisos da web quando ela mesma tira uma chave nova por erro (sem dado pessoal e sem nome de supervisor)
+AVISO_SUPERVISOR_RECUSADO = "Filtro por supervisor fora desta atualização (dados inválidos). Veja no PC."
+AVISO_MES_ANTERIOR_RECUSADO = "Mês anterior fora desta atualização (dados inválidos). Veja no PC."
+_MA_CHAVES = ("ano", "mes", "fechado", "rotulo", "montado_em", "abas", "paineis", "avisos", "supervisores", "por_supervisor")
+
+
+def mes_do_pacote(rel: dict) -> tuple[int, int] | None:
+    """(ano, mês) que as abas RRM do `vc_painel` trazem em `dados`; None se nenhuma trouxer."""
+    for a in (rel.get("abas") or {}).values():
+        try:
+            d = a["painel"]["blocos"][0]["dados"]
+        except (KeyError, IndexError, TypeError):
+            continue
+        if isinstance(d, dict) and type(d.get("ano")) is int and type(d.get("mes")) is int and 1 <= d["mes"] <= 12:
+            return d["ano"], d["mes"]
+    return None
+
+
+def mes_anterior_de(ano: int, mes: int) -> tuple[int, int]:
+    return (ano - 1, 12) if mes == 1 else (ano, mes - 1)
+
+
+def _supervisores_limpos(bloco: dict) -> bool:
+    """Confere `supervisores` + `por_supervisor` de um bloco (o `vc_painel` ou o `mes_anterior`) e tira SÓ o que está
+    errado: o supervisor com erro sai das duas chaves; sem nenhum, as duas chaves saem. Devolve True se tirou algo.
+    Nunca escreve o nome do supervisor em log ou mensagem."""
+    if "supervisores" not in bloco and "por_supervisor" not in bloco:
+        return False
+    sups, por = bloco.get("supervisores"), bloco.get("por_supervisor")
+    paineis = bloco.get("paineis") if isinstance(bloco.get("paineis"), dict) else {}
+    if not (isinstance(sups, list) and 0 < len(sups) <= MAX_RECORTES and isinstance(por, dict)
+            and all(isinstance(s, str) and 1 <= len(s) <= SUPERVISOR_MAX and not s.startswith("_") for s in sups)
+            and len(set(sups)) == len(sups)):
+        bloco.pop("supervisores", None)
+        bloco.pop("por_supervisor", None)
+        return True
+    bons, tirou = {}, False
+    for s in sups:
+        corpo = por.get(s)
+        ok = isinstance(corpo, dict) and set(corpo) == {"paineis"} and isinstance(corpo["paineis"], dict) and bool(corpo["paineis"])
+        for chave, c in (corpo["paineis"].items() if ok else []):
+            base = paineis.get(chave)
+            if chave not in PAINEIS_SUPERVISOR or not isinstance(base, dict) or base.get("so_bap") is True \
+                    or _corpo_erro(f"por_supervisor.{chave}", c):
+                ok = False
+                break
+        if ok:
+            bons[s] = corpo
+        else:
+            tirou = True
+    tirou = tirou or set(por) - set(sups) != set()
+    if not bons:
+        bloco.pop("supervisores", None)
+        bloco.pop("por_supervisor", None)
+        return True
+    bloco["supervisores"] = list(bons)
+    bloco["por_supervisor"] = bons
+    return tirou
+
+
+def _mes_anterior_erro(ma, esperado: tuple[int, int] | None) -> str | None:
+    """Só o `mes_anterior` (o resto do `vc_painel` fica). Validado por `abas` e `paineis`, como o `vc_painel`, sem exigir `titulo`."""
+    if not isinstance(ma, dict) or esperado is None:
+        return "inválido"
+    if ma.get("fechado") is not True or "mes_anterior" in ma:
+        return "inválido"
+    if (ma.get("ano"), ma.get("mes")) != esperado or type(ma.get("ano")) is not int or type(ma.get("mes")) is not int:
+        return "fora do mês anterior"
+    if ma.get("rotulo") != f"{MESES_CURTOS[esperado[1] - 1]}/{esperado[0]}":
+        return "rótulo inválido"
+    try:
+        datetime.fromisoformat(str(ma.get("montado_em")))
+    except (TypeError, ValueError):
+        return "montado_em inválido"
+    if _chave_proibida({k: v for k, v in ma.items() if k not in ("abas", "paineis", "por_supervisor")}):
+        return "chave não aceita"
+    erros = _abas_erros("mes_anterior", ma.get("abas"))
+    if ma.get("paineis") is not None:
+        erros += _paineis_erros("mes_anterior", ma["paineis"])
+    if erros:
+        return "abas ou painéis inválidos"
+    if ma.get("avisos") is not None and not (isinstance(ma["avisos"], list) and all(isinstance(x, str) for x in ma["avisos"])):
+        return "avisos inválidos"
+    return None
+
+
+def limpar_painel(rel: dict) -> list[str]:
+    """Contrato §10.14: confere as chaves novas do `vc_painel` (`rotulo`, `supervisores`, `por_supervisor`, `mes_anterior`) e
+    tira SÓ a que estiver errada, com aviso na tela (`avisos` do vc_painel). Pacote sem elas segue como antes. Devolve as
+    linhas de log (sem nome de supervisor)."""
+    log_: list[str] = []
+    avisos: list[str] = []
+    if "rotulo" in rel and not (isinstance(rel["rotulo"], str) and RE_ROTULO.match(rel["rotulo"])):
+        del rel["rotulo"]
+        log_.append("vc_painel: rotulo inválido")
+    if _supervisores_limpos(rel):
+        avisos.append(AVISO_SUPERVISOR_RECUSADO)
+        log_.append("vc_painel: supervisor tirado")
+    if "mes_anterior" in rel:
+        ma = rel["mes_anterior"]
+        pac = mes_do_pacote(rel)
+        erro = _mes_anterior_erro(ma, mes_anterior_de(*pac) if pac else None)
+        if erro:
+            del rel["mes_anterior"]
+            avisos.append(AVISO_MES_ANTERIOR_RECUSADO)
+            log_.append(f"vc_painel: mes_anterior fora ({erro})")
+        else:
+            rel["mes_anterior"] = ma = {k: v for k, v in ma.items() if k in _MA_CHAVES}
+            if _supervisores_limpos(ma):
+                avisos.append(AVISO_SUPERVISOR_RECUSADO)
+                log_.append("mes_anterior: supervisor tirado")
+    if avisos:
+        rel["avisos"] = [*(rel.get("avisos") or []), *dict.fromkeys(avisos)]
+    return log_
 
 
 def _sem_internas(o):
@@ -510,21 +642,27 @@ def _sem_internas(o):
     return o
 
 
+def _enxugar_abas(abas: dict) -> None:
+    for chave, visao in ABAS:
+        a = abas.get(chave)
+        if a is None:
+            continue
+        d = a["painel"]["blocos"][0]["dados"]
+        a["painel"]["blocos"][0]["dados"] = {
+            visao: d[visao], "sub": {visao: (d.get("sub") or {}).get(visao, "")},
+            "como_ler": d.get("como_ler", ""), "avisos": d.get("avisos", []),
+            "ano": d.get("ano"), "mes": d.get("mes")}
+        a.pop("diretor", None)
+
+
 def _enxuto(corpo: dict) -> dict:
-    """Guarda só o que a tela lê: por aba, os cartões da visão, `sub`, `como_ler`, avisos."""
+    """Guarda só o que a tela lê: por aba, os cartões da visão, `sub`, `como_ler`, avisos (T-0039: também no `mes_anterior`)."""
     for rel in corpo["relatorios"].values():
         if rel.get("forma") == "farol":
             continue                                   # farol já vem enxuto do PC
-        for chave, visao in ABAS:
-            a = rel["abas"].get(chave)
-            if a is None:
-                continue
-            d = a["painel"]["blocos"][0]["dados"]
-            a["painel"]["blocos"][0]["dados"] = {
-                visao: d[visao], "sub": {visao: (d.get("sub") or {}).get(visao, "")},
-                "como_ler": d.get("como_ler", ""), "avisos": d.get("avisos", []),
-                "ano": d.get("ano"), "mes": d.get("mes")}
-            a.pop("diretor", None)
+        _enxugar_abas(rel["abas"])
+        if isinstance(rel.get("mes_anterior"), dict):
+            _enxugar_abas(rel["mes_anterior"]["abas"])
     return corpo
 
 
@@ -579,6 +717,9 @@ def preparar_farol(rid: str, farol) -> dict:
     """Passos comuns ao formato 1 e ao 2 depois da validação: tira a aba com documento e as chaves
     internas, e deixa o Painel enxuto. Devolve o farol pronto para `guardar_farol`."""
     corpo = {"relatorios": {rid: farol}}
+    if rid == "vc_painel" and isinstance(farol, dict):   # T-0039 (§10.14): chave nova com erro sai sozinha, com aviso na tela
+        for linha in limpar_painel(farol):
+            log.warning("%s", linha)
     if tabelas.limpar_textos_livres(corpo):              # T-0036: antes da regra da aba, a OBSERVAÇÃO limpa não derruba a Pesquisa
         log.warning("texto livre limpo na web (documento, telefone ou e-mail)")
     fora = tabelas.tirar_abas_com_documento(corpo)

@@ -322,14 +322,75 @@ def criar_app() -> FastAPI:
         destino = render.pagina_inicial(u["perfil"], vistos, com_painel, acesso.padrao_do_perfil(u["perfil"]))
         return RedirectResponse(destino, status_code=302)
 
+    # T-0039 (SIMULAÇÃO, protótipo): supervisor e mês anterior fechado. A tela só ESCOLHE a visão pronta que o PC mandou
+    # (`supervisores`, `por_supervisor`, `mes_anterior` em vc_painel); nada é recalculado aqui.
+    MES3 = ["", "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+
+    SEM_DADO_SUPERVISOR = "Sem dados deste supervisor nesta aba."
+    PAINEIS_SUP = ("resumo", "faturamento", "volume", "positivacao", "itens", "markup")   # _PAINEIS_UF_WEB (contrato §10.14.1)
+
+    def visao_painel(rel0, sup: str, mes: str):
+        """O supervisor vem pelo ÍNDICE na lista `supervisores` (o nome não vai à URL: contrato §10.14.4). Só os 6 painéis de
+        `PAINEIS_SUP` seguem o supervisor; as abas RRM e os painéis so_bap ficam da BAP inteira."""
+        rel = rel0 if isinstance(rel0, dict) else {}
+        ma = rel.get("mes_anterior") if isinstance(rel.get("mes_anterior"), dict) else None
+        fechado = bool(ma) and mes == "ant"
+        base = ma if fechado else rel
+        sups = [str(x) for x in (base.get("supervisores") or [])]
+        vis = base
+        sup_nome, sup_i = "", ""
+        if sup.isdigit() and int(sup) < len(sups) and isinstance((base.get("por_supervisor") or {}).get(sups[int(sup)]), dict):
+            sup_i, sup_nome = str(int(sup)), sups[int(sup)]
+            corpos = base["por_supervisor"][sup_nome].get("paineis") or {}
+            ps = dict(base.get("paineis") or {})
+            for k in PAINEIS_SUP:
+                if k not in ps:
+                    continue
+                miolo = {x: y for x, y in ps[k].items() if x not in ("recortes", "kpis", "painel", "insights_painel")}
+                if isinstance(corpos.get(k), dict):
+                    ps[k] = {**miolo, **corpos[k]}
+                else:                                    # sem corpo deste supervisor nesta aba
+                    ps[k] = {**miolo, "kpis": [{"rotulo": q.get("rotulo", ""), "valor": "—", "cor": "neutro"}
+                                               for q in ps[k].get("kpis") or []], "painel": {"blocos": []}, "avisos": [SEM_DADO_SUPERVISOR]}
+            vis = {**base, "paineis": ps}
+        def curto(r):                                    # "NOV/2026" -> "Nov/26" (o `rotulo` vem do robô, contrato §10.14.1)
+            r = str(r or "")
+            return f"{r[:1]}{r[1:3].lower()}/{r[-2:]}" if len(r) == 8 and r[3] == "/" else ""
+        quando_ma = fmt_manaus(ma.get("montado_em")) if ma and fechado and ma.get("montado_em") else ""      # "DD/MM/AAAA HH:MM"
+        info = {"sups": sups, "sup": sup_nome, "sup_i": sup_i, "mes": "ant" if fechado else "", "fechado": fechado,
+                "tem_mes": bool(ma), "mes_ant_rot": curto((ma or {}).get("rotulo")) or "Mês anterior",
+                "mes_atual_rot": curto(rel.get("rotulo")) or "Mês atual",
+                "rotulo": str(rel.get("rotulo") or "Mês atual"), "rotulo_ant": str((ma or {}).get("rotulo") or ""),
+                "montado_iso": (ma.get("montado_em") if ma and fechado else ""),
+                "aviso_hora": (exportar.AVISO_MES_ANTERIOR_HORA.format(dia=quando_ma[:5], hora=quando_ma[-5:].replace(":", "h")) if quando_ma else ""),
+                "avisos": [x for x in (base.get("avisos") or []) if isinstance(x, str)],
+                "uf_pedido": "",
+                "ano_mes": "-".join(f"{x:02d}" if i else str(x) for i, x in enumerate(
+                    (base["ano"], base["mes"]) if fechado else (pacotes.mes_do_pacote(rel) or ("", ""))) if x != "")}
+        return vis, info
+
     @app.get("/painel", response_class=HTMLResponse)
-    async def painel(request: Request, aba: str = "resultado", uf: str = ""):
+    async def painel(request: Request, aba: str = "resultado", uf: str = "", sup: str = "", mes: str = ""):
         exige(usuario(request), PAINEL_RID)
-        rel = ind.farol(PAINEL_RID)
+        rel, vi = visao_painel(ind.farol(PAINEL_RID), sup, mes)
+
+        def pg(**kw):
+            if vi["sup"]:                                    # supervisor e estado são exclusivos: com supervisor o estado SOME
+                kw["filtros"] = None
+                kw["uf"] = ""
+                kw["ufs_off"] = []
+            q0 = {"uf": kw.get("uf", ""), "sup": vi["sup_i"], "mes": vi["mes"]}
+
+            def purl(**o):
+                q = {"aba": kw.get("aba", aba), **q0, **o}
+                return "/painel?" + urlencode({k: v for k, v in q.items() if v})
+            ex = urlencode({k: v for k, v in {"aba": kw.get("aba", aba), **q0}.items() if v})
+            kw["aviso_sup"] = exportar.AVISO_FILTRO_NAO_VALE if ((vi["sup"] and kw.get("aba", aba) not in PAINEIS_SUP) or (uf and kw.get("ufs_off"))) else ""
+            return pagina(request, "painel.html", vi=vi, purl=purl, exportar_url="/painel/exportar?" + ex, **kw)
         abas = render.localizar_abas(rel) if rel else []
         paineis = render.localizar_paineis(rel) if rel else []     # T-0022: as outras 9 abas do PC
         if not abas and not paineis:
-            return pagina(request, "painel.html", abas=[], tela=None, tela_f=None, aba=aba)
+            return pagina(request, "painel.html", abas=[], tela=None, tela_f=None, aba=aba, vi=vi)
         du = render.du_do_painel(abas)                      # U8: os dias úteis ficam na faixa de todas as abas
         nav = [{"chave": a["chave"], "curta": render.PAINEL_CURTO.get(a["chave"], a["titulo"]), "so_bap": False}
                for a in abas] + \
@@ -338,25 +399,38 @@ def criar_app() -> FastAPI:
         p_atual = next((p for p in paineis if p["chave"] == aba), None)
         if p_atual:
             dados = rel["paineis"][p_atual["chave"]]
-            # o filtro só escolhe a visão pronta do PC (por estado); aba da BAP inteira ignora o estado
             escolhido = uf.upper()[:2] if (not p_atual["so_bap"] and uf.upper()[:2] in p_atual["ufs"]) else ""
             tela_f = render.farol_para_tela(dados, escolhido or None)
-            return pagina(request, "painel.html", abas=nav, aba=p_atual["chave"], tela=None, tela_f=tela_f,
-                          faixa_ks=render.faixa_painel(tela_f), uf=escolhido, du=du,
-                          filtros=None if p_atual["so_bap"] else {"ufs": p_atual["ufs"]},
-                          # aba só da BAP: o seletor fica no lugar, desligado, com os estados das outras abas (contrato §4.2)
-                          ufs_off=(p_atual["ufs"] or sorted({u for q in paineis for u in q["ufs"]})) if p_atual["so_bap"] else [])
+            return pg(abas=nav, aba=p_atual["chave"], tela=None, tela_f=tela_f,
+                      faixa_ks=render.faixa_painel(tela_f), uf=escolhido, du=du,
+                      filtros=None if p_atual["so_bap"] else {"ufs": p_atual["ufs"]},
+                      ufs_off=(p_atual["ufs"] or sorted({u for q in paineis for u in q["ufs"]})) if p_atual["so_bap"] else [])
         if not abas:
             tela_f = render.farol_para_tela(rel["paineis"][nav[0]["chave"]], None)
-            return pagina(request, "painel.html", abas=nav, aba=nav[0]["chave"], tela=None, tela_f=tela_f,
-                          faixa_ks=render.faixa_painel(tela_f), filtros=None, uf="", du=du)
+            return pg(abas=nav, aba=nav[0]["chave"], tela=None, tela_f=tela_f,
+                      faixa_ks=render.faixa_painel(tela_f), filtros=None, uf="", du=du)
         atual = next((a for a in abas if a["chave"] == aba), abas[0])
-        # T-0014: o filtro só escolhe a visão pronta do PC (por estado)
         escolhido = render.escolher_uf(atual, uf[:4] or None)
         tela = render.aba_para_tela(atual, escolhido)
-        return pagina(request, "painel.html", abas=nav, aba=atual["chave"], tela=tela, tela_f=None,
-                      faixa_ks=[], sub_painel=tela["sub"], du=du,
-                      filtros=render.filtros(atual), uf=escolhido or "")
+        return pg(abas=nav, aba=atual["chave"], tela=tela, tela_f=None,
+                  faixa_ks=[], sub_painel=tela["sub"], du=du,
+                  filtros=render.filtros(atual), uf=escolhido or "")
+
+    @app.get("/painel/exportar")
+    async def painel_exportar(request: Request, aba: str = "resultado", uf: str = "", sup: str = "", mes: str = ""):
+        """T-0039 (simulação): o Excel da ABA ATUAL no recorte em tela (contrato §10.14.3). Nome sem supervisor."""
+        u = usuario(request)
+        exige(u, PAINEL_RID)
+        rel, vi = visao_painel(ind.farol(PAINEL_RID), sup, mes)
+        if aba not in (rel.get("abas") or {}) and aba not in (rel.get("paineis") or {}):
+            return JSONResponse({"erro": "aba inválida"}, status_code=400)
+        uf = "" if vi["sup"] else uf.upper()[:2]
+        vi["uf_pedido"] = uf
+        tabs = exportar.painel_para_xlsx(rel, aba, vi, uf, gerado_em=fmt_manaus(vi["montado_iso"] or ind.gerado_em(PAINEL_RID)))
+        so_bap = bool((rel.get("paineis") or {}).get(aba, {}).get("so_bap"))
+        suf = "_SUPERVISOR" if (vi["sup"] and aba in PAINEIS_SUP) else (f"_{uf}" if (uf and not so_bap) else "")
+        return baixar(exportar.xlsx(tabs), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                      f"PAINEL_EXECUTIVO_{aba.upper()}_{vi['ano_mes']}{suf}.xlsx")
 
     def rel_do(rid):
         rel = ind.farol(rid)
