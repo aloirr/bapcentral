@@ -7676,8 +7676,6 @@ MAX_CSVS_WEB = 60                  # quantidade de CSVs do Protheus
 MAX_CSV_BYTES_WEB = 200_000        # por CSV (UTF-8)
 MAX_CSVS_TOTAL = 1_500_000         # soma dos CSVs (UTF-8)
 MAX_CORRECAO_BYTES = 2_000_000     # (T-0036, 10.11.4) JSON do anexo `correcao`
-AVISO_RH_FORA = "O Excel do RH ficou fora desta atualização (tamanho)."
-AVISO_PDFS_FORA = "Os PDFs por pessoa ficaram fora desta atualização (tamanho)."
 AVISO_PARCIAIS_FORA = ("As parciais em imagem ficaram fora desta "
                        "atualização (pacote grande). Veja no PC.")
 AVISO_CSVS_FORA = ("Os CSVs do Protheus ficaram fora desta atualização "
@@ -9035,7 +9033,7 @@ def _limitar_anexos_web(rid: str, farol: dict) -> tuple:
     if isinstance(rhx, dict) and len(str(rhx.get("xlsx") or "")) > MAX_XLSX_B64:
         novo = novo if novo is not None else dict(farol)
         novo.pop("rh_export", None)
-        avisos.append(AVISO_RH_FORA)
+        log.warning("Pacote web: Exportar para o RH fora (tamanho; farol %s).", rid)
     pdfs = farol.get("pdfs_pessoas")
     if isinstance(pdfs, dict):
         itens = pdfs.get("itens")
@@ -9046,7 +9044,8 @@ def _limitar_anexos_web(rid: str, farol: dict) -> tuple:
                 or sum(tams) > MAX_PDFS_PESSOAS_B64):
             novo = novo if novo is not None else dict(farol)
             novo.pop("pdfs_pessoas", None)
-            avisos.append(AVISO_PDFS_FORA)
+            log.warning("Pacote web: PDFs por pessoa fora (%d itens; farol %s).",
+                        len(itens) if isinstance(itens, list) else 0, rid)
     cor = farol.get("correcao")
     if isinstance(cor, dict) and _tamanho_pacote_web(cor) > MAX_CORRECAO_BYTES:
         novo = novo if novo is not None else dict(farol)
@@ -9259,10 +9258,10 @@ def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
         for rid in rels:
             if rels[rid].pop("parciais", None):
                 _avisar_web(rid, rels[rid], AVISO_PARCIAIS_FORA)
-            if rels[rid].pop("rh_export", None):        # T-0038
-                _avisar_web(rid, rels[rid], AVISO_RH_FORA)
-            if rels[rid].pop("pdfs_pessoas", None):
-                _avisar_web(rid, rels[rid], AVISO_PDFS_FORA)
+            for _k in ("rh_export", "pdfs_pessoas"):    # T-0038: so no log
+                if rels[rid].pop(_k, None):
+                    log.warning("Pacote web: anexo %s fora (teto; farol %s).",
+                                _k, rid)
 
     def passo1():
         for rid in RIDS_TABELAS_WEB:
@@ -9648,7 +9647,7 @@ def _pdfs_pessoas_web(raiz, hoje=None, log=None) -> dict:
 # "envio_parcial_meta" monta os PDFs e manda pelo Outlook (email_parcial).
 # IDEMPOTENTE pelo id (arquivo de acrescimo local, gravado logo apos o envio).
 # Log so com contagens: sem nome, e-mail ou token (regra 6).
-PASTA_ENVIOS_WEB = Path("RELATORIOS") / "_ENVIOS_WEB"
+PASTA_ENVIOS_WEB = Path(SUBPASTA_SISTEMA) / "_ENVIOS_WEB"
 ARQ_ESTADO_ENVIOS_WEB = "ESTADO_ENVIOS_WEB.json"
 ARQ_FEITOS_ENVIOS_WEB = "FEITOS_ENVIOS_WEB.jsonl"
 ROTA_ENVIOS_WEB = "/api/envios"
@@ -9679,6 +9678,22 @@ def _gravar_feito_envio_web(raiz, reg: dict) -> None:
         f.write(json.dumps(reg, ensure_ascii=False) + "\n")
 
 
+def _resultado_envio_web(f: dict) -> tuple:
+    """Funcao pura: (status, motivo) que vai ao site. So enviado/parcial
+    confirma "aplicada"; o resto e erro com motivo curto (sem dado pessoal)."""
+    st = f.get("status")
+    if st in ("enviado", "parcial"):
+        return "aplicada", ""
+    if st == "sem_outlook":
+        return "erro", "Outlook clássico indisponível"
+    if st == "tipo":
+        return "erro", "tipo de pedido desconhecido"
+    if f.get("enviados") == 0 and f.get("sem_email") and not f.get("falhas") \
+            and st == "falha":
+        return "erro", "ninguém com e-mail"
+    return "erro", "falha ao enviar"
+
+
 def status_envio_web(res: dict) -> str:
     """Funcao pura: o resultado de email_parcial.enviar vira o status que vai
     ao site (contrato 10.15.3): enviado (todos), parcial (algum na lista de
@@ -9691,8 +9706,7 @@ def status_envio_web(res: dict) -> str:
 
 
 def executar_envio_parcial_web(raiz, reg: dict, log=None, preparar=None,
-                               enviar=None, agora=None,
-                               outlook_pronto=None) -> dict:
+                               enviar=None, agora=None) -> dict:
     """Um pedido envio_parcial_meta: PDFs + e-mails. Devolve o registro
     {id, pedido_em, login_pediu, feito_em, status, enviados, sem_email,
     falhas}; grava no arquivo de acrescimo ANTES de devolver (idempotencia).
@@ -9712,21 +9726,22 @@ def executar_envio_parcial_web(raiz, reg: dict, log=None, preparar=None,
         pessoas = [p for p in todas if p.get("email")]
         out["sem_email"] = len(todas) - len(pessoas)
         if pessoas:
-            # sem janela no robo: so o Outlook classico envia sozinho
-            ol, _motivo = (_ep._outlook_pronto() if outlook_pronto is None
-                           else outlook_pronto())
-            if ol is None:
-                out["status"] = "sem_outlook"
-            else:
-                _gravar_feito_envio_web(raiz, {
-                    "id": out["id"], "status": "em_andamento"})
-                itens = (preparar or _ep.preparar)(raiz, params, pessoas)
-                res = (enviar or _ep.enviar)(itens, revisar=False)
-                out["enviados"] = len(res.get("enviados") or [])
-                out["falhas"] = len(res.get("erros") or [])
-                out["status"] = status_envio_web(res)
+            import tempfile                             # noqa: PLC0415
+            _gravar_feito_envio_web(raiz, {
+                "id": out["id"], "status": "em_andamento"})
+            # pasta temporaria: nenhum PDF/.eml com nome fica no disco
+            with tempfile.TemporaryDirectory() as tmp:
+                itens = (preparar or _ep.preparar)(
+                    raiz, params, pessoas, pasta=Path(tmp))
+                res = (enviar or _ep.enviar)(itens, revisar=False,
+                                             so_outlook=True)
+            out["enviados"] = len(res.get("enviados") or [])
+            out["falhas"] = len(res.get("erros") or [])
+            out["status"] = ("sem_outlook" if res.get("metodo") == "sem_outlook"
+                             else status_envio_web(res))
     except Exception as erro:                           # noqa: BLE001
         out["status"] = "falha"
+        out["falhas"] = max(out["falhas"], 1)
         log(f"Envios web: pedido com falha ({type(erro).__name__}).")
     out["feito_em"] = agora.strftime("%Y-%m-%dT%H:%M:%S-04:00")
     _gravar_feito_envio_web(raiz, out)
@@ -9758,11 +9773,7 @@ def sincronizar_envios_web(raiz, base: str, token: str, sessao=None,
                     "enviados": 0, "sem_email": 0, "falhas": 0})
                 feitos[str(reg.get("id"))] = {"status": "falha"}
                 return "erro", "interrompido; confira no Outlook"
-            if f.get("status") in ("tipo", "sem_outlook"):
-                return "erro", ("tipo de pedido desconhecido"
-                                if f["status"] == "tipo"
-                                else "Outlook clássico indisponível")
-            return "aplicada", ""
+            return _resultado_envio_web(f)
 
         def aplicar(reg, _extra):
             try:
@@ -9775,9 +9786,7 @@ def sincronizar_envios_web(raiz, base: str, token: str, sessao=None,
                 feitos[str(reg.get("id"))] = f
                 for k in tot:
                     tot[k] += int(f.get(k) or 0)
-                if f.get("status") == "sem_outlook":
-                    return "erro", "Outlook clássico indisponível"
-                return "aplicada", ""
+                return _resultado_envio_web(f)
             except Exception as erro:                   # noqa: BLE001
                 log(f"Envios web: pedido com falha ({type(erro).__name__}).")
                 return "erro", "falha ao enviar"
