@@ -145,7 +145,7 @@ def criar_app() -> FastAPI:
         if request.url.path.startswith("/static/fontes/"):
             r.headers["Cache-Control"] = "public, max-age=31536000, immutable"      # a Inter hospedada (MC-0020) não muda
         r.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+            "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
         return r
 
     @app.exception_handler(Redireciona)
@@ -432,7 +432,7 @@ def criar_app() -> FastAPI:
             return pagina(request, "farol.html", tela=None, **ctx)
         consulta = consulta_de(request)
         solicitacao = bool(t.get("subabas"))
-        subnomes, sub, juntas = [], None, []
+        subnomes, sub, juntas, fora_ligado = [], None, [], False
         if solicitacao:                                 # Solicitação BAP: sem estado, sem cartões do Resumo (D5)
             ufs, uf_ok = [], ""
             topo = render.farol_para_tela(rel, None, rid)   # sem estado, os cartões de cima são os da BAP inteira (D5)
@@ -448,6 +448,7 @@ def criar_app() -> FastAPI:
             tab = tabelas.tabela_para_tela(t, consulta, uf=uf_ok or None,
                                            excluir=frozenset() if mostrar_fora else fora_base, rid=rid)
             tab["fora_base"] = {"qtd": len(fora_base), "mostrar": mostrar_fora} if fora_base else None
+            fora_ligado = bool(fora_base and mostrar_fora)        # RN-GER-013: com os internos na tabela, os cartões não batem
             # T-0024 (R4): a dica da busca dos faróis do lote 2 (GRADE, contrato tela-bc3 §6.2)
             tabelas.aplicar_rotulos(tab, rid)                  # T-0036: sem unidade repetida no título da coluna
             tab["dica_busca"] = tabelas.dica_busca(rid, t["titulo"], len(t["linhas"]))
@@ -475,7 +476,7 @@ def criar_app() -> FastAPI:
             else:
                 kpis = topo["kpis"]
         elif t.get("kpis_padrao") is not None and not solicitacao:
-            if tab["filtrado"] or (uf_ok and rid != "vc_meta"):
+            if tab["filtrado"] or fora_ligado or (uf_ok and rid != "vc_meta"):
                 kpis, aviso_kpis = [], tabelas.AVISO_CARTOES
             else:
                 kpis = render.kpis_para_tela(t["kpis_padrao"])
@@ -483,7 +484,7 @@ def criar_app() -> FastAPI:
         else:
             kpis = topo["kpis"]
         uf = uf_ok
-        urls = urls_tabela(request, rid, aba, tab, sub, uf, bool(tab.get("fora_base") and tab["fora_base"]["mostrar"]))
+        urls = urls_tabela(request, rid, aba, tab, sub, uf, fora_ligado)
         if linhas:                                      # "carregar mais": só as linhas da página pedida (mesmo corte de perfil)
             return pagina(request, "_linhas.html", tabela=tab, **urls, **ctx)
         return pagina(request, "farol.html", tela=None, tabela=tab, juntas=juntas, kpis=kpis, **urls,
@@ -493,6 +494,7 @@ def criar_app() -> FastAPI:
 
     # ------------------------------------------------------------ T-0026: parcial em imagem e exportação
     QUANDOS = (("acum", "Acumulado"), ("d1", "D-1"), ("hoje", "Hoje"))
+    QUANDOS_ENTREGAS = tuple(reversed(QUANDOS))     # T-0062: o PC abre a parcial de Entregas em "Hoje"
     PARCIAIS = ("pv_pedidos", "vc_visitas", "pl_entregas")
 
     def tem_parcial(u, rid):
@@ -661,10 +663,10 @@ def criar_app() -> FastAPI:
         return f"parcial_{rid.split('_', 1)[1]}_{q}_{datetime.now(MANAUS):%Y%m%d_%H%M}"
 
     @app.get("/farol/{rid}/parcial", response_class=HTMLResponse)
-    async def parcial(request: Request, rid: str, q: str = "acum"):
+    async def parcial(request: Request, rid: str, q: str = ""):
         u = usuario(request)
         pars = parciais_de(rid, u)
-        opcoes = [(k, nome) for k, nome in QUANDOS if k in pars]
+        opcoes = [(k, nome) for k, nome in (QUANDOS_ENTREGAS if rid == "pl_entregas" else QUANDOS) if k in pars]
         if not opcoes:
             return pagina(request, "parcial.html", farol_nome=render.FAROIS[rid][0], rid=rid, opcoes=[], q="")
         q = q if q in pars else opcoes[0][0]
@@ -693,7 +695,7 @@ def criar_app() -> FastAPI:
         cobranca.registrar_acesso(cfg.dados, u["login"], rid, "parcial-" + q, "pdf")
         return baixar(pdf, "application/pdf", nome_do(rid, q) + ".pdf")
 
-    def tabelas_para_exportar(request, u, rid, aba, todas):
+    def tabelas_para_exportar(request, u, rid, aba, todas, ocultas=False):
         """[(tabela plana)] do que a pessoa vê (o que a tela mostra, todas as páginas). PermissionError fora do perfil."""
         perfil, rel, consulta = u["perfil"], rel_do(rid), consulta_de(request)
         exige_farol(u, rid)
@@ -738,7 +740,7 @@ def criar_app() -> FastAPI:
                                                 centavos=True, total_sempre=True, vazios_no_fim=False, titulo=t["titulo"])
             else:
                 tela = tabelas.tabela_para_tela(t, q, uf=uf or None, pagina_tam=10 ** 9)
-            saida.append(exportar.tabela_plana(tela, t, centavos=rid == cobranca.RID))
+            saida.append(exportar.tabela_plana(tela, t, centavos=rid == cobranca.RID, ocultas=ocultas and rid in PARCIAIS))
         return saida
 
     @app.get("/farol/{rid}/exportar")
@@ -746,7 +748,7 @@ def criar_app() -> FastAPI:
         u = usuario(request)
         if formato not in ("xlsx", "pdf") or (formato == "pdf" and todas):
             return JSONResponse({"erro": "formato inválido"}, status_code=400)
-        tabs = tabelas_para_exportar(request, u, rid, aba, bool(todas))
+        tabs = tabelas_para_exportar(request, u, rid, aba, bool(todas), ocultas=formato == "xlsx")
         cobranca.registrar_acesso(cfg.dados, u["login"], rid, aba or "todas", formato)
         nome = f"{rid}_{'todas' if todas else aba}_{datetime.now(MANAUS):%Y%m%d_%H%M}"
         if formato == "xlsx":
