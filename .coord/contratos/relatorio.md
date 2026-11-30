@@ -6,6 +6,8 @@
 - **Regra de versão:** acrescentar chave opcional = v1 continua. Renomear, mudar tipo ou tirar chave = **v2**, com ADR em `docs/decisoes/` e recado aos consumidores (seção 9).
 - **Como a versão é lida:** hoje o dicionário **não tem** chave de versão. A versão sai da chave de topo opcional `versao_contrato` (`int`): **ausente = 1**. Acrescentar a chave não muda a v1. Ela passa a ser obrigatória na v2: o `montar` grava `rel["versao_contrato"]` a partir de uma constante do núcleo (proposta: `relatorios_nucleo.VERSAO_CONTRATO = 1`; pedido ao modulo-farois na T-0006). A web lê essa chave e recusa, com aviso, versão maior que a que conhece (ADR 0001, §4.6). Não confundir com `bap_dados.VERSAO` (27), que é a versão do cache.
 - **Acréscimos compatíveis de 27/11/2026:** faróis do Analista Comercial (`vc_saldo`, `vc_markup`, `vc_preco`, `an_divergencias`; T-0036), §10.11; Farol de Fretes (`pl_fretes`, T-0037), §10.13.
+- **Acréscimo compatível de 30/11/2026:** Painel Executivo com filtro por supervisor, mês anterior fechado e Exportar Excel (`vc_painel.rotulo`, `supervisores`, `por_supervisor`, `mes_anterior`; T-0039), §10.14.
+- **Acréscimo compatível de 30/11/2026:** Parcial por e-mail (PDF de cada pessoa e fila de envio pelo PC) e Exportar para o RH no `vc_meta` (T-0038, etapa 1), §10.15.
 - **Formato do pacote** (o transporte, ADR 0003): 1 = um JSON com todos os faróis; 2 = um arquivo por farol e um índice (§10.8, T-0035, 26/11/2026). O formato não muda o `versao_contrato`.
 - Exemplos com **valores fictícios**. Nenhum dado de cliente ou vendedor.
 
@@ -804,6 +806,11 @@ Visita não tem recorte por estado (RN-GER-006: a tabela não traz a UF do clien
 | `AVISO_JUNTA_ENTREGAS` | o robô, em `avisos` do `pl_entregas` (§10.8.7) | `A junta de pendências dos meses anteriores ficou fora desta atualização (pacote grande). Veja no PC.` |
 | `AVISO_ENTREGAS_RECENTES` | o robô, em `avisos` do `pl_entregas` (§10.8.7) | `A aba Entregas ficou só com as entregas mais recentes para caber no pacote. Veja o resto no PC.` |
 | `AVISO_PARAMETROS_FORA` | o robô, em `avisos` do `vc_champions` (§10.9.5, §10.10.4); a web mostra só ao admin | `Os parâmetros das campanhas ficaram fora desta atualização. Veja no PC.` |
+| `AVISO_SUPERVISORES_CORTADOS` | o robô, em `avisos` do `vc_painel` ou do `mes_anterior` (§10.14.1) | `Filtro por supervisor só com os 30 primeiros. Veja os outros no PC.` |
+| `AVISO_SUPERVISOR_FORA` | o robô, em `avisos` do `vc_painel` ou do `mes_anterior` (§10.14.5) | `Filtro por supervisor fora desta atualização ({motivo}). Veja no PC.` `{motivo}` = `pacote grande`, `tempo` ou `falha` |
+| `AVISO_MES_ANTERIOR_FORA` | o robô, em `avisos` do `vc_painel` (§10.14.5) | `Mês anterior fora desta atualização ({motivo}). Veja no PC.` `{motivo}` como acima |
+| `AVISO_MES_ANTERIOR_HORA` | a web, a partir de `mes_anterior.montado_em` (§10.14.1, §10.14.5): com o mês anterior na tela, o carimbo da faixa mostra a data e a hora (Manaus) do `montado_em` no lugar das do `gerado_em` (um carimbo só), e o texto completo vai no `title` do carimbo, nunca numa linha solta no corpo | `Mês anterior montado em {DD}/{MM} às {HH}h{MM}.` (hora de Manaus) |
+| `AVISO_FILTRO_NAO_VALE` | a web, na aba que não segue o filtro e no cabeçalho do Excel dela (§10.14.1, §10.14.3) | `BAP inteira: o filtro não vale nesta aba.` |
 
 **Ordem dos avisos do farol** (decisão do gerente, achado 13; o robô grava `avisos` já nesta ordem, nos três `rid`):
 1. `AVISO_ABAS_FORA` (falta de dado é o mais importante);
@@ -1728,6 +1735,366 @@ Colunas, tipos, colunas ocultas e filtros das 4 abas: **§10.7.3 (`pl_fretes`)**
 3. **Robô e PC depois, no mesmo lote** (modulo-robo e modulo-farois): o farol no pacote, com a `edicao`, e o `EDICAO_SO_WEB` do PC. Chegam à produção pela rotina diária (ADR 0002).
 4. **Testes:** citam de `test_RN_POS_007_...` a `test_RN_POS_010_...` e o `test_RN_GER_012_...`.
    - RN-POS-007 a 010 estão livres no `03-regras.md` do `main` (ele vai até a RN-POS-006); o gerente-projetos as grava antes do PR dos testes.
+
+### 10.14 Painel Executivo: supervisor, mês anterior fechado e Exportar Excel (T-0039)
+
+Acrescentada em 30/11/2026 (T-0039; item 11 do plano R-20261126-175814-gerente-projetos, aprovado em 26/11). Base: `main` em `9970f15`. **Mudança compatível: `versao_contrato` continua 1, o formato do pacote (§10.8) não muda e `bap_dados.VERSAO` fica em 27.** Nenhuma regra de cálculo do Painel muda aqui (as do Painel são da T-0060): o pacote só leva o que o `montar("vc_painel")` do PC já calcula, com outros parâmetros.
+
+**Onde fica:** quatro chaves opcionais novas no topo de `relatorios["vc_painel"]` (a forma "abas" da T-0014, com os `paineis` da T-0022). O resto do `vc_painel` não muda.
+
+```python
+relatorios["vc_painel"] = {
+    "titulo": "Painel Executivo", "abas": {...}, "paineis": {...}, "avisos": [...],  # como hoje
+    "rotulo": "NOV/2026",
+    "supervisores": ["SUPERVISOR FICTÍCIO A", "SUPERVISOR FICTÍCIO B", "(SEM SUPERVISOR)"],
+    "por_supervisor": {
+        "SUPERVISOR FICTÍCIO A": {"paineis": {
+            "faturamento": {"kpis": [...], "painel": {"blocos": [...]}},
+            "volume": {"kpis": [...], "painel": {"blocos": [...]}}}}},
+    "mes_anterior": {
+        "ano": 2026, "mes": 10, "fechado": True, "rotulo": "OUT/2026",
+        "montado_em": "2026-11-30T06:41:00-04:00",
+        "abas": {...}, "paineis": {...}, "avisos": [...],
+        "supervisores": [...], "por_supervisor": {...}},
+}
+```
+
+#### 10.14.1 As chaves
+
+| Chave | Tipo | Regra |
+|---|---|---|
+| `supervisores` | `list[str]` | opcional. As opções da caixa SUPERVISOR do PC (`rel["parametros"]`, nome `"SUPERVISOR"`, montada por `relatorios_nucleo._filtro_painel` sobre `FILTROS_PAINEL`), na ordem do PC, **sem** `TODOS_RECORTE` ("(todos)"). `"(SEM SUPERVISOR)"` vai se o PC o lista. Até `web/app/pacotes.MAX_RECORTES` (30) itens; cada um com 1 a 60 caracteres, sem `_` no começo. Com mais de 30 no PC, o robô manda os 30 primeiros da ordem do PC (com o `por_supervisor` só deles) e põe `AVISO_SUPERVISORES_CORTADOS` (§10.7.6) nos `avisos` do `vc_painel` (ou do `mes_anterior`); a web recusa lista com mais de 30. Sem a chave (ou com lista vazia), a web não mostra o filtro |
+| `por_supervisor` | `{str: {"paineis": {chave: CorpoPainel}}}` | opcional. Chave = um item de `supervisores`. Valor = o `vc_painel` montado no PC com `params = {ANO, MÊS, SUPERVISOR: <nome>}`, passado pelo mesmo `_corpo_painel_web` dos recortes por estado: `CorpoPainel` = `{"kpis", "painel": {"blocos"}}`, **a mesma forma de `paineis[chave].recortes[UF]`** (T-0022). Só as chaves de `_PAINEIS_UF_WEB` (resumo, faturamento, volume, positivacao, itens, markup): as outras três (visitas, preco, inadimplencia) são da BAP inteira no PC e seguem com `so_bap`. Supervisor que não montou fica fora (e sai também de `supervisores`) |
+| `rotulo` | `str` | opcional. O mês do pacote, `"<MMM>/<AAAA>"` (ex.: `"NOV/2026"`), posto pelo robô a partir de `relatorios_nucleo.MESES_CURTOS`; a mesma forma de `mes_anterior.rotulo`. O seletor da tela segue "Mês atual"; o `rotulo` vai no cabeçalho do Excel (§10.14.3). Sem a chave (pacote antigo), o cabeçalho diz "Mês atual" |
+| `mes_anterior` | objeto (abaixo) | opcional. O `vc_painel` do mês anterior ao do pacote, já fechado |
+
+**Ajuste em relação à forma pedida (`por_supervisor[S].abas` não vai):** as três abas RRM (`abas`: resultado, produtividade, por dia útil) são da **BAP inteira mesmo com filtro no PC**. O `relatorios_nucleo.py` monta o Painel do Diretor e o RRM com `pdr.calcular(ctx, ano, mes)` e `prm.calcular(...)`, sem os filtros de cima (comentário "os filtros de cima não valem", junto do bloco `"tipo": "rrm"`). Mandar `abas` por supervisor repetiria a BAP inteira N vezes. **As abas que não seguem o filtro** são, então, as 3 abas RRM (com supervisor) e os 3 painéis `so_bap` da linha `por_supervisor` (com estado ou supervisor). Nelas a web mostra a BAP inteira com `AVISO_FILTRO_NAO_VALE` (§10.7.6). Se um dia o RRM passar a seguir o filtro (tarefa própria), `por_supervisor[S].abas` entra como novo acréscimo compatível.
+
+**`mes_anterior`:**
+
+| Chave | Tipo | Regra |
+|---|---|---|
+| `ano`, `mes` | `int` | o mês anterior ao `ano`/`mes` do topo do pacote, por `painel_diretor._mes_ant(ano, mes)` (a função que já existe; o robô não cria outra) |
+| `fechado` | `true` | sempre `true`: o mês acabou (a web não mostra "hoje", "até agora" nem projeção). A web recusa só o `mes_anterior` (o resto do `vc_painel` fica) se vier `false`, ou se `(ano, mes)` não for **exatamente** o mês anterior ao do topo do pacote (`(ano, mes - 1)`, ou `(ano - 1, 12)` quando o topo é JAN) |
+| `rotulo` | `str` | `"<MMM>/<AAAA>"` (ex.: `"OUT/2026"`; MMM de `relatorios_nucleo.MESES_CURTOS`). A web compõe com ele o título, o seletor de mês e o cabeçalho do Excel |
+| `montado_em` | `str` ISO 8601 com fuso de Manaus (`-04:00`) | **obrigatória** no `mes_anterior`: a hora em que o robô montou o mês anterior (a do JSON do cache diário, §10.14.5), não o `gerado_em` do pacote. Com o mês anterior na tela, a web mostra o `montado_em` **no lugar** do carimbo do `gerado_em` (um carimbo só na faixa), com `AVISO_MES_ANTERIOR_HORA` (§10.7.6) no `title`. Sem ela, ou fora do formato, a web recusa só o `mes_anterior` |
+| `abas` | igual a `vc_painel.abas` | `selecionar_abas_web` do `vc_painel` montado com `params = {ANO, MÊS: mês anterior}`, com os `recortes` por estado de `recortes_por_uf` |
+| `paineis` | igual a `vc_painel.paineis` | `selecionar_paineis_web` desse `vc_painel`, com `recortes[UF]` de `montar_por_uf_web` no mesmo mês |
+| `avisos` | `list[str]` | opcional, como no `vc_painel` |
+| `supervisores`, `por_supervisor` | como acima | opcionais, no mês anterior |
+
+- **Sem `mes_anterior` aninhado:** a web recusa o `mes_anterior` que trouxer um.
+- **Pedido futuro (depois da T-0060, que mexe no Painel agora):** ao modulo-farois, tornar pública a `painel_diretor._mes_ant` e tirar a cópia `painel_cartoes._mes_ant`. Até lá o robô chama a `painel_diretor._mes_ant`.
+- **Mês fechado** é o que o núcleo já faz com um `MÊS` passado: a projeção é o próprio real (RN-GER-007).
+- **Legenda dos cartões RRM no mês fechado:** o `como_ler` e as legendas dos cartões de `mes_anterior.abas` vêm do `montar` do PC no mês passado, sem "projeção". A web não reescreve legenda. Se uma legenda do mês fechado trouxer "projeção", o ajuste é no núcleo (T-0060), e o `test_RN_GER_007_mes_anterior_fechado_sem_hoje` do robô confere.
+- **Histórico do Diretor:** montar o mês anterior **não** grava o `painel_diretor_hist.json`. O `painel_diretor.calcular` só grava quando o mês do corte é o mês de hoje (bloco "historico", condição `corte.month == hoje.month`). O robô não precisa de parâmetro novo; o teste do robô confirma que o arquivo não muda (conteúdo) depois de montar o mês anterior.
+- **Número do Diretor:** o mês anterior na web bate com o `vc_painel` do PC no mesmo mês (definição de pronto), porque é o mesmo `montar`.
+
+#### 10.14.2 Na web: filtros e regras de tela
+
+- **Mês:** com `mes_anterior`, a tela oferece "Mês atual" e "<`rotulo`> (fechado)", e troca `abas`, `paineis`, `supervisores` e `por_supervisor` pelos do `mes_anterior`. Sem a chave, só o mês atual (pacote velho continua válido).
+- **Supervisor e estado são exclusivos:** com supervisor escolhido, o seletor de estado fica desligado (o supervisor já define a carteira), e vice-versa. Supervisor sem corpo numa aba de `_PAINEIS_UF_WEB`: "—" nos cartões, nunca o número da BAP inteira (a regra do estado, §10.1).
+- **Validação** (`web/app/pacotes.py`, `validar_relatorio`):
+  - `supervisores`: lista de `str`, com os limites acima;
+  - `por_supervisor`: chaves contidas em `supervisores`; cada `paineis[chave]` com `chave` numa das 6 abas de `_PAINEIS_UF_WEB` (§10.14.1) e corpo pelo `_corpo_erro`. A web recusa (só aquele supervisor) `chave` fora dessas 6 ou de aba que no `paineis` do mesmo mês leva `so_bap`;
+  - `mes_anterior`: as regras da tabela, e `abas`/`paineis` pelas mesmas regras do `vc_painel` (as de `abas` e de `paineis`, sem chamar o `validar_relatorio` inteiro, porque o `mes_anterior` não tem `titulo`).
+  - Erro numa chave nova tira **só aquela chave** (com aviso na tela), não o `vc_painel`. A web de hoje já ignora chave de topo que não conhece no `vc_painel`.
+- As proibições do §10.1 valem em qualquer nível das chaves novas.
+
+#### 10.14.3 Exportar Excel do Painel (na web, a partir do pacote)
+
+- **Quem gera:** a web, em `web/app/exportar.py` (`xlsx`), só com o que está no pacote. **Nada é recalculado:** o Excel leva os valores do recorte em tela, então bate com a tela e com o PC.
+- **O que leva:** a **aba atual** do Painel, no recorte em tela (mês, e estado **ou** supervisor), com base no "Exportar" da aba de painel do PC (`bap_relatorios._rel_do_painel`):
+  1. **Cartões:** uma folha com RÓTULO, VALOR e DETALHE, sempre os **mesmos cartões da tela**:
+
+     | Aba e filtro | De onde saem os cartões |
+     |---|---|
+     | aba RRM, sem filtro | `abas[chave].kpis_export` (`rotulo`, `valor`, `detalhe`) |
+     | aba RRM, com estado | `abas[chave].recortes.uf[UF].cartoes` (`titulo` → RÓTULO, `valor` → VALOR, `legenda` → DETALHE). O `kpis_export` é sempre da BAP inteira e **não** vale aqui |
+     | painel de `_PAINEIS_UF_WEB`, sem filtro | `paineis[chave].kpis` |
+     | painel de `_PAINEIS_UF_WEB`, com estado | `paineis[chave].recortes[UF].kpis` |
+     | painel de `_PAINEIS_UF_WEB`, com supervisor | `por_supervisor[S].paineis[chave].kpis` |
+     | aba que não segue o filtro (§10.14.1) | os da linha "sem filtro", com o cabeçalho de BAP inteira (abaixo) |
+
+     O `valor` vai como texto, como veio (já formatado, §10, item 3). Recorte sem corpo: "—", como na tela;
+  2. **cada bloco `tabela`** do painel em tela: uma folha com as `colunas` e `linhas` do bloco, no `tipo` de cada coluna, e o `total` quando há (espelho do PC);
+  3. **cada bloco `placar`:** uma folha com as colunas do PC (FAROL, SITUAÇÃO, VALOR, INDICADOR, DETALHE, IMPACTO R$; SITUAÇÃO = BOM, ATENÇÃO ou RUIM, pelo `tom`) (espelho do PC);
+  4. **cada bloco `barras`:** uma folha com o rótulo e uma coluna por série (`grafico.rotulos` × `series[].valores`), no `formato` do gráfico. No PC o `barras` vai ao Excel como gráfico; na web vai como tabela;
+  5. **cada bloco `hbarras`:** uma folha com `rotulos` × `valores`. **Acréscimo da web:** o Exportar do PC não leva o `hbarras`;
+  6. **Leitura:** as frases dos blocos `insights`, numa folha só (no PC elas vão como avisos).
+  - **Cabeçalho de cada folha:** o título da aba, o mês (o `rotulo` do `vc_painel` ou do `mes_anterior`, este com "(fechado)"; sem `rotulo` no `vc_painel`, "Mês atual"), o filtro e a hora: o `gerado_em` do pacote, ou o `mes_anterior.montado_em` nas folhas do mês anterior. O filtro é "Estado: AM" ou "Supervisor: <nome>" **só quando a aba segue o filtro**. Na aba que não segue (§10.14.1), o cabeçalho leva `AVISO_FILTRO_NAO_VALE` (§10.7.6), a mesma constante da tela, nunca o nome do filtro.
+- **O que não leva:** as `tabelas` `so_exportar` do "Excel de todas as abas" do PC (Equipe, Top 30 clientes, Por UF...). Elas não estão no pacote (§10.1, "Filtro"), e a "Top 30 clientes" tem nome de cliente (regra 6, D1). Ficam no PC; levá-las à web pede ADR própria.
+- **Nome do arquivo:** `PAINEL_EXECUTIVO_<ABA>_<AAAA-MM>[_<UF>|_SUPERVISOR].xlsx`. **Sem nome de supervisor no nome do arquivo**; o nome fica só dentro da folha, para quem baixou.
+- O botão "Exportar Excel" fica na barra do rodapé da página (regra 12 do `CLAUDE.md`).
+
+#### 10.14.4 Dado pessoal (regra 6)
+
+- Nome de supervisor é dado pessoal. Ele vai ao Render (como já vai nos gráficos, com `WEB_GRAFICOS_COM_NOME = True`, D1 do §10.1), mas **nunca**:
+  - em log do robô ou da web;
+  - em mensagem de erro da validação (só o índice, ex.: `por_supervisor[2]`);
+  - em URL (a tela escolhe pelo índice em `supervisores`, não pelo nome na query string, para o nome não cair no log de acesso);
+  - em fixture (só nomes fictícios) nem em print de recado ou de simulação (tarjado).
+- O log do robô diz só a contagem ("Painel por supervisor: 4 de 5 montados"), nunca qual faltou pelo nome.
+
+#### 10.14.5 Custo: tempo da rodada e tamanho do pacote
+
+**Tempo.** Cada `montar("vc_painel")` leva cerca de **26 s** na máquina da rodada (§9; `docs/desenho/T-0002.md`). [SUPOSIÇÃO] O `montar` com filtro (UF ou SUPERVISOR) custa o mesmo, porque o Diretor e o RRM rodam de novo a cada chamada.
+
+| Parte | `montar` por rodada | Tempo (≈ 26 s cada) |
+|---|---|---|
+| Hoje: mês atual + 6 estados | 7 | ≈ 3 min |
+| + supervisores do mês atual (≈ 5 [SUPOSIÇÃO]) | + 5 | + ≈ 2 min |
+| + mês anterior completo (1 + 6 estados + 5 supervisores) | + 12 | + ≈ 5 min |
+
+**Limite proposto** (o robô aplica; constantes em `bap_automation.py`):
+1. `WEB_PAINEL_POR_SUPERVISOR = True`: o `por_supervisor` do mês atual em toda rodada (+ ≈ 2 min).
+2. `WEB_PAINEL_MES_ANTERIOR = True`: o `mes_anterior` inteiro (com estados e supervisores) é **montado 1 vez por dia**, na primeira rodada do dia, e guardado pelo robô num JSON local, já na forma do pacote (sem callable), numa pasta de cache do PC fora do repositório. As outras rodadas do dia reaproveitam o JSON. Assim o custo extra fica em ≈ 2 min na rodada comum e ≈ 7 min na primeira.
+   - **Chave do cache:** `(dia de Manaus, ano, mes, WEB_PAINEL_MES_ANTERIOR_MARCA, versao_contrato)`, gravada dentro do JSON. `WEB_PAINEL_MES_ANTERIOR_MARCA` é uma constante de texto do robô (ex.: `"t0039-1"`), trocada sempre que muda a forma do `mes_anterior` ou a regra que o monta (como a marca na assinatura do bloco do cache do núcleo). Qualquer parte diferente, JSON ilegível ou sem a chave: o robô refaz. O JSON é dado do próprio robô, nunca pickle.
+   - **Defasagem aceita:** se a base do mês anterior mudar no dia (NF ou devolução lançada tarde no ERP), o `mes_anterior` da web fica atrás do PC até a primeira rodada do dia seguinte. Para a tela mostrar isso, o robô grava `mes_anterior.montado_em` (§10.14.1), e a web mostra o carimbo com `AVISO_MES_ANTERIOR_HORA` (§10.7.6). O robô não põe esse texto em `avisos`.
+3. **Trava de tempo:** se a montagem extra do Painel (supervisores + mês anterior) passar de 10 min na rodada, o robô para o que falta e manda o pacote sem essa parte, com o aviso do corte (abaixo, `{motivo}` = "tempo"). O mês atual nunca espera o mês anterior.
+4. Falha em qualquer `montar` extra: a chave (ou o supervisor) fica fora e o pacote segue (log como na §10.14.4).
+
+**Tamanho.** O `vc_painel` medido na T-0014 tinha 41 KB (§10.7.8); com os `paineis` e os `recortes` por estado da T-0022 ele cresceu. Cada supervisor soma o tamanho de um recorte por estado das 6 abas de `_PAINEIS_UF_WEB` (§10.14.1); o `mes_anterior` soma um `vc_painel` inteiro, mais os supervisores dele. [SUPOSIÇÃO: estimativa] O `vc_painel` fica entre 2 e 3 vezes o tamanho de hoje, bem abaixo do teto de 8 MB do farol (`WEB_FAROL_TETO_MB`, formato 2). A simulação do robô mede e registra o número no PR.
+
+**Corte** (formato 2: `_CORTES_FAROL_WEB["vc_painel"]`; formato 1: um passo novo no `_cortar_pacote_web`, **depois do passo 0** (imagens das parciais) e antes do passo 1, porque as imagens pesam mais e o PC as tem, e o mês anterior e os supervisores valem mais na web que as linhas das tabelas só no fim), nesta ordem, até caber:
+1. `mes_anterior.por_supervisor` e `mes_anterior.supervisores` saem, com `AVISO_SUPERVISOR_FORA` nos `avisos` do `mes_anterior`;
+2. o `mes_anterior` sai, com `AVISO_MES_ANTERIOR_FORA` nos `avisos` do `vc_painel`;
+3. `por_supervisor` e `supervisores` saem, com `AVISO_SUPERVISOR_FORA` nos `avisos` do `vc_painel`.
+- Os textos estão na §10.7.6, com `{motivo}` = "pacote grande" aqui, "tempo" na trava e "falha" na falha de montagem.
+- O mês atual do `vc_painel` (abas, paineis e recortes por estado) nunca sai por este corte.
+
+#### 10.14.6 Testes (nomes de exemplo)
+
+- **Robô:**
+  - `test_RN_GER_007_mes_anterior_fechado_sem_hoje`;
+  - `test_mes_anterior_nao_grava_hist_do_diretor`;
+  - `test_mes_anterior_de_janeiro_e_dezembro` (cobre `painel_diretor._mes_ant`);
+  - `test_por_supervisor_so_nas_abas_do_filtro`;
+  - `test_corte_vc_painel_ordem` (nos dois formatos);
+  - `test_cache_mes_anterior_refaz_com_marca_nova` (e com outro dia, outro mês ou outra `versao_contrato`);
+  - `test_supervisores_acima_de_30_corta_e_avisa`;
+  - `test_log_sem_nome_de_supervisor`.
+- **Web:**
+  - pacote sem as chaves continua válido; chave nova inválida sai sozinha; `mes_anterior` fora do mês exatamente anterior ou sem `montado_em` sai; a faixa do mês anterior tem um carimbo só (o `montado_em`, com o texto no `title`); `por_supervisor` com aba fora das 6 ou `so_bap` sai;
+  - supervisor e estado exclusivos;
+  - o Excel tem os cartões da tela: aba RRM com estado = `recortes.uf[UF].cartoes` (nunca o `kpis_export`); aba que não segue o filtro (§10.14.1) = cabeçalho com `AVISO_FILTRO_NAO_VALE`, sem o nome do filtro; painel com `tabela`, `placar`, `barras` e `hbarras`;
+  - o Excel não leva `tabelas` `so_exportar` nem nome de supervisor no nome do arquivo.
+- O filtro por supervisor não tem RN própria no `03-regras.md`. Se o po a registrar antes do PR dos testes, o teste passa a citá-la.
+
+#### 10.14.7 Ordem de publicação
+
+1. Este contrato.
+2. **Web e robô em qualquer ordem:** a web de hoje ignora as chaves novas do `vc_painel`, e a web nova aceita pacote sem elas. Recomendado: **web antes** (modulo-web: validação, filtros, seletor de mês e Exportar Excel), para a simulação já mostrar tudo; **robô depois** (modulo-robo: `coletar_relatorios_web`, `montar_pacote_web`, o JSON do mês anterior e os cortes), pela rotina diária (ADR 0002).
+3. **Testes** (testes): os da §10.14.6, mais "número do Diretor bate com o farol de origem" no mês anterior.
+
+### 10.15 Farol de Metas: Parcial por e-mail (PDF de cada pessoa e envio pelo PC) e Exportar para o RH (T-0038, etapa 1)
+
+Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves opcionais no corpo do `vc_meta` (duas viram anexos, como no §10.8.2) e uma fila nova do robô. O `versao_contrato` continua 1. Desenho: `docs/desenho/T-0038.md`.
+- **Regras:**
+  - RN-GER-001: a meta RH só aparece no Exportar para o RH, no e-mail e na parcial de RV;
+  - também valem a RN-GER-007, a RN-GER-011, a RN-GER-017 e a RN-GER-018;
+  - regra 9 do `CLAUDE.md`: **nenhum e-mail sai do servidor**. O envio é do PC, pelo Outlook.
+- **Decisões:**
+  - 4 A (R-20261126-180314): no site, a meta RH aparece só no Exportar para o RH e na parcial, para admin e gerente;
+  - correção de 30/11, 08h35: a parcial da meta é **um e-mail com o PDF de cada colaborador com e-mail cadastrado**, não uma imagem. Na v1 desta seção, de 30/11, a Parcial BAP ia em imagem no `vc_meta`. Isso **saiu**: o `vc_meta` não leva `parciais` e não entra no `PARCIAIS_WEB` nem no `PARCIAIS_RIDS`.
+- **Os nomes das chaves abaixo são fixos** (robô e web implementam por eles).
+
+#### 10.15.1 Anexo `pdfs_pessoas` no `vc_meta` (o PDF de cada pessoa, só admin e gerente)
+
+```json
+"pdfs_pessoas": {"rotulo": "Parcial NOV/26 · resultado até 29/11/2026",
+                 "itens": [{"id": "p01", "rotulo": "Vendedor · FULANO S. · cód. 000123", "pdf": "JVBERi0xLjQK…"}]}
+```
+
+| Chave | Tipo | Regra |
+|---|---|---|
+| `rotulo` | `str`, de 1 a 80 caracteres | a competência e o `resultado_ate` |
+| `itens` | lista, de 1 a **80** itens | na ordem do `rn.destinatarios_parcial` (gerente, supervisores, vendedores) |
+| `itens[].id` | `str`, `^p\d{2}$`, único | `p01`, `p02`… pela ordem. **Nunca nome, código, e-mail ou documento** |
+| `itens[].rotulo` | `str`, de 1 a 80 caracteres | cargo, nome curto (`rn._curto_pessoa`) e, para o vendedor, o código de 6 dígitos |
+| `itens[].pdf` | `str` base64 (padrão, `validate=True`) | decodificado, começa com `%PDF`; até **2.000.000 caracteres base64** por item (`len(pdf)`; cerca de 1,5 MB de PDF) |
+
+- **Tetos** (em caracteres base64, como o robô e o site medem):
+  - até **12.000.000 caracteres base64** somados (`sum(len(i["pdf"]))`; cerca de 9 MB de PDF);
+  - até 80 itens;
+  - só essas chaves (`{"rotulo", "itens"}` e `{"id", "rotulo", "pdf"}`) e só no `vc_meta`.
+- **Cabe no corpo do farol?** O `FAROL_CORPO_MAX` do site é 24 MiB = 25.165.824 bytes (o corpo descomprimido, farol + anexos).
+  - Os anexos no pior caso: `pdfs_pessoas` 12.000.000 + `rh_export` 3.000.000 = 15.000.000 caracteres, mais menos de 20 KB de chaves e rótulos.
+  - Sobram cerca de 10.145.000 bytes para o farol sem anexos. O `FAROL_JSON_MAX` do site (10 MiB = 10.485.760) **sozinho não garante**.
+  - **O teto que garante é o do robô:** `WEB_FAROL_TETO_MB = 8` (8 MiB = 8.388.608 bytes, §10.8.7), medido no JSON do `vc_meta` sem anexos. Total no pior caso: cerca de 23,4 MB, com cerca de 1,7 MB de folga.
+  - **Anexo acima do próprio teto:** sai só ele, com uma linha no log (o corte de anexos do §10.8.7).
+  - No formato 2, cada anexo dentro do próprio teto e o farol sem anexos dentro dos 8 MiB do §10.8.7 garantem o `FAROL_CORPO_MAX` pela conta acima.
+- **Ordem de corte do pacote acima do teto** (`bap_automation._cortar_pacote_web`, `WEB_PACOTE_TETO_MB`; decisão do gerente sênior de 30/11, com o formato 1 em cerca de 19,1 MB de 20):
+  - **Como corta:** um passo de cada vez, medindo o pacote de novo depois de cada um; para no primeiro passo em que o pacote cabe.
+  - **A ordem:**
+    1. os extras do Painel da T-0039 (§10.14.5, "Corte", itens 1 a 3, com os avisos de lá);
+    2. **(a)** sai o `pdfs_pessoas` (só log);
+    3. **(b)** sai o `rh_export` (só log);
+    4. **(c)** só então saem as parciais em imagem dos faróis, como hoje (`AVISO_PARCIAIS_FORA`);
+    5. depois, os demais passos atuais (§10.7.8 e §10.8.7).
+  - **Prioridade:** as parciais de Pedidos, Visita e Entregas e o envio por e-mail da Meta (`envio_parcial`, §10.15.3) ficam até o fim.
+  - **Os logs** dos passos (a) e (b) não levam aviso no farol, nome nem número.
+  - **Ajuste à §10.14.5 (só no formato 1):** a §10.14.5 põe o corte do Painel "depois do passo 0 (imagens das parciais)". Com esta ordem, ele passa a vir **antes** do (a), e as imagens das parciais saem só no (c).
+    - Os itens e os avisos do corte do Painel não mudam.
+    - No formato 2 (`_CORTES_FAROL_WEB["vc_painel"]`, farol a farol) nada muda.
+  - Este item **substitui** o "passo 0 com os dois anexos juntos" do `e06c495`.
+- **Rótulos:** valem para o `rotulo` e para cada `itens[].rotulo` as mesmas proibições do `rh_export`: nenhum `@` e nenhuma sequência de 8 dígitos ou mais depois de tirar `.`, `-`, espaço e parênteses. Sem CPF/CNPJ, e-mail ou telefone (regra 6).
+- **No PC (robô):**
+  - `ctx` com `params_farol_web("vc_meta", ano, mes)`;
+  - `pessoas = rn.destinatarios_parcial(ctx)`, só quem tem e-mail cadastrado;
+  - `itens = email_parcial.preparar(raiz, params, pessoas, pasta=<pasta temporária>)`: o PDF de cada um é o `item["anexo"]`, o mesmo arquivo que vai no e-mail;
+  - o e-mail da pessoa **nunca entra no pacote** (só a memória do PC o usa);
+  - a pasta temporária fica fora do repositório (`tempfile` + `pathlib`) e é apagada depois.
+- **RN-GER-007:** na RV, hoje fica fora. O `exportar_rh(ctx, parcial=p)` já grava `resultado_ate` = ontem.
+- **Na web:**
+  - tira a chave do farol e grava `vc_meta.pdfs/<id>.pdf` (os bytes decodificados);
+  - põe no índice `anexos.pdfs = {"rotulo": str, "itens": [{"id", "rotulo", "arquivo"}]}`;
+  - o `_herdar` copia os arquivos junto. O dicionário do farol na memória não leva o anexo.
+- **Inválido** (teto, `%PDF`, chave a mais, `id` ou rótulo fora da regra): a web **descarta só o anexo** (log sem conteúdo) e aceita o farol. O robô confere antes; acima do teto, a chave fica fora, com uma linha no log só com contagens.
+- **Rotas,** só `admin` e `gerente`. Os outros perfis (analista, diretor, vendas e o farol liberado pela RN-GER-018) = 403. Sem anexo, ou `id` fora da lista, = 404.
+
+| Rota | O que devolve |
+|---|---|
+| `GET /farol/vc_meta/pdfs` | a página "PDF de cada pessoa": a linha de informação do §10.15.3 e a lista com o rótulo e o link de linha "Baixar PDF". O tamanho de cada PDF vai só no `title` do link, não numa coluna. Tem também a barra do rodapé com "Baixar todos (.zip)" e "Enviar parcial" (§10.15.2) |
+| `GET /farol/vc_meta/pdfs/{id}.pdf` | o PDF, `attachment; filename="parcial_<AAAAMM>_<id>.pdf"` |
+| `GET /farol/vc_meta/pdfs.zip` | todos os PDFs num zip (`zipfile`, `ZIP_STORED`), `filename="parciais_<AAAAMM>_<AAAAMMDD_HHMM>.zip"`; dentro, `parcial_<AAAAMM>_<id>.pdf` |
+
+- **Cabeçalhos:** `Cache-Control: no-store` e `X-Robots-Tag: noindex`.
+- **Registro de acesso:** `(login, "vc_meta", "pdfs", "ver" | "baixar" | "zip")`, com o `id` e sem nome.
+
+#### 10.15.2 Fila de envio da parcial (o site pede, o PC envia)
+
+**O site não envia e-mail** (regra 9). Ele grava um pedido numa fila; o robô do PC puxa a fila e envia pelo Outlook, com o mesmo `email_parcial` do botão "Enviar Parcial via e-mail" do PC.
+
+- **Botão "Enviar parcial":**
+  - fica na barra fixa do rodapé do Farol de Metas e na página `/farol/vc_meta/pdfs` (regra 12), só para `admin` e `gerente`;
+  - **depende da chave `envio_parcial`, não do anexo:** o botão aparece e o POST é aceito quando o `vc_meta` do lote vigente tem a chave `envio_parcial` (§10.15.3). Sem a chave (robô antigo ou chave inválida), o botão fica escondido e o POST responde 409. O anexo `pdfs_pessoas` não conta para isso;
+  - `POST /farol/vc_meta/envio` (sessão + CSRF, como as edições), com confirmação na tela:
+    - com o anexo `pdfs_pessoas`: "Enviar a parcial de <mês> para N pessoas com e-mail cadastrado?";
+    - sem o anexo (cortado ou ausente): "Enviar a parcial de <mês> para cada colaborador com e-mail cadastrado?". O "PDF de cada pessoa" (botão e página) só aparece com o anexo;
+  - **não duplica:** com um pedido do mesmo `mes` ainda sem confirmação do robô, a web responde 409 e a tela mostra o aviso único "Envio pedido; aguardando o PC." (o mesmo depois de um pedido aceito);
+  - depois de confirmado, um pedido novo do mesmo mês é aceito (reenvio consciente).
+- **Registro na fila** (arquivo só de acréscimo, no padrão da `edicoes.Fila`):
+
+```json
+{"id": "8f2c4b1e9a0d4c7f", "seq": 12, "tipo": "envio_parcial_meta", "login": "admin1",
+ "quando": "2026-11-30T09:10:00-04:00", "mes": "2026-11"}
+```
+
+| Chave | Regra |
+|---|---|
+| `id` | `str`, `^[0-9a-f]{16,32}$`, gerado pela web (`secrets.token_hex`). É a chave de idempotência |
+| `seq` | `int` crescente, como nas edições |
+| `tipo` | `"envio_parcial_meta"` (o único na v1; outro tipo = o robô confirma `erro` com motivo "tipo desconhecido") |
+| `login` | o login de quem pediu (não é dado de cliente nem de vendedor) |
+| `quando` | ISO 8601 com o fuso de Manaus |
+| `mes` | `"AAAA-MM"`, o mês do pacote vigente quando o pedido foi feito |
+
+- **API do robô** (mesma autenticação do `/api/edicoes`: `Authorization: Bearer <BAP_WEB_TOKEN>`, `sem_token`; isenta do fuso, em `ISENTAS_FUSO`):
+  - `GET /api/envios?desde=<seq>` → `{"epoca", "linhas": [registro + "status"], "ate_seq", "mais"}`, a mesma forma do `GET /api/edicoes`;
+  - `POST /api/envios/confirmar` com `{"epoca", "resultados": [{"seq", "status": "aplicada" | "erro", "motivo"?, "resultado"?}]}`, as mesmas respostas do `/api/edicoes/confirmar` (400, 409 `epoca`);
+  - `resultado` (opcional) = `{"status", "enviados", "sem_email", "falhas", "feito_em"}`, com o mesmo significado da §10.15.3.
+- **Robô:**
+  - `sincronizar_envios_web(raiz, base, token, sessao=None, log=None)`, montado sobre o `puxar_fila_web` (rota `/api/envios`, estado próprio em `SISTEMA BAP`);
+  - roda **antes** de montar o pacote, para o `envio_parcial` do mesmo lote já trazer o resultado;
+  - nunca levanta.
+- **Idempotência pelo `id`:**
+  - o robô grava o `id` no estado local **antes** de enviar (`em_andamento`) e, depois, o resultado;
+  - `id` já feito = só reconfirma, sem reenviar;
+  - `id` achado `em_andamento` (rodada interrompida) **não é reenviado**: confirma `erro`, motivo "interrompido; confira no Outlook" e status `falha`.
+- **O envio:**
+  - `pessoas = rn.destinatarios_parcial(ctx)` do `mes` do pedido;
+  - `itens = email_parcial.preparar(...)`;
+  - `email_parcial.enviar(itens, revisar=False, so_outlook=True)` (PR #247), **chamado uma vez**.
+- **Sem janela no robô:**
+  - com `so_outlook=True`, o teste do Outlook clássico é feito **só dentro do `enviar`**; o robô não chama o `_outlook_pronto` antes;
+  - os planos B (MAPI, navegador e `.eml`) não rodam, porque abrem janelas para alguém clicar;
+  - sem Outlook: status `sem_outlook`, confirmado como `erro`.
+- **Log:** só contagens (`Envios web: 1 pedido, 27 enviados, 2 sem e-mail, 0 falhas`). Sem nome, e-mail ou valor.
+
+#### 10.15.3 Chave `envio_parcial` no `vc_meta` (o último envio, para a tela)
+
+```json
+"envio_parcial": {"ultimo": {"id": "8f2c4b1e9a0d4c7f", "pedido_em": "2026-11-30T09:10:00-04:00", "login_pediu": "admin1",
+                             "feito_em": "2026-11-30T09:31:05-04:00", "status": "enviado",
+                             "enviados": 27, "sem_email": 2, "falhas": 0}}
+```
+
+| Chave | Regra |
+|---|---|
+| `ultimo` | o último pedido que o robô começou (qualquer mês), ou `null` quando nunca houve envio |
+| `id`, `pedido_em`, `login_pediu` | copiados do registro da fila (`id`, `quando`, `login`) |
+| `feito_em` | ISO 8601 de Manaus, quando o robô terminou; `null` com `em_andamento` |
+| `status` | `"em_andamento"` (o robô gravou o `id` e ainda não terminou; as contagens vão em 0), `"enviado"` (todos), `"parcial"` (algum na lista de erros do `enviar`), `"falha"` (nenhum enviado, ou interrompido) ou `"sem_outlook"`. A web aceita os cinco; outro valor = ignora a chave |
+| `enviados`, `sem_email`, `falhas` | `int` ≥ 0: os enviados pelo Outlook, os destinatários sem e-mail cadastrado e os erros |
+
+- **Sempre presente:** o robô novo manda a chave **em todo** `vc_meta`, com `{"ultimo": null}` quando nunca houve envio, e ela **nunca é cortada** (nem no teto do farol nem no do pacote). A presença dela no lote vigente é o que liga o "Enviar parcial" (§10.15.2).
+- Sem nome, e-mail ou lista de pessoas.
+- **Linha de informação (uma só):** `Parcial de <mês> · último envio <dd/mm hhhmm> · N enviados · N sem e-mail[ · N falhas]`.
+  - As falhas são omitidas quando são zero. Exemplo: "Parcial de NOV/26 · último envio 30/11 09h31 · 27 enviados · 2 sem e-mail".
+  - Com `ultimo: null`, a linha é só "Parcial de <mês>".
+  - Com um pedido em espera, vale o aviso único "Envio pedido; aguardando o PC." (§10.15.2).
+- **Quem vê:** só admin e gerente. A linha aparece na confirmação do "Enviar parcial" e, com o anexo, na página `/farol/vc_meta/pdfs`.
+- **Inválida:** a web ignora a chave e aceita o farol. Sem a chave válida, o botão fica escondido e o POST responde 409.
+
+#### 10.15.4 Anexo `rh_export` no `vc_meta` (o Exportar para o RH, só admin e gerente)
+
+```json
+"rh_export": {"rotulo": "Competência NOV/26 · resultado até 29/11/2026", "xlsx": "UEsDBBQABgAIAAAAIQ…"}
+```
+
+| Chave | Tipo | Regra |
+|---|---|---|
+| `rotulo` | `str`, de 1 a 80 caracteres | a competência e o período (`rotulo_mes(competencia)` e o `resultado_ate` do `exportar_rh`). Sem CPF/CNPJ, e-mail ou telefone: nenhum `@` e nenhuma sequência de 8 dígitos ou mais, depois de tirar `.`, `-`, espaço e parênteses |
+| `xlsx` | `str` base64 (padrão, `validate=True`) | os bytes do `.xlsx` do PC; decodificado, começa com `PK\x03\x04`. Até `MAX_XLSX_B64` = **3.000.000** caracteres |
+
+- **Forma:** só essas duas chaves (`set(rh_export) == {"rotulo", "xlsx"}`) e só no `vc_meta`.
+- **No PC (robô):**
+  - `ctx = rn.Contexto(raiz, hoje, None, params_farol_web("vc_meta", ano, mes))`, a competência do mês do pacote;
+  - `rel = rn.exportar_rh(ctx)` e `rel["area"] = rn.VEN`;
+  - `bap_visual._exportar_excel_rv(rel, <arquivo temporário>)`: o mesmo `.xlsx` do botão do PC (`_BaseRelatorio.exportar_rh("xlsx")`), com a aba "REMUNERAÇÃO VARIÁVEL", o COMPLEMENTO para o RH preencher e o TOTAL A PAGAR por fórmula;
+  - o arquivo temporário fica fora do repositório (`tempfile` + `pathlib`) e é apagado depois.
+- **RN-GER-007:** na RV, hoje fica fora. O `exportar_rh` já grava `resultado_ate` = ontem, e o `rotulo` mostra esse dia.
+- **Na web:**
+  - tira a chave do farol (como o `correcao` do §10.11.4) e grava `vc_meta.rh.xlsx` (os bytes decodificados);
+  - põe `anexos.rh = "vc_meta.rh.xlsx"` e `anexos.rh_rotulo = <rotulo>` no índice;
+  - o `_herdar` copia o anexo junto. O dicionário do farol na memória não leva o anexo.
+- **Rota:** `GET /farol/vc_meta/rh.xlsx`, só `admin` e `gerente`.
+  - Os outros perfis (analista, diretor, vendas e o farol liberado pela RN-GER-018) = 403. Sem anexo = 404.
+  - Cabeçalhos: `Content-Type` do xlsx; `Content-Disposition: attachment; filename="resultado_rh_<AAAAMM>_<AAAAMMDD_HHMM>.xlsx"`; `Cache-Control: no-store`; `X-Robots-Tag: noindex`.
+  - Registro de acesso `(login, "vc_meta", "rh", "baixar")`, sem nome de vendedor.
+- **Botão:** "Exportar para o RH" na barra fixa do rodapé do Farol de Metas (regra 12), só para admin e gerente. Para os outros perfis, e sem anexo no lote, o botão não aparece.
+- **Nunca derruba o pacote:**
+  - o robô confere o teto e a forma antes de mandar. Acima do teto, ou com erro na montagem ou no Excel, a chave fica fora e o robô grava uma linha no log (`Pacote web: Exportar para o RH fora (<motivo curto>).`, sem nome nem número);
+  - se mesmo assim chegar um `rh_export` inválido, a web **descarta só o anexo** (log sem conteúdo) e aceita o farol.
+- **Fora do site, sempre:** a meta RH e a RV não entram no farol `vc_meta` em si (a aba "Acomp. RH" fica fora), nem na porta de leitura (§10.12, RN-GER-020), nem no Excel/PDF por aba (`/farol/{rid}/exportar`).
+
+#### 10.15.5 Ordem de publicação
+
+1. Este contrato.
+2. **Web antes** (modulo-web):
+   - os anexos `pdfs_pessoas` e `rh_export`, com a validação "inválido = descarta só o anexo";
+   - a chave `envio_parcial`;
+   - as rotas do §10.15.1 e do §10.15.4;
+   - a fila `/api/envios` e o `POST /farol/vc_meta/envio`;
+   - os botões.
+
+   A web antiga recusa as chaves novas no `vc_meta`.
+3. **Robô depois** (modulo-robo): o `pdfs_pessoas`, o `rh_export`, o `envio_parcial` e o `sincronizar_envios_web` antes do pacote. Chega ao PC pela rotina diária (ADR 0002, limite 3). Sem a fila na web (404), o robô segue calado (`mudo_404=True`).
+4. **Testes:**
+   - `test_RN_GER_001_pdfs_pessoas_so_admin_gerente`;
+   - `test_RN_GER_001_rh_export_so_admin_gerente`;
+   - `test_RN_GER_007_parcial_e_rh_resultado_ate_ontem`;
+   - `test_envio_parcial_idempotente_pelo_id` (inclui o `em_andamento` não reenviado);
+   - `test_envio_parcial_409_pendente_mesmo_mes`;
+   - `test_envio_parcial_sem_outlook_nao_abre_janela`;
+   - `test_corte_pacote_ordem_pdfs_rh_parciais` (um passo por vez, para quando cabe; o `envio_parcial` nunca sai);
+   - `test_enviar_parcial_depende_da_chave_envio_parcial` (sem a chave: botão escondido e 409; sem `pdfs_pessoas`: botão presente e o texto "para cada colaborador com e-mail cadastrado");
+   - a validação: `%PDF`, `PK`, tetos, `id` `pNN` e rótulo sem documento.
+
+#### 10.15.6 Etapa 2 (depois)
+
+O Exportar para o RH do Painel Executivo (`rn.exportar_rh_executivo`) e o PDF de cada pessoa da Inadimplência e da Rota da semana ficam para a etapa 2, com contrato próprio. O plano está no `docs/desenho/T-0038.md`, §6.
 
 ## 11. Parte ação: os callables e a web v1
 
