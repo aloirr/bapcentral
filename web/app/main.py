@@ -11,7 +11,7 @@ import time
 import zipfile
 from datetime import date, datetime
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Request
@@ -529,11 +529,6 @@ def criar_app() -> FastAPI:
         i = ind.indice() or {}
         return f"{i.get('ano')}-{int(i.get('mes') or 0):02d}"
 
-    def rotulo_mes() -> str:
-        i = ind.indice() or {}
-        meses = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
-        return f"{meses[(int(i.get('mes') or 1) - 1) % 12]}/{i.get('ano')}"
-
     def pedido_pendente(mes: str):
         return next((r for r in fila_envios.itens() if r.get("mes") == mes and r.get("status") == "pendente"), None)
 
@@ -565,7 +560,7 @@ def criar_app() -> FastAPI:
             return {}
         an = anexos_de(rid)
         pdfs = an.get("pdfs")
-        return dict(barra_meta=True, enviar_parcial="envio" in an, tem_pdfs=bool(pdfs), envio_n=len((pdfs or {}).get("itens", [])), envio_mes=rotulo_mes(),
+        return dict(barra_meta=True, enviar_parcial="envio" in an, tem_pdfs=bool(pdfs), envio_n=len((pdfs or {}).get("itens", [])), envio_rotulo=(pdfs or {}).get("rotulo", ""),
                     envio_pendente=bool(pedido_pendente(mes_do_farol())))
 
     @app.post("/farol/vc_meta/envio")
@@ -581,7 +576,9 @@ def criar_app() -> FastAPI:
         if pedido_pendente(mes):                      # já pedido: o navegador volta à página, que traz o aviso; o robô/JSON recebe 409
             if request.headers.get("accept", "").startswith("application/json"):
                 return JSONResponse({"erro": "envio já pedido"}, status_code=409)
-            return RedirectResponse(request.headers.get("referer") or "/farol/vc_meta", status_code=303)
+            ref = urlparse(request.headers.get("referer") or "")
+            ok = ref.netloc in ("", request.url.netloc) and ref.path.startswith("/farol/vc_meta") and not ref.path.startswith("//")
+            return RedirectResponse(ref.path if ok else "/farol/vc_meta", status_code=303)   # nunca para fora do site
         fila_envios.registrar_item({"id": secrets.token_hex(8), "login": u["login"], "mes": mes,
                                     "quando": datetime.now(MANAUS).isoformat(timespec="seconds")})
         cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "envio", "pedir")
@@ -605,7 +602,7 @@ def criar_app() -> FastAPI:
         return pagina(request, "pdfs.html", farol_nome=render.FAROIS["vc_meta"][0], rid="vc_meta",
                       itens=[{"id": i["id"], "rotulo": i["rotulo"], "kb": max(1, round(i["bytes"] / 1024))} for i in (d or {}).get("itens", [])],
                       rotulo=(d or {}).get("rotulo", ""), envio_texto=texto_envio(an.get("envio")),
-                      envio_pendente=bool(pedido_pendente(mes_do_farol())), envio_n=len(d["itens"]), envio_mes=rotulo_mes(), pode_enviar="envio" in an)
+                      envio_pendente=bool(pedido_pendente(mes_do_farol())), envio_n=len(d["itens"]), envio_rotulo=d["rotulo"], pode_enviar="envio" in an)
 
     @app.get("/farol/vc_meta/pdfs.zip")
     async def pdfs_zip(request: Request):

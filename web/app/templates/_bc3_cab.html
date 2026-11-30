@@ -61,7 +61,7 @@
     {% set rot_parcial = {"pv_pedidos": "Parcial Pedidos", "vc_visitas": "Parcial Visitas e Conversão", "pl_entregas": "Parcial Entregas"} %}
     {% if parcial is defined and parcial %}<a class="bc3-bt bc3-bt-verde" href="/farol/{{ rid }}/parcial" title="Parcial para o WhatsApp">{{ rot_parcial.get(rid, "Parcial").split(" e ")[0] }}{% if " e " in rot_parcial.get(rid, "") %}<span class="rot-long"> e {{ rot_parcial[rid].split(" e ")[1] }}</span>{% endif %}</a>{% endif %}
     {# T-0038: admin e gerente (o corte é no servidor): [Enviar parcial] [PDF de cada pessoa] [Exportar para o RH] #}
-    {% if enviar_parcial is defined and enviar_parcial %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente, envio_mes) }}{% endif %}
+    {% if enviar_parcial is defined and enviar_parcial %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente, envio_rotulo) }}{% endif %}
     {% if tem_pdfs is defined and tem_pdfs %}<a class="bc3-bt" href="/farol/vc_meta/pdfs">PDF de cada pessoa</a>{% endif %}
     {% if exportar_rh is defined and exportar_rh %}<a class="bc3-bt" href="/farol/vc_meta/rh.xlsx" title="Excel com a meta RH, para o RH">Exportar para o RH</a>{% endif %}
     {# T-0045: o Atualizar visitas fica no Farol de Visita (contrato visitas-nuvem §4.5; o perfil é conferido na rota) #}

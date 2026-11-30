@@ -28,7 +28,7 @@ def _xlsx_b64():
 
 
 def _pdfs(n=3):
-    return {"rotulo": "Parcial de nov/2026",
+    return {"rotulo": "Parcial NOV/26 · resultado até 29/11/2026",
             "itens": [{"id": f"p{i:02d}", "rotulo": f"Colaborador Fictício {i}",
                        "pdf": base64.b64encode(PDF + bytes([i])).decode()} for i in range(1, n + 1)]}
 
@@ -77,12 +77,12 @@ def test_RN_GER_001_pdfs_pessoas_so_admin_gerente(com_rh, perfil):
     for botao in ("Enviar parcial", "PDF de cada pessoa", "Exportar para o RH"):
         assert botao in h
     assert h.index("Enviar parcial") < h.index("PDF de cada pessoa") < h.index("Exportar para o RH")
-    assert "Enviar a parcial de nov/2026 para 3 pessoas" in h
+    assert "Enviar a parcial (Parcial NOV/26 · resultado até 29/11/2026) para 3 pessoas" in h
     assert "último envio" not in h                                 # §10.15.3: a linha fica na página dos PDFs
     pag = c.get(PDFS).text
     assert pag.count("Baixar PDF") == 3 and "Baixar todos (.zip)" in pag and " KB<" not in pag
     pag = re.sub(r"<[^>]+>", "", pag)                           # cada trecho da linha vai num span (sem quebra)
-    assert "Parcial de nov/2026" in pag
+    assert "Parcial NOV/26 · resultado até 29/11/2026 · último envio 30/11 09h10" in pag
     assert "último envio 30/11 09h10 · 18 enviados · 2 sem e-mail" in pag and "falhas" not in pag
     assert "parcial_202611_p02.pdf" in one.headers["content-disposition"]
     assert "parcial_202611_p01.pdf" in arq.namelist()
@@ -232,8 +232,18 @@ def test_enviar_parcial_depende_da_chave_envio_parcial(admin):
     p["relatorios"]["vc_meta"]["envio_parcial"] = {"ultimo": None}        # o robô novo manda null quando nunca houve envio
     assert postar(admin, p).status_code == 200
     h = admin.get("/farol/vc_meta").text
-    assert "Enviar parcial" in h and "PDF de cada pessoa" not in h and "cada colaborador" in h
+    assert "Enviar parcial" in h and "PDF de cada pessoa" not in h
+    assert "Enviar a parcial do mês para cada colaborador com e-mail cadastrado?" in h
     assert admin.get(PDFS).status_code == 404
     assert admin.post("/farol/vc_meta/envio", data={"csrf": token_form(admin, "/farol/vc_meta")},
                       follow_redirects=False).status_code == 303
     assert len(admin.get("/api/envios?desde=0", headers=H).json()["linhas"]) == 1
+
+
+def test_409_redireciona_so_para_dentro_do_farol_de_metas(com_rh):
+    com_rh.post("/farol/vc_meta/envio", data={"csrf": token_form(com_rh, "/farol/vc_meta")})
+    for ref, destino in (("https://exemplo.invalido/farol/vc_meta", "/farol/vc_meta"), ("//exemplo.invalido/farol/vc_meta", "/farol/vc_meta"),
+                         ("/farol/vc_meta/pdfs", "/farol/vc_meta/pdfs"), ("/painel", "/farol/vc_meta"), ("", "/farol/vc_meta")):
+        r = com_rh.post("/farol/vc_meta/envio", data={"csrf": token_form(com_rh, "/farol/vc_meta")},
+                        headers={"referer": ref}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == destino, ref
