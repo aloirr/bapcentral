@@ -100,6 +100,15 @@ def logar(v, admin, login, perfil):
     return c
 
 
+def diag_ok(v, em="2026-11-27T06:06:00-04:00"):
+    """T-0064 (RN-VIS-010): o pedido do Período só entra com o diagnóstico em dia; o estado de fábrica é "pendente"."""
+    v.get("/api/visitas/trabalho", headers=H)                       # cria o estado.json
+    arq = v.app_dados / "visitas" / "estado.json"
+    e = json.loads(arq.read_text(encoding="utf-8"))
+    e["diagnostico"] = {"estado": "ok", "em": em, "codigo": "OK"}
+    arq.write_text(json.dumps(e), encoding="utf-8")
+
+
 # ---------------------------------------------------------------- constantes e códigos (contrato §2 e §5)
 def test_constantes_do_contrato():
     assert visitas.TENTATIVAS_DIA == {"agenda": 4, "pedido": 3, "retentativa": 1, "diagnostico": 2}
@@ -434,6 +443,7 @@ def test_tela_posts_403_por_perfil_e_sem_sessao(v, admin):
 
 
 def test_gerente_pede_e_o_pedido_vai_ao_cron(v, admin, relogio):
+    diag_ok(v)
     ger = logar(v, admin, "ger.quatro", "gerente")
     csrf = token_form(ger, "/visitas/atualizar")
     x = ger.post("/visitas/atualizar", data={"csrf": csrf, "de": "2026-11-24", "ate": "2026-11-27"}, follow_redirects=False)
@@ -451,6 +461,7 @@ def test_gerente_pede_e_o_pedido_vai_ao_cron(v, admin, relogio):
 
 
 def test_periodo_do_pedido_validado_no_servidor(v, admin):
+    diag_ok(v)
     csrf = token_form(admin, "/visitas/atualizar")
     for de, ate in (("2026-11-01", "2026-11-27"), ("2026-11-27", "2026-11-26"), ("2026-11-27", "2026-11-28"), ("x", "y")):
         admin.post("/visitas/atualizar", data={"csrf": csrf, "de": de, "ate": ate})
@@ -526,6 +537,7 @@ def test_diagnostico_volta_a_pendente(v, admin, relogio):
 
 
 def test_tela_mostra_o_ultimo_codigo_sem_print_e_o_limite(v, admin, relogio):
+    diag_ok(v)
     rodada_e_fim(v, relogio, "agenda", "PARCIAL_VENDEDOR", erros_vendedor=1, dias_ok=["20261126"])
     t = admin.get("/visitas/atualizar").text
     assert "Código para o suporte: PARCIAL_VENDEDOR" in t and "Faltou a visita de 1 vendedor em 26/11. Peça de novo esse dia." in t
@@ -534,7 +546,7 @@ def test_tela_mostra_o_ultimo_codigo_sem_print_e_o_limite(v, admin, relogio):
     for m in ("agenda", "agenda", "agenda", "pedido", "pedido", "pedido", "retentativa"):
         rodada_e_fim(v, relogio, m)
     t = admin.get("/visitas/atualizar").text
-    assert "Limite de hoje" in t and "8 de 8" in t
+    assert visitas.TRAVADO["teto"] in t and "8 de 8" in t
 
 
 # ---------------------------------------------------------------- /saude e disco
@@ -552,6 +564,7 @@ def test_saude_visitas_sem_dado_sensivel(v, relogio):
 
 
 def test_estado_em_disco_sem_segredo_nem_usuario(v, admin, relogio):
+    diag_ok(v)
     rodada_e_fim(v, relogio, "agenda", "OK")
     admin.post("/visitas/atualizar", data={"csrf": token_form(admin, "/visitas/atualizar"), "de": "2026-11-27", "ate": "2026-11-27"})
     tudo = "".join(p.read_text(errors="ignore") for p in (v.app_dados / "visitas").iterdir() if p.is_file())
@@ -622,7 +635,8 @@ def test_UX_pausa_desabilita_o_botao_e_escreve_o_motivo_uma_vez(v, admin, relogi
     t = admin.get("/visitas/atualizar").text
     assert t.count("A Máxima pediu uma confirmação") == 1                      # a frase fica só na caixa vermelha
     assert "Pausou" in t and "motivo acima" not in t and t.count(">Retomar<") == 1
-    assert re.search(r'<button type="submit" class="bt-neutro" disabled title="Pausado: o admin retoma antes.">Atualizar visitas', t)
+    assert re.search(r'<button id="bt-atualizar" type="submit" class="bt-neutro" disabled>Atualizar visitas', t)
+    assert '<span class="vz-nota">' + visitas.TRAVADO["pausado"] + "</span>" in t.split('data-vz="periodo-barra"')[1]       # o porquê, à vista
     assert t.count('class="bt-principal"') == 1                                               # só o Retomar é principal
     assert "Código para o suporte: MAXIMA_CONFIRMACAO" in t and "Situação" in t
     assert "Pausado desde" not in t and t.count("Desde ") == 1                                 # a pausa não se repete (RD-0125)
@@ -659,11 +673,12 @@ def test_tela_do_admin_mostra_o_diagnostico_com_contagens_sem_nome_de_coluna(v, 
                "chromium": "x", "espelho": {"colunas_fora": ["KM DIST", "BONIF", "OBSERVACAO"], "limpos": {"CLIENTE": 3, "JUSTIFICATIVA": 1}}}
     rodada_e_fim(v, relogio, "diagnostico", "OK", pico_mb=618.0, medidas=medidas, duracao_s=180)
     t = admin.get("/visitas/atualizar").text
-    for esperado in ("Duração", "180 s", "618 MB", "21 s", "44 s e 51 s", "Colunas retiradas", "Células limpas", "Achados", "sem problema"):
+    for esperado in ("Levou 21 s", "Levou 10 s", "Levou 30 s", "Levou 44 s e 51 s (um por vendedor)", "Nenhum", "Duração 3 min",
+                     "Memória 618 MB", "limite 15 min", "limite 1.600 MB", "sem problema"):
         assert esperado in t, esperado
-    assert "KM DIST" not in t and "BONIF" not in t                               # só a contagem
+    assert "KM DIST" not in t and "BONIF" not in t and "Colunas retiradas" not in t and "Células limpas" not in t     # só números
     ger = logar(v, admin, "ger.sete", "gerente")
-    assert "Células limpas" not in ger.get("/visitas/atualizar").text           # o diagnóstico é do admin
+    assert "Levou 21 s" not in ger.get("/visitas/atualizar").text           # o diagnóstico é do admin
 
 
 def test_textos_com_acao_e_sem_jargao():
@@ -685,12 +700,14 @@ def test_formatadores_de_dia():
 
 
 def test_o_pedido_aceita_a_data_do_formulario_com_hifen(v, admin, relogio):
+    diag_ok(v)
     admin.post("/visitas/atualizar", data={"csrf": token_form(admin, "/visitas/atualizar"), "de": "2026-11-26", "ate": "2026-11-27"})
     p = v.get("/api/visitas/trabalho", headers=H).json()["pedido"]
     assert p["de"] == "20261126" and p["ate"] == "20261127"
 
 
 def test_UX_data_e_input_date_com_limite_e_o_servidor_aceita_aaaa_mm_dd(v, admin, relogio):
+    diag_ok(v)
     t = admin.get("/visitas/atualizar").text.split("<main")[1]
     assert 'type="date" name="de" value="2026-11-21" max="2026-11-27"' in t        # calendário nativo, com limite
     admin.post("/visitas/atualizar", data={"csrf": token_form(admin, "/visitas/atualizar"), "de": "2026-11-26", "ate": "2026-11-27"})
@@ -701,18 +718,18 @@ def test_UX_data_e_input_date_com_limite_e_o_servidor_aceita_aaaa_mm_dd(v, admin
     assert "toLocaleDateString" not in js                                           # as datas em texto saem do servidor
 
 
-def test_UX_diagnostico_fica_num_bloco_fechado_e_a_etapa_vira_palavra(v, admin, relogio):
-    rodada_e_fim(v, relogio, "diagnostico", "OK", pico_mb=600.0, duracao_s=90)
+def test_UX_agora_diz_o_que_e_onde_sem_a_etapa_tecnica(v, admin, relogio):
+    diag_ok(v)
     t = admin.get("/visitas/atualizar").text
-    assert '<details class="vz-det"><summary>Detalhes do diagnóstico</summary>' in t and "<details class=\"vz-det\" open" not in t
+    assert "Detalhes do diagnóstico" not in t and "<details" not in t.split("<main")[1]      # T-0064: os 6 passos à vista
     r = conceder(v).json()
-    for fase, esperado in (("login", "Entrando na Máxima"), ("maxgestao", "Entrando na Máxima"),
-                           ("grade", "Baixando o dia 26/11"), ("envio", "Enviando")):
+    for fase, esperado in (("login", "Agenda de ontem (26/11) · entrando na Máxima"), ("maxgestao", "entrando na Máxima"),
+                           ("grade", "Agenda de ontem (26/11) · vendedor 2 de 5"), ("envio", "enviando")):
         v.post(f"/api/visitas/rodada/{r['id']}/progresso", json={"fase": fase, "dia": "20261126", "feitos": 2, "total": 5}, headers=H)
         t = admin.get("/visitas/atualizar").text
-        faixa = t.split("vz-faixa")[1][:260]
-        assert esperado in faixa and fase not in faixa.lower().replace("baixando", "").replace("entrando", "")
-    assert "(2 de 5)" in t
+        agora = t.split('data-vz="agora"')[1].split("</section>")[0]
+        assert esperado in agora and fase not in agora.lower().replace("entrando", "")
+        assert "Atualizando agenda" in t.split("<main")[1].split("vz-agora")[0]
 
 
 def test_site_descompressao_e_codigo_do_contrato_v1_1():
@@ -741,10 +758,10 @@ def test_RN_VIS_005_retomar_e_diagnostico_no_mesmo_dia_nao_dao_2o_login(v, admin
     assert trab(v)["login_barrado"] == {"dia": "20261127", "codigo": codigo}
     csrf = token_form(admin, "/visitas/atualizar")
     txt = admin.post("/visitas/retomar", data={"csrf": csrf}, follow_redirects=True).text
-    assert "Retomado." in txt and "amanhã" not in txt.split("Sem acesso à Máxima hoje")[0]
+    assert "Retomado." in txt and visitas.TRAVADO["login"] in txt
     assert trab(v)["pausado"] is None                                  # o Retomar continua preciso e aceito
     txt = admin.post("/visitas/diagnostico", data={"csrf": csrf}, follow_redirects=True).text
-    assert "Diagnóstico pedido." in txt and "Sem acesso à Máxima hoje" in txt          # a faixa, não o sufixo da resposta
+    assert "Diagnóstico pedido." not in txt and visitas.TRAVADO["login"] in txt        # T-0064: o bloco diz "Na fila", sem flash
     relogio["t"] += timedelta(hours=1)
     for motivo in ("diagnostico", "agenda", "pedido", "retentativa"):
         c = conceder(v, motivo)
@@ -756,6 +773,7 @@ def test_RN_VIS_005_retomar_e_diagnostico_no_mesmo_dia_nao_dao_2o_login(v, admin
 
 
 def test_RN_VIS_005_o_botao_do_pedido_fica_travado_e_a_tela_explica(v, admin, relogio):
+    diag_ok(v)
     r = conceder(v).json()
     fim(v, r["id"], "MAXIMA_BLOQUEIO")
     csrf = token_form(admin, "/visitas/atualizar")
@@ -763,9 +781,9 @@ def test_RN_VIS_005_o_botao_do_pedido_fica_travado_e_a_tela_explica(v, admin, re
     t = visitas.Visitas(v.app_dados).tela(relogio["t"])
     assert t["pode_apertar"] is False and t["motivo_travado"] == visitas.TRAVADO["login"]
     pag = admin.get("/visitas/atualizar").text
-    assert "Sem acesso à Máxima hoje" in pag and "Use o Atualizar visitas do PC; amanhã o site volta sozinho." in pag
+    assert visitas.TRAVADO["login"] in pag and visitas.LOGIN_BARRADO_TEXTO in pag and "programa do PC (BAP Tools)" in pag
     assert "recusou" not in pag.split("Últimas rodadas")[0]            # a faixa é neutra (vale também para a rodada parada no login)
-    assert "Use o Atualizar visitas do PC" in pag and "disabled" in pag and "RN-" not in pag
+    assert "disabled" in pag and "RN-" not in pag
     x = admin.post("/visitas/atualizar", data={"csrf": csrf, "de": "2026-11-26", "ate": "2026-11-27"}, follow_redirects=True)
     assert visitas.TRAVADO["login"] in x.text and trab(v)["pedido"] is None
     relogio["t"] += timedelta(days=1)
@@ -816,6 +834,7 @@ def test_RN_VIS_005_codigo_comum_nao_barra_o_login(v, relogio):
 
 
 def test_RN_VIS_004_pedido_sem_dia_a_baixar_nao_entra_na_fila(v, admin, relogio):
+    diag_ok(v)
     fechar_no_pc(v, ["20261124", "20261125"])
     csrf = token_form(admin, "/visitas/atualizar")
     x = admin.post("/visitas/atualizar", data={"csrf": csrf, "de": "2026-11-24", "ate": "2026-11-25"}, follow_redirects=True)
@@ -833,6 +852,7 @@ def test_RN_VIS_004_pedido_sem_dia_a_baixar_nao_entra_na_fila(v, admin, relogio)
 
 
 def test_RN_VIS_004_pedido_na_fila_que_ficou_sem_dia_sai_e_o_novo_e_aceito(v, admin, relogio):
+    diag_ok(v)
     csrf = token_form(admin, "/visitas/atualizar")
     admin.post("/visitas/atualizar", data={"csrf": csrf, "de": "2026-11-24", "ate": "2026-11-25"})
     pid = trab(v)["pedido"]["id"]
@@ -847,6 +867,7 @@ def test_RN_VIS_004_pedido_na_fila_que_ficou_sem_dia_sai_e_o_novo_e_aceito(v, ad
 
 
 def test_RN_VIS_004_pedido_com_dia_aberto_continua_na_fila(v, admin, relogio):
+    diag_ok(v)
     fechar_no_pc(v, ["20261124"])
     admin.post("/visitas/atualizar", data={"csrf": token_form(admin, "/visitas/atualizar"),
                                            "de": "2026-11-24", "ate": "2026-11-25"})
@@ -855,6 +876,7 @@ def test_RN_VIS_004_pedido_com_dia_aberto_continua_na_fila(v, admin, relogio):
 
 
 def test_RN_VIS_004_pedido_refazer_sai_quando_a_nuvem_refez_os_dias_depois_do_pedido(v, admin, relogio):
+    diag_ok(v)
     fechar_no_pc(v, ["20261124", "20261125"])
     relogio["t"] = datetime(2026, 11, 27, 6, 0, 0, tzinfo=MANAUS)
     admin.post("/visitas/refazer", data={"csrf": token_form(admin, "/visitas/atualizar"),
@@ -872,6 +894,7 @@ def test_RN_VIS_004_pedido_refazer_sai_quando_a_nuvem_refez_os_dias_depois_do_pe
 
 
 def test_RN_VIS_004_situacao_e_saude_ignoram_o_pedido_sem_dia(v, admin, relogio):
+    diag_ok(v)
     fechar_no_pc(v, ["20261124"])
     csrf = token_form(admin, "/visitas/atualizar")
     assert "Em dia" not in admin.get("/visitas/atualizar").text.split("Últimas rodadas")[0]       # sem rodada real: "—"
@@ -899,6 +922,7 @@ def test_RN_VIS_005_primeira_linha_da_lista_nao_repete_o_texto_do_login_barrado(
 
 
 def test_RN_VIS_005_a_marca_vai_para_a_primeira_rodada_real_mesmo_com_pedido_sem_dia_no_topo(v, admin, relogio):
+    diag_ok(v)
     csrf = token_form(admin, "/visitas/atualizar")
     admin.post("/visitas/atualizar", data={"csrf": csrf, "de": "2026-11-24", "ate": "2026-11-25"})   # fica na fila
     r = conceder(v, "agenda").json()
@@ -911,11 +935,12 @@ def test_RN_VIS_005_a_marca_vai_para_a_primeira_rodada_real_mesmo_com_pedido_sem
 
 
 def test_RN_VIS_004_mensagem_de_outra_acao_nao_apaga_o_texto_do_pedido_sem_dia(v, admin, relogio):
+    diag_ok(v)
     fechar_no_pc(v, ["20261124", "20261125"])
     csrf = token_form(admin, "/visitas/atualizar")
     admin.post("/visitas/atualizar", data={"csrf": csrf, "de": "2026-11-24", "ate": "2026-11-25"})
     outra = admin.post("/visitas/diagnostico", data={"csrf": csrf}, follow_redirects=True).text
-    assert "Diagnóstico pedido." in outra and "Pedido de 24/11 a 25/11: nada a baixar." in outra
+    assert "Diagnóstico pedido." not in outra and "Pedido de 24/11 a 25/11: nada a baixar." in outra
 
 
 # ---------------------------------------------------------------- T-0065: data e hora do Excel não são CPF (RN-VIS-007)

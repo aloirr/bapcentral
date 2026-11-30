@@ -1377,7 +1377,9 @@ def criar_app() -> FastAPI:
         exige(u, "vc_visitas")
         if not acesso.perfil_ve(u["perfil"], "vc_visitas"):
             raise PermissionError                       # o liberado vê só o Resumo: a tela de atualizar é de quem tem o farol pelo perfil (P4 A)
-        flash = request.session.pop("visitas_msg", None) or {}
+        # a atualização automática (visitas.js) pede a própria página com este cabeçalho e não consome a mensagem da ação
+        sozinha = request.headers.get("x-requested-with") == "fetch"
+        flash = ({} if sozinha else request.session.pop("visitas_msg", None)) or {}
         return pagina(request, "visitas.html", v=vis.tela(),
                       pode_pedir=u["perfil"] in PODEM_PEDIR, admin=u["perfil"] in SO_ADMIN,
                       msg=flash.get("msg", ""), erro=flash.get("erro", ""))

@@ -97,3 +97,23 @@ O pedido inclui sábado e domingo; a rodada baixa os dias do pedido ainda não f
 4. Apagar o Período também enquanto há rodada em andamento, diagnóstico por rodar ou com problema (hoje o pedido entraria na fila e esperaria). Concorda?
 5. Clicar em "Rodar diagnóstico" apaga o "sem problema" anterior: agenda e pedido param até o novo passar. A tela só diz isso no estado "na fila"/"com problema". No `g`, o botão fica ativo durante a rodada de agenda (o diagnóstico entra na fila e só roda depois). Vale um aviso no botão?
 6. Botão apagado diferente do das outras telas (escopo `.vz`) até alguém padronizar o global: aceita?
+
+## Implementado (web 0.19.0)
+PNGs da tela real em `implementado-<cenário>-1366.png` e `-390.png` (`python docs/simulacoes/T-0064/gerar_implementado.py`, de `web/`; reaproveita o `cenario()` do `gerar.py`, relógio fixo em 30/11/2026 11h58). `scrollWidth` = 1366 e 390 nos 7 cenários, sem texto cortado nem elemento fora da tela. Regra: `visitas.estado_da_tela` (função pura, RN-VIS-010) substitui o `sit` e o `_andamento`; o template só mostra.
+
+**Igual à simulação:** faixa, Agora, Período, Diagnóstico (selo ao lado do título, 6 passos em 2 colunas de 3 no PC e 1 no celular), barra de botões no rodapé de cada bloco, histórico, textos, selos e cores, nos 7 estados (a diferença de 1 ou 2 px na largura dos campos De/Até vem da grade do formulário).
+
+**Mudou (decisões do Alexandre, B3 a B10, e o contrato v1.4):**
+- sem barra de progresso em nenhum estado (`a` e `g`): só "dia 26/11 (4º de 5 a baixar) · vendedor 5 de 10";
+- botões do Período apagados também com rodada em andamento, diagnóstico pendente e diagnóstico com problema; o 409 do servidor traz a mesma frase (`TRAVADO`, chaves `rodada`, `diagnostico`, `diagnostico_falhou`, na ordem do contrato: pedido na fila, pausa, login, rodada, diagnóstico pendente, diagnóstico com problema); o teto de 8 acessos só apaga o botão;
+- com o botão "Rodar diagnóstico" ativo, a barra diz "Trava agenda e pedidos até passar." (c, d e g);
+- `f`: a atualização automática agora liga também com o diagnóstico pendente travado (contrato v1.4: "rodada ativa ou diagnóstico pendente"), então a Agora traz "atualiza sozinha a cada 20 s"; o `f` da simulação não tinha essa frase;
+- `f`: o histórico mostra as linhas das agendas que o `gerar.py` cria (3), sem a 4ª que o desenho tinha; os passos 1 e 2 não trazem "Levou" porque o fixture do `gerar.py` não grava `medidas` na falha (com `medidas`, trazem, como no `d`);
+- `c`: o diagnóstico antigo (27/11 06h06) aparece no histórico, como no `g` (a regra é uma só: o histórico não repete o diagnóstico mostrado no bloco, o último, nem o "Último sem problema" do cabeçalho); o desenho do `c` o escondia;
+- selo "Na fila · começa depois do Retomar" (pausa) e "Na fila · começa às 06h00" (antes da janela), que a simulação não desenhava; "Não roda hoje" vale para login barrado, teto de 8, depois das 21h59 e teto de 2 testes;
+- "Concluído às 11h58" / "Falhou às 11h58" viram "Concluído em 27/11 às 06h06" quando o diagnóstico não é de hoje;
+- com a pausa causada pelo próprio diagnóstico (ex.: DADO_PESSOAL), o passo com ✗ traz só "Código para o suporte"; a frase fica na caixa da pausa, uma vez (o gerente não vê o bloco Diagnóstico);
+- sem os avisos amarelos "Sem acesso à Máxima hoje" e "Limite de hoje": o Agora diz a ação (`LOGIN_BARRADO_TEXTO`) e a nota do Período diz o porquê;
+- o flash "Diagnóstico pedido." saiu; `_PC` agora é "Use o Atualizar visitas do programa do PC (BAP Tools)".
+
+**Atualização automática:** `static/visitas.js` (sem dependência) pede o próprio `GET /visitas/atualizar` (cabeçalho `X-Requested-With: fetch`, que não consome a mensagem da ação) a cada 20 s, só com a aba visível, e troca juntos a faixa, o aviso de pausa, o Agora, o Período (nota e botões; nos campos De/Até só liga e desliga, sem apagar o que foi digitado), o Diagnóstico (o campo do recado, igual), "Esperando o PC importar" e as Últimas rodadas. Para quando a página nova já não traz `data-atualiza` (depois dessa última troca). Falha de rede = tenta na próxima, sem mensagem, um pedido por vez.
