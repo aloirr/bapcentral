@@ -149,6 +149,11 @@ _AMOSTRAS = (
     "123.456.789-09", "12345678909", "123456789090", "cpf:12345678909.",
     "(92) 99123-4567", "92 99123-4567", "9299123-4567", "(92)991234567", "(92) 3233-4444",
     "99123-4567", "R$ 1.234,56", "16/10/2026", "08:30:00", "000123 FULANO", "", "[removido]",
+    # T-0065: fração decimal (serial de data e hora do Excel) × CPF/CNPJ cru em contextos diferentes
+    "46352.46072916667", "0.45833333333", "0,45833333333", "0.45833333333333", "0,45833333333333",
+    "3.14159265358979", "12345678901", "CPF 12345678901.", "CPF 12345678901, fim", "a12345678901",
+    "12345678000195", "CNPJ 12345678000195.", "123.456.789-09", "12.345.678/0001-95",
+    "1.12345678901", "12345678901.5", "12345678901,5", "x 12345678000195,0",
 )
 
 
@@ -165,6 +170,61 @@ def test_RN_VIS_007_rede_de_dado_pessoal_igual_na_rota_e_na_web(web_visitas):
         r = next((t for t, rx in rede if rx.search(s)), None)
         w = next((t for t, rx in web.items() if rx.search(s)), None)
         assert r == w, s
+
+
+def test_RN_VIS_007_fracao_decimal_valor_x_regra_nos_dois(web_visitas):
+    """T-0065, valor × regra: o que é fração decimal não é documento; o cru e o formatado continuam."""
+    esperado = {"46352.46072916667": None, "0.45833333333": None, "0,45833333333": None,
+                "3.14159265358979": None, "12345678901": "cpf", "CPF 12345678901.": "cpf",
+                "a12345678901": "cpf", "12345678000195": "cnpj", "123.456.789-09": "cpf",
+                "12.345.678/0001-95": "cnpj"}
+    for s, tipo in esperado.items():
+        assert next((t for t, rx in vn._REDE if rx.search(s)), None) == tipo, s
+        assert next((t for t, rx in web_visitas.RE_PESSOAL.items() if rx.search(s)), None) == tipo, s
+
+
+# ------------------------------------------------------------------ ponta a ponta: filtro do cron → 2ª guarda da web
+# RN-VIS-007 (T-0065): o XLSX que o `filtrar_espelho` grava no `destino` (o que o cron manda) passa na
+# `achar_no_excel` da web quando o Espelho só tem datas, horas e números (o openpyxl grava data e hora como serial,
+# `46352.46072916667`). O CPF cru em ENDERECO (texto livre que o filtro só confere; o limpar_texto da RN-GER-011 é
+# só para JUSTIFICATIVA) continua recusado pelos dois. Dados fictícios.
+def _espelho_e2e(tmp_path, endereco):
+    from datetime import time
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["RCA:", "000123 FULANO"])
+    ws.append(["Tempo deslocamento:", time(1, 23, 45)])
+    ws.append(["Valor vendido:", 1234.56])
+    ws.append(["KM total:", 0.45833333333])
+    ws.append(["DATA", "INICIO", "FIM", "ATEND", "CODIGO", "CLIENTE", "ENDERECO", "PEDIDO"])
+    ws.append([datetime(2026, 11, 26, 11, 3, 27), time(11, 0), datetime(2026, 11, 26, 11, 3, 27),
+               time(0, 3, 27), "123456", "LOJA A", endereco, 46352.46072916667])
+    org, dst = tmp_path / "o.xlsx", tmp_path / "d.xlsx"
+    wb.save(org)
+    return org, dst
+
+
+def test_RN_VIS_007_ponta_a_ponta_datas_e_horas_passam_no_cron_e_na_web(web_visitas, tmp_path):
+    import re
+    import zipfile
+    org, dst = _espelho_e2e(tmp_path, "RUA FICTICIA 10")
+    rel = vn.filtrar_espelho(org, dst)                       # limpeza padrão do cron (relatorios_nucleo)
+    assert rel["achados"] == []
+    dados = dst.read_bytes()
+    assert web_visitas.achar_no_excel(dados) == []
+    # o cenário reproduz o falso positivo: o serial está no XML e o padrão antigo do CPF cru casava com ele
+    with zipfile.ZipFile(dst) as z:
+        xml = "".join(z.read(n).decode("utf-8") for n in z.namelist() if n.startswith("xl/worksheets/"))
+    assert "46352.46072916667" in xml
+    assert re.search(r"(?<!\d)\d{11}(?!\d)", "46352.46072916667")
+
+
+def test_RN_VIS_007_ponta_a_ponta_cpf_cru_em_texto_livre_recusado_nos_dois(web_visitas, tmp_path):
+    org, dst = _espelho_e2e(tmp_path, "RUA FICTICIA 10 CPF 12345678901")
+    rel = vn.filtrar_espelho(org, dst)
+    assert {(a["coluna"], a["tipo"]) for a in rel["achados"]} == {("ENDERECO", "cpf")}
+    assert ("cpf", "") in web_visitas.achar_no_excel(dst.read_bytes())
 
 
 def test_RN_VIS_007_tipos_achado_iguais_e_na_mesma_ordem(web_visitas):
@@ -238,14 +298,33 @@ _CONTRATO_S2 = {"TENTATIVAS_DIA": {"agenda": 4, "pedido": 3, "retentativa": 1, "
                                    "RODADA_INTERROMPIDA", "PARCIAL_TEMPO", "ERRO_INTERNO")}
 
 
-@pytest.mark.parametrize("nome", sorted(_CONTRATO_S2))
+def _janela_em_minutos(janela):
+    """`agenda.JANELA` ("06:00", "21:59", o último minuto inteiro) -> minutos do dia [início, fim exclusivo)."""
+    (h0, m0), (h1, m1) = (map(int, x.split(":")) for x in janela)
+    return (h0 * 60 + m0, h1 * 60 + m1 + 1)
+
+
+# nome na web -> (módulo do cron, nome no cron, conversão do valor do cron, valor do contrato)
+_PARIDADE_CRON = {n: ("agenda", n, None, v) for n, v in _CONTRATO_S2.items()}
+_PARIDADE_CRON.update({
+    # T-0064 (RN-VIS-010): a tela do diagnóstico passo a passo copia estas do cron (o Render publica só web/)
+    "JANELA_MIN": ("agenda", "JANELA", _janela_em_minutos, (6 * 60, 22 * 60)),     # §2: 06h00 a 21h59 (RN-VIS-008)
+    "DIAGNOSTICO_MAX_MIN": ("rodar", "DIAGNOSTICO_MAX_MIN", None, 15),               # §2 e §6 (RN-VIS-010)
+    "DIAGNOSTICO_VENDEDORES": ("rodar", "DIAGNOSTICO_VENDEDORES", None, 2),          # §6: 2 vendedores (RN-VIS-010)
+})
+
+
+@pytest.mark.parametrize("nome", sorted(_PARIDADE_CRON))
 def test_RN_VIS_008_constantes_da_agenda_do_cron_iguais_na_web_e_no_contrato(web_visitas, nome):
-    agenda, _ = _cron()
-    cron, web = getattr(agenda, nome), getattr(web_visitas, nome)
+    """Cópia na web = original no cron = valor do contrato. As de T-0064 seguem a RN-VIS-010."""
+    agenda, rodar = _cron()
+    modulo, nome_cron, conv, contrato = _PARIDADE_CRON[nome]
+    cron = getattr({"agenda": agenda, "rodar": rodar}[modulo], nome_cron)
+    cron, web = (conv(cron) if conv else cron), getattr(web_visitas, nome)
     if isinstance(cron, (list, tuple)):
-        assert tuple(cron) == tuple(web) == _CONTRATO_S2[nome]
+        assert tuple(cron) == tuple(web) == contrato
     else:
-        assert cron == web == _CONTRATO_S2[nome]
+        assert cron == web == contrato
 
 
 def test_RN_VIS_005_pede_fase_do_cron_igual_na_web(web_visitas):

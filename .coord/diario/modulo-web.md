@@ -10,3 +10,9 @@
 2026-11-27 — T-0045 — pareceres: empate=nuvem (espelho do núcleo), teto de descompressão 50 MB (413 DESCOMPRESSAO_TETO), diagnóstico na tela, 9 achados de UX, RD-0114 a 0122, simulação v2
 2026-11-27 — T-0054 — Farol de Entregas: pós-venda edita (EDITA_LUGAR/pode_editar, perfil na fila), web 0.14.0
 2026-11-30 — T-0063 — agenda sempre ligada (RN-VIS-009): sai o campo/rota/botão/indicador da agenda; barra do rodapé do Admin (diagnóstico + Retomar); faixa de 2 números preenchida; web 0.18.1
+2026-11-30 — T-0064 — simulação do diagnóstico das visitas passo a passo (PNGs 1366/390 de 5 cenários, proposta.html e LEIA.md em web/docs/simulacoes/T-0064); sem mudança em web/app
+2026-11-30 — T-0064 — 2ª rodada da simulação (parecer do revisor-ux): faixa e Agora com o mesmo estado, 6 passos em 2 colunas, 3 cenários novos (e, f, g)
+2026-11-30 — T-0064 — 3ª rodada da simulação (parecer do revisor-ux): nota do Período na barra, f com passo falho, botão apagado único, formato único de ok
+2026-11-30 — T-0064 — 4ª rodada da simulação (corretor-redundancias): quando no selo, Agora só com o que falta, histórico sem o diagnóstico do bloco, passos sem descrição repetida
+2026-11-30 — T-0064 — 5ª rodada da simulação (reteste de UX e redundâncias): selo Rodando, notas do Período, descrição nos 6 passos, f em selo-erro
+2026-11-30 — T-0064 — diagnóstico das visitas passo a passo implementado (web 0.19.0): estado_da_tela pura, Agora/Período/Diagnóstico em 6 passos, atualização automática de 20 s, botões do Período apagados com rodada/diagnóstico, testes RN-VIS-010 e PNGs da tela real

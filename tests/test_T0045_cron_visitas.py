@@ -1279,3 +1279,97 @@ def test_RN_VIS_007_foto_true_do_pc_tira_um_print(tmp_path):
     pc = vm.Robo(tmp_path / "p", lambda *_: None)
     pc.page = Pg()
     assert pc.foto_do_erro() is not None and Pg.n == 1
+
+
+# =====================================================================================================================
+# T-0064 (B10, decisão de 30/11/2026): o cron manda o progresso "filtro" no diagnóstico (RN-VIS-010)
+# Mapa fase → passo: contrato visitas-nuvem v1.4 §3.3 (da web; não testado aqui).
+# Aqui só o lado do cron: 1 progresso `filtro` antes do `fim`, só no diagnóstico.
+# =====================================================================================================================
+_FILTRO = {"fase": "filtro", "dia": None, "feitos": None, "total": None}
+
+
+class _SiteFiltro(SiteCron):
+    """O site de mentira que responde `status_filtro` só ao progresso da fase `filtro` (os do robô levam 200) e,
+    se `mono` vier, adianta o relógio quando o `filtro` chega (prova que a marca não entra nos `tempos_s`)."""
+
+    def __init__(self, trab, status_filtro=200, mono=None, **respostas):
+        super().__init__(trab, **respostas)
+        self.status_filtro, self.mono = status_filtro, mono
+
+    def abrir(self, req, timeout):
+        u = urlparse(req.full_url)
+        if self.rota(u.path) == "progresso" and json.loads(req.data.decode("utf-8")).get("fase") == "filtro":
+            if self.mono is not None:
+                self.mono.t += 500
+            if self.status_filtro != 200:
+                self.resp["progresso"] = (self.status_filtro, {"erro": "concessão vencida"})
+                try:
+                    return super().abrir(req, timeout)
+                finally:
+                    self.resp["progresso"] = (200, {"vence_em": _agora(6, 15).isoformat()})
+        return super().abrir(req, timeout)
+
+    def progressos(self):
+        return [self.json(c) for c in self.de("progresso")]
+
+
+def _filtrar_espiao(site, chamadas):
+    """O filtro do Espelho de verdade, anotando quantos progressos o site já tinha recebido em cada chamada."""
+    def filtrar(origem, destino):
+        chamadas.append(len(site.de("progresso")))
+        return vn.filtrar_espelho(origem, destino)
+    return filtrar
+
+
+def test_RN_VIS_010_diagnostico_manda_1_progresso_filtro_depois_do_robo_e_antes_do_fim(tmp_path):
+    mono = Relogio(0.0)
+    site = _SiteFiltro(_trab(diagnostico={"estado": "pendente"}), mono=mono)
+    filtrou = []
+    r = _rodar(tmp_path, site, cfg={"plano": {ONTEM: ["ok", "ok", "ok"]},
+                                    "ao_vendedor": lambda d, i: setattr(mono, "t", mono.t + 40 + i)},
+               mono=mono, filtrar=_filtrar_espiao(site, filtrou))
+    prog = site.progressos()
+    fases = [p["fase"] for p in prog]
+    # as fases do robô, na ordem, e o `filtro` uma vez só, no fim
+    assert fases == ["inicio", "login", "maxgestao", "filtros", "grade", "grade", "grade", "filtro"]
+    assert prog[-1] == _FILTRO
+    assert all(f in vm.FASES for f in fases)
+    # ordem no fio: último progresso (filtro) -> filtragem das sobras -> `fim`
+    rotas = [c.rota for c in site.chamadas if c.rota in ("progresso", "fim")]
+    assert rotas[-2:] == ["progresso", "fim"]
+    assert filtrou == [len(prog)] * 2                 # os 2 Excel do diagnóstico filtrados DEPOIS do `filtro`
+    fim = site.fim()
+    assert fim["codigo"] == "OK" and r.cod == 0
+    t = fim["medidas"]["tempos_s"]
+    assert set(t) == {"login", "maxgestao", "filtros", "vendedor"}      # a marca "filtro" não vira chave
+    assert t["vendedor"] == [40.0, 41.0]               # os +500 s do filtro não entram no vendedor
+    assert t["login"] == t["maxgestao"] == t["filtros"] == 0.0
+    _log_no_formato(r.log)
+
+
+@pytest.mark.parametrize("motivo", ["pedido", "agenda"])
+def test_RN_VIS_010_pedido_e_agenda_nao_mandam_o_progresso_filtro(tmp_path, motivo):
+    trab = _trab(pedido={"id": "P1", "de": _ymd(ONTEM), "ate": _ymd(ONTEM), "rodadas": 0}) if motivo == "pedido" \
+        else _trab()
+    site = _SiteFiltro(trab)
+    r = _rodar(tmp_path, site, cfg={"plano": {ONTEM: ["ok", "ok"]}}, agora=_agora(9))
+    assert site.json(site.de("rodada")[0])["motivo"] == motivo
+    fases = [p["fase"] for p in site.progressos()]
+    assert fases == ["inicio", "login", "maxgestao", "filtros", "grade", "grade", "grade"]   # só os do robô
+    assert len(site.de("dia")) == 1 and site.fim()["codigo"] == "OK" and r.cod == 0
+
+
+@pytest.mark.parametrize("status", [404, 409])
+def test_RN_VIS_010_concessao_perdida_no_progresso_filtro_nao_filtra_nem_manda_fim(tmp_path, status):
+    site = _SiteFiltro(_trab(diagnostico={"estado": "pendente"}), status_filtro=status)
+    filtrou = []
+    r = _rodar(tmp_path, site, cfg={"plano": {ONTEM: ["ok", "ok"]}}, filtrar=_filtrar_espiao(site, filtrou))
+    fases = [p["fase"] for p in site.progressos()]
+    assert site.progressos()[-1] == _FILTRO and fases.count("filtro") == 1
+    assert not site.de("fim") and not site.de("dia")
+    assert filtrou == []                                # `filtrar_sobras_do_diagnostico` não rodou
+    assert f"evento=concessao_perdida fase=filtro n={status}" in r.log
+    assert not any(x.startswith("DIAGNOSTICO ") for x in r.log)
+    assert r.cod == 0
+    _log_no_formato(r.log)
