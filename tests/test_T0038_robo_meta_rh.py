@@ -209,11 +209,20 @@ def test_RN_GER_007_rh_export_aceita_datetime_e_usa_a_data(
 
 
 def test_RN_GER_001_rh_export_acima_do_teto_fica_fora_com_log_sem_dado_pessoal(
-        tmp_path, nucleo_falso, visual_falso, monkeypatch):
-    monkeypatch.setattr(ba, "MAX_XLSX_B64", 10)
-    linhas = []
-    assert ba.rh_export_web(tmp_path, HOJE, log=linhas.append) is None
-    assert len(linhas) == 1 and "tamanho" in linhas[0]
+        tmp_path, nucleo_falso, visual_falso, monkeypatch, caplog):
+    """§10.15.4: o teto do xlsx é conferido no pacote (_limitar_anexos_web):
+    acima dele o rh_export sai sozinho, só com uma linha no log, sem aviso
+    no farol e sem dado pessoal."""
+    rh = ba.rh_export_web(tmp_path, HOJE)
+    assert rh is not None
+    monkeypatch.setattr(ba, "MAX_XLSX_B64", len(rh["xlsx"]) - 1)
+    f = _farol_meta(rh_export=rh, pdfs_pessoas=_pdfs(1))
+    with caplog.at_level(logging.DEBUG):
+        novo, _avisos = ba._limitar_anexos_web("vc_meta", f)
+    assert "rh_export" not in novo and novo["pdfs_pessoas"] == f["pdfs_pessoas"]
+    assert (novo.get("avisos") or []) == []
+    linhas = [r.getMessage() for r in caplog.records]
+    assert len(linhas) == 1
     assert all(_sem_pessoal(m) and "777123" not in m for m in linhas)
 
 
@@ -507,7 +516,9 @@ def test_RN_GER_001_interrompido_reconfirma_erro_mesmo_apos_falha_de_confirmacao
     site.confirma = 200
     ba.sincronizar_envios_web(tmp_path, BASE, TOKEN, sessao=site,
                               log=lambda m: None)
-    assert site.confirmados[-1]["resultados"][0]["status"] == "erro"
+    assert site.confirmados[-1]["resultados"][0] == {
+        "seq": 1, "status": "erro",
+        "motivo": "interrompido; confira no Outlook"}
 
 
 def test_RN_GER_001_sem_outlook_classico_so_outlook_e_status_sem_outlook(
