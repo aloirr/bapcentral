@@ -1,8 +1,8 @@
 """T-0066: gera os PNGs da simulação do "Retomar" com o recado lido pelo site (/visitas/atualizar como admin; 1366x768 e 390 px; escala 1).
-Estado fictício (sem nome, CNPJ, telefone ou e-mail), pausa por DADO_PESSOAL, relógio do site fixo em 30/11/2026 13h20 (Manaus).
+Estado fictício (sem nome, CNPJ, telefone ou e-mail), pausa por DADO_PESSOAL, relógio do site fixo em 30/11/2026 13h20 (Manaus; 13h26 no cenário e).
 O cenário `c-sem-token` é a tela REAL do código desta branch (nada muda sem o token). Os outros carregam a página real e trocam só os
 pedaços marcados com `data-troca` em `proposta.html` (tirar.js): o desenho; a implementação os monta no servidor.
-Uso (de web/): python docs/simulacoes/T-0066/gerar.py [a-recado-achado b-sem-recado c-sem-token d-leitura-falhou]
+Uso (de web/): python docs/simulacoes/T-0066/gerar.py [a-recado-achado b-sem-recado c-sem-token d-leitura-falhou e-recado-mudou]
 Precisa de uvicorn e do playwright do Node (NODE_PATH=/opt/node-tools/node_modules)."""
 import json
 import os
@@ -73,6 +73,8 @@ ESTADO = {"diagnostico": {"estado": "pendente", "em": None, "codigo": None}, "pa
 
 
 def tirar(nome):
+    global AGORA
+    AGORA = HOJE.replace(hour=13, minute=26 if nome == "e-recado-mudou" else 20, tzinfo=visitas.MANAUS)
     (PASTA / "estado.json").write_text(json.dumps(ESTADO), encoding="utf-8")
     linhas = [DIAG_ANTIGO, *AGENDAS, EVENTO, PAUSOU]
     (PASTA / "rodadas.jsonl").write_text("".join(json.dumps(r) + "\n" for r in linhas), encoding="utf-8")
@@ -83,5 +85,5 @@ def tirar(nome):
     subprocess.run(["node", str(AQUI / "tirar.js")], env=env, check=True)
 
 
-for n in (sys.argv[1:] or ["a-recado-achado", "b-sem-recado", "c-sem-token", "d-leitura-falhou"]):
+for n in (sys.argv[1:] or ["a-recado-achado", "b-sem-recado", "c-sem-token", "d-leitura-falhou", "e-recado-mudou"]):
     tirar(n)

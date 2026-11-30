@@ -1,7 +1,7 @@
 // T-0066: entra como admin (troca a senha na 1ª vez) e tira os 2 PNGs (1366 e 390 px, páginas inteiras, escala 1).
 // `REAL=1` (c-sem-token) = a tela real, sem trocar nada. Nos outros cenários, a página real recebe só os pedaços de
 // <template id="NOME"> de proposta.html marcados com data-troca ("aviso-fim" = o final da frase da pausa; "diag-recado" e
-// "diag-barra" = o conteúdo dos slots de mesmo nome) e o <style> da proposta. Imprime a largura da rolagem e o que passou da tela.
+// "diag-barra" = o conteúdo dos slots de mesmo nome; "topo-erro" = a recusa no topo) e o <style> da proposta (2ª rodada: nenhum). Imprime a largura da rolagem e o que passou da tela.
 const { chromium } = require('playwright');
 const fs = require('fs');
 (async () => {
@@ -35,7 +35,8 @@ const fs = require('fs');
       const t = document.createElement('div'); t.innerHTML = f;
       for (const x of t.querySelectorAll('[data-troca]')) {
         const k = x.getAttribute('data-troca');
-        if (k === 'aviso-fim') { const sp = document.querySelector('.vz-pausa span'); sp.textContent = sp.textContent.replace(/;[^;]*$/, '; ' + x.textContent.trim()); }
+        if (k === 'topo-erro') document.querySelector('.vz').insertAdjacentHTML('afterbegin', x.innerHTML);   // a recusa do servidor, como o `erro` de hoje
+        else if (k === 'aviso-fim') { const sp = document.querySelector('.vz-pausa span'); sp.textContent = sp.textContent.replace(/;[^;]*$/, '; ' + x.textContent.trim()); }
         else document.querySelector('.vz [data-vz="' + k + '"]').innerHTML = x.innerHTML;
       }
     }, [frag, estilo]);

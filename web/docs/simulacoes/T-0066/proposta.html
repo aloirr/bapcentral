@@ -1,30 +1,33 @@
-<!-- T-0066: o desenho. Só o que muda na tela real (visitas.html) com a pausa DADO_PESSOAL e o token de leitura. tirar.js troca os pedaços marcados com data-troca.
-     "aviso-fim" = o final da frase da pausa (sem o "número do recado": não há número a digitar); "diag-recado" e "diag-barra" = o conteúdo dos slots do bloco Diagnóstico. -->
-<style>
-/* a caixa do recado lido: só leitura, a largura toda do bloco (regra 12); verde claro = achado. Escopada em .vz (nada global). */
-.vz-lido{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:2px 16px;padding:8px 12px;border:1px solid var(--verde-escuro);border-radius:8px;background:var(--verde-claro);color:var(--texto)}
-.vz-lido span{font-size:13px}
-.vz-lido output{font-size:var(--t-corpo);overflow-wrap:anywhere}
-.vz-lido output b{font-weight:600}
-</style>
+<!-- T-0066 (2ª rodada): o desenho. Só o que muda na tela real (visitas.html) com a pausa DADO_PESSOAL e o token de leitura. CSS novo: zero.
+     tirar.js troca os pedaços marcados com data-troca: "aviso-fim" = o final da frase da pausa; "diag-recado" e "diag-barra" = o conteúdo dos slots do bloco Diagnóstico;
+     "topo-erro" = a recusa do servidor no topo da tela (o `erro` de hoje). A barra é sempre: Retomar · Rodar diagnóstico · um porquê só.
+     O input escondido `recado` (form="f-retomar") vai DENTRO do slot diag-barra: assim a atualização automática o troca junto com a nota (id mostrado = id enviado). -->
 
-<!-- A · o recado de retomada foi achado: caixa só leitura + Retomar ativo; a barra é a de hoje, sem nota (a caixa já diz tudo) -->
+<!-- A · o recado de retomada foi achado: Retomar ativo; a nota diz qual recado (só a data e a hora; o id completo vai ao pedidos.jsonl) -->
 <template id="a-recado-achado">
-<div data-troca="aviso-fim">o admin retoma aqui depois.</div>
-<div data-troca="diag-recado"><div class="vz-lido"><span>Recado que autoriza</span><output><b>R-20261130-131803-alexandre</b> · 30/11 13h18</output></div></div>
-<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal">Retomar</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button></div>
+<div data-troca="aviso-fim">o admin retoma aqui quando o Alexandre autorizar.</div>
+<div data-troca="diag-recado"></div>
+<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal">Retomar</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button><input type="hidden" name="recado" form="f-retomar" value="R-20261130-131803-alexandre"><span class="vz-nota">Autorizado pelo recado de 30/11 13h18.</span></div>
 </template>
 
-<!-- B · nenhum recado de retomada depois do início da pausa: Retomar apagado, o porquê (e a palavra que vale) na barra, "Ler de novo" para conferir depois do recado -->
+<!-- B · nenhum recado de retomada depois do início da pausa: Retomar apagado; o porquê diz o que escrever, a partir de quando e quando foi conferido (a tela relê sozinha em até 1 min) -->
 <template id="b-sem-recado">
-<div data-troca="aviso-fim">o admin retoma aqui depois.</div>
+<div data-troca="aviso-fim">o admin retoma aqui quando o Alexandre autorizar.</div>
 <div data-troca="diag-recado"></div>
-<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal" disabled>Retomar</button><button id="bt-reler" type="submit" form="f-reler" class="bt-neutro">Ler de novo</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button><span class="vz-nota">Falta o recado do Alexandre com a palavra “retomar”.</span><form id="f-reler" method="post" action="/visitas/reler" hidden></form></div>
+<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal" disabled>Retomar</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button><span class="vz-nota">Falta recado do Alexandre com “retomar as visitas” no assunto, depois de 30/11 12h31 (conferido às 13h20).</span></div>
 </template>
 
-<!-- D · o GitHub não respondeu: o mesmo desenho do B, só muda o porquê; o botão "Ler de novo" é o jeito de tentar de novo (sem recarregar a tela toda) -->
+<!-- D · o GitHub não respondeu (ou um recado não pôde ser lido): o mesmo desenho do B; a tela tenta de novo sozinha em 1 min -->
 <template id="d-leitura-falhou">
-<div data-troca="aviso-fim">o admin retoma aqui depois.</div>
+<div data-troca="aviso-fim">o admin retoma aqui quando o Alexandre autorizar.</div>
 <div data-troca="diag-recado"></div>
-<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal" disabled>Retomar</button><button id="bt-reler" type="submit" form="f-reler" class="bt-neutro">Ler de novo</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button><span class="vz-nota">Não deu para ler os recados agora.</span><form id="f-reler" method="post" action="/visitas/reler" hidden></form></div>
+<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal" disabled>Retomar</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button><span class="vz-nota">Não deu para ler os recados às 13h20; tenta de novo em 1 min.</span></div>
+</template>
+
+<!-- E · o Retomar foi recusado (409): o Alexandre escreveu outro recado depois de a tela mostrar o 1º; a tela volta no estado A, já com o recado novo (13h24), e a recusa no topo -->
+<template id="e-recado-mudou">
+<div data-troca="topo-erro"><p class="erro" role="alert">O recado mudou; confira o novo e aperte Retomar de novo.</p></div>
+<div data-troca="aviso-fim">o admin retoma aqui quando o Alexandre autorizar.</div>
+<div data-troca="diag-recado"></div>
+<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal">Retomar</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button><input type="hidden" name="recado" form="f-retomar" value="R-20261130-132411-alexandre"><span class="vz-nota">Autorizado pelo recado de 30/11 13h24.</span></div>
 </template>
