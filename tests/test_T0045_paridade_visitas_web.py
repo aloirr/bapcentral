@@ -298,14 +298,33 @@ _CONTRATO_S2 = {"TENTATIVAS_DIA": {"agenda": 4, "pedido": 3, "retentativa": 1, "
                                    "RODADA_INTERROMPIDA", "PARCIAL_TEMPO", "ERRO_INTERNO")}
 
 
-@pytest.mark.parametrize("nome", sorted(_CONTRATO_S2))
+def _janela_em_minutos(janela):
+    """`agenda.JANELA` ("06:00", "21:59", o último minuto inteiro) -> minutos do dia [início, fim exclusivo)."""
+    (h0, m0), (h1, m1) = (map(int, x.split(":")) for x in janela)
+    return (h0 * 60 + m0, h1 * 60 + m1 + 1)
+
+
+# nome na web -> (módulo do cron, nome no cron, conversão do valor do cron, valor do contrato)
+_PARIDADE_CRON = {n: ("agenda", n, None, v) for n, v in _CONTRATO_S2.items()}
+_PARIDADE_CRON.update({
+    # T-0064 (RN-VIS-010): a tela do diagnóstico passo a passo copia estas do cron (o Render publica só web/)
+    "JANELA_MIN": ("agenda", "JANELA", _janela_em_minutos, (6 * 60, 22 * 60)),     # §2: 06h00 a 21h59 (RN-VIS-008)
+    "DIAGNOSTICO_MAX_MIN": ("rodar", "DIAGNOSTICO_MAX_MIN", None, 15),               # §2 e §6 (RN-VIS-010)
+    "DIAGNOSTICO_VENDEDORES": ("rodar", "DIAGNOSTICO_VENDEDORES", None, 2),          # §6: 2 vendedores (RN-VIS-010)
+})
+
+
+@pytest.mark.parametrize("nome", sorted(_PARIDADE_CRON))
 def test_RN_VIS_008_constantes_da_agenda_do_cron_iguais_na_web_e_no_contrato(web_visitas, nome):
-    agenda, _ = _cron()
-    cron, web = getattr(agenda, nome), getattr(web_visitas, nome)
+    """Cópia na web = original no cron = valor do contrato. As de T-0064 seguem a RN-VIS-010."""
+    agenda, rodar = _cron()
+    modulo, nome_cron, conv, contrato = _PARIDADE_CRON[nome]
+    cron = getattr({"agenda": agenda, "rodar": rodar}[modulo], nome_cron)
+    cron, web = (conv(cron) if conv else cron), getattr(web_visitas, nome)
     if isinstance(cron, (list, tuple)):
-        assert tuple(cron) == tuple(web) == _CONTRATO_S2[nome]
+        assert tuple(cron) == tuple(web) == contrato
     else:
-        assert cron == web == _CONTRATO_S2[nome]
+        assert cron == web == contrato
 
 
 def test_RN_VIS_005_pede_fase_do_cron_igual_na_web(web_visitas):
