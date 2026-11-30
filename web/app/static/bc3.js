@@ -104,3 +104,5 @@
     document.querySelectorAll(".bc3-junta").forEach(function (d) { d.open = true; });
   }
 })();
+/* T-0038: confirmacao dos formularios com data-confirma (a CSP nao deixa onsubmit inline) */
+document.addEventListener('submit',function(e){var m=e.target.getAttribute&&e.target.getAttribute('data-confirma');if(m&&!window.confirm(m)){e.preventDefault();}});

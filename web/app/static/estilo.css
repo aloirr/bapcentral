@@ -838,3 +838,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
 }
 @media(prefers-reduced-motion:no-preference){.u-farois[open]>form{animation:f-abre .16s ease-out}}
 @keyframes f-abre{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+/* T-0038: botao em formulario na barra de acoes; grade de cartoes do PDF de cada pessoa (a ultima linha estica) */
+.bc3-bt-form{display:contents}
+.pdfs-grade{display:flex;flex-wrap:wrap;gap:12px;margin:.6rem 0}
+.pdfs-grade>.pdf-cartao{flex:1 1 240px;background:var(--cartao);border:1px solid var(--borda);border-radius:8px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.pdfs-grade .pdf-cartao b{overflow-wrap:anywhere}
+.pdfs-grade .pdf-cartao a{white-space:nowrap;font-weight:600;color:var(--verde-escuro);text-decoration:none}.pdfs-grade .pdf-cartao small{color:var(--suave);margin-left:auto}
+@media (max-width:600px){.bc3-acoes-meta{display:flex;flex-wrap:wrap;width:100%}.bc3-acoes-meta .bc3-bt{flex:1 1 0;min-height:44px;height:auto;white-space:normal;justify-content:center;text-align:center;padding:4px 6px}.bc3-acoes-meta .como{flex:1 1 100%}}
+.nb{white-space:nowrap}

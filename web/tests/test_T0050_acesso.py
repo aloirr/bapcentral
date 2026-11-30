@@ -330,7 +330,7 @@ def test_RN_GER_018_estrutural_nenhuma_checagem_direta_do_perfil_no_farol():
     for arq in (MAIN.parent / "render.py", MAIN.parent / "usuarios.py", MAIN.parent / "visitas.py"):
         assert not re.search(r"in\s+(render\.)?FAROIS\[[^\]]+\]\[1\]", arq.read_text(encoding="utf-8")), arq.name
     arvore = ast.parse(fonte)
-    guardas = ("exige(", "exige_farol(", "acesso.pode_ver(", "parciais_de(", "tabelas_para_exportar(", "acao_visitas(")
+    guardas = ("exige(", "exige_farol(", "acesso.pode_ver(", "parciais_de(", "pdfs_de(", "tabelas_para_exportar(", "acao_visitas(")
     visto = []
     for no in ast.walk(arvore):
         if not isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef)):
