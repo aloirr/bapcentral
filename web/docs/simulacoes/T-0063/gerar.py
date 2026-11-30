@@ -1,5 +1,5 @@
 """T-0063: gera os PNGs da tela /visitas/atualizar como admin (1366x768 e 390 px), dados fictícios, banco em pasta temporária.
-Uso (de web/): python docs/simulacoes/T-0063/gerar.py <prefixo>   ex.: antes | depois
+Uso (de web/): python docs/simulacoes/T-0063/gerar.py <prefixo> [dadopessoal]   ex.: antes | depois | depois dadopessoal
 Precisa de uvicorn e do playwright do Node (NODE_PATH=/opt/node-tools/node_modules)."""
 import os
 import subprocess
@@ -49,6 +49,10 @@ from datetime import datetime, timedelta  # noqa: E402
 ontem = (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")
 rodada("diagnostico", "OK", [ontem])
 rodada("agenda", "OK", [ontem])
-tirar("")                                       # situação normal (admin)
-rodada("pedido", "MAXIMA_CAPTCHA", [ontem])     # pausa por confirmação pedida pela Máxima
-tirar("-pausa")
+if len(sys.argv) > 2 and sys.argv[2] == "dadopessoal":
+    rodada("pedido", "DADO_PESSOAL", [ontem])   # pausa por dado pessoal no Espelho (campo do número do recado)
+    tirar("-dadopessoal")
+else:
+    tirar("")                                   # situação normal (admin)
+    rodada("pedido", "MAXIMA_CAPTCHA", [ontem])  # pausa por confirmação pedida pela Máxima
+    tirar("-pausa")

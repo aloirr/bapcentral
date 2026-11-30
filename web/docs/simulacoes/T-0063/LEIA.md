@@ -16,3 +16,8 @@ Tela `/visitas/atualizar` como admin, dados fictícios. PNGs: `antes-*` (código
 - Tamanhos padrão: mesma grade, cartões, fontes e espaçamentos dos demais blocos da tela (nada novo, só a barra do rodapé do Admin).
 - Sem redundância: o "Retomar" aparece uma vez só (antes ficava no aviso); a agenda deixou de ser mostrada.
 - Botões embaixo e juntos: o bloco Admin tem a barra de botões só, no rodapé, com os botões juntos; o Período (sem mudança nesta tarefa) já tem os seus botões juntos na linha do período; no celular os botões ocupam a largura toda.
+
+## Parecer de UX (2ª rodada)
+- `depois-dadopessoal-1366.png` e `depois-dadopessoal-390.png`: pausa por DADO_PESSOAL. O campo do número do recado ocupa a largura toda no celular, com alvo de toque de 44 px; "Rodar diagnóstico" tem a mesma altura do "Retomar". A coluna aparece como "?" porque a simulação não traz o achado da rodada.
+- Textos de pausa: MAXIMA_BLOQUEIO e DADO_PESSOAL passam a dizer que o admin retoma aqui (a ação de pausa fica numa constante só, `_PC_RETOMA`).
+- Gerar: `python docs/simulacoes/T-0063/gerar.py depois dadopessoal`. Os 4 `depois-*` principais foram regerados; os `antes-*` ficam como estão.

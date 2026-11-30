@@ -852,5 +852,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 /* T-0063 (regra 12): barra de botões única no rodapé do bloco Admin (ação principal à esquerda, todos juntos); campo do recado acima dela */
 .vz-barra{padding-top:10px;border-top:1px solid var(--borda)}
 .vz-recado{display:grid;gap:3px;font-size:12px;color:var(--suave)}.vz-recado input{min-height:36px;max-width:420px}
+.vz-barra .bt-neutro{min-height:var(--alvo)}   /* "Rodar diagnóstico" com a mesma altura do Retomar */
+@media(max-width:700px){.vz-recado input{min-height:var(--alvo);max-width:none;width:100%}}
 /* faixa verde com 2 números (Atualizar visitas): as duas colunas dividem a largura, sem buraco, no PC e no celular */
 .bc3-faixa.simples .bc3-ks:has(>.bc3-k:nth-child(2):last-child){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
