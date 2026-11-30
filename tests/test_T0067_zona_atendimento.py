@@ -408,3 +408,173 @@ def test_RN_ROT_004_rotulo_cidade_sem_e_com_uf():
     a = _area("AM", "MANAUS", "BAIRRO ALFA")
     assert nu.rotulo_cidade(a, False) == "Manaus"
     assert nu.rotulo_cidade(a, True) == "Manaus/AM"
+
+
+# --------------------------------------------------------------------------
+# vendedor inativo nao da supervisor pela equipe (cadeira vaga)
+# --------------------------------------------------------------------------
+def _cfg_com_inativo():
+    """_cfg() com V2 (equipe do Alfa) inativo e a zona Z-INAT so com ele."""
+    cfg = _cfg()
+    _pessoa_de(cfg, V2)["ativo"] = False
+    cfg["zonas"].append(_zona("Z-INAT", [{"vendedor": V2, "segmentos": []}]))
+    return cfg
+
+
+def test_RN_ROT_004_supervisores_pela_equipe_ignora_vendedor_inativo():
+    cfg = _cfg_com_inativo()
+    assert nu.supervisores_pela_equipe(
+        cfg, [{"vendedor": V2, "segmentos": []}]) == []
+    at = [{"vendedor": V2, "segmentos": []},
+          {"vendedor": V3, "segmentos": [MOTO]}]
+    assert _cods(nu.supervisores_pela_equipe(cfg, at)) == [SUP_B]
+
+
+def test_RN_ROT_004_ativo_mesma_equipe_do_inativo_ainda_conta():
+    cfg = _cfg_com_inativo()
+    at = [{"vendedor": V1, "segmentos": [AUTO]},
+          {"vendedor": V2, "segmentos": []}]
+    assert _cods(nu.supervisores_pela_equipe(cfg, at)) == [SUP_A]
+
+
+def test_RN_ROT_004_zona_so_com_inativo_fica_sem_supervisor_pela_equipe():
+    cfg = _cfg_com_inativo()
+    z = _zona_de(cfg, "Z-INAT")
+    assert nu.supervisores_pela_equipe(cfg, nu.atendimento_da_zona(z)) == []
+    # zonas_da_equipe segue o mesmo criterio
+    assert "Z-INAT" not in nu.zonas_da_equipe(cfg, SUP_A)
+    assert "Z-EQ" in nu.zonas_da_equipe(cfg, SUP_A)
+    assert nu.supervisor_da_zona(cfg, "Z-INAT") == {}
+
+
+def test_RN_ROT_004_zonas_da_equipe_igual_a_supervisores_pela_equipe():
+    cfg = _cfg_com_inativo()
+    cfg["zonas"].append(_zona("Z-MISTA", [{"vendedor": V2, "segmentos": [AUTO]},
+                                          {"vendedor": V3, "segmentos": []}]))
+    for sup in (SUP_A, SUP_B, SUP_C):
+        esperado = {z["id"] for z in cfg["zonas"]
+                    if sup in _cods(nu.supervisores_pela_equipe(
+                        cfg, nu.atendimento_da_zona(z)))}
+        assert nu.zonas_da_equipe(cfg, sup) == esperado
+    assert nu.zonas_da_equipe(cfg, SUP_A) == {"Z-EQ"}
+    assert nu.zonas_da_equipe(cfg, SUP_B) == {"Z-MISTA"}
+
+
+def test_RN_ROT_004_aplicar_zona_so_com_inativo_vale_supervisor_a_mao():
+    cfg = _cfg_com_inativo()
+    at = [{"vendedor": V2, "segmentos": []}]
+    assert nu.aplicar_zona(cfg, "Z-INAT", at, supervisor=SUP_B) == []
+    assert _quem_tem_a_zona(cfg, "Z-INAT") == [SUP_B]
+    assert nu.supervisor_da_zona(cfg, "Z-INAT").get("cod_protheus") == SUP_B
+    assert _zona_de(cfg, "Z-INAT")["vendedor"] == V2
+
+
+# --------------------------------------------------------------------------
+# segmentos_sem_vendedor
+# --------------------------------------------------------------------------
+def test_RN_ROT_004_segmentos_sem_vendedor_igual_livres_sem_codigo():
+    casos = [
+        [],
+        [{"vendedor": V1, "segmentos": [AUTO]}],
+        [{"vendedor": V1, "segmentos": [AUTO]},
+         {"vendedor": V2, "segmentos": [MOTO, BAT]}],
+        [{"vendedor": V1, "segmentos": [AUTO]},
+         {"vendedor": V2, "segmentos": []}],
+        [{"vendedor": V1, "segmentos": list(SEG)}],
+    ]
+    for at in casos:
+        z = _zona("Z-T", at)
+        assert nu.segmentos_sem_vendedor(z) == \
+            nu.segmentos_livres_na_zona(z, "")
+    assert nu.segmentos_sem_vendedor(_zona("Z-T")) == list(SEG)
+    assert nu.segmentos_sem_vendedor(_zona("Z-T", casos[1])) == \
+        [s for s in SEG if s != AUTO]
+    assert nu.segmentos_sem_vendedor(_zona("Z-T", casos[3])) == []
+    assert nu.segmentos_sem_vendedor(_zona("Z-T", casos[4])) == []
+
+
+# --------------------------------------------------------------------------
+# chaves_da_zona
+# --------------------------------------------------------------------------
+def test_RN_ROT_004_chaves_da_zona_todas_do_cfg_em_ordem():
+    cfg = _cfg()
+    cfg["areas"] = {
+        "AM|MANAUS|BAIRRO B": "Z-EQ",
+        "AM|MANAUS|BAIRRO A": "Z-EQ",
+        "AM|MANAUS|FORA DA BASE": "Z-EQ",   # chave que a base nao tem mais
+        "AM|MANAUS|BAIRRO C": "Z-VAZIA",
+        "AM|MANAUS|BAIRRO D": "",
+    }
+    antes = copy.deepcopy(cfg)
+    assert nu.chaves_da_zona(cfg, "Z-EQ") == [
+        "AM|MANAUS|BAIRRO A", "AM|MANAUS|BAIRRO B", "AM|MANAUS|FORA DA BASE"]
+    assert nu.chaves_da_zona(cfg, "Z-VAZIA") == ["AM|MANAUS|BAIRRO C"]
+    assert nu.chaves_da_zona(cfg, "Z-OUTRA") == []
+    assert cfg == antes          # so le o cfg
+
+
+def test_RN_ROT_004_chaves_da_zona_sem_areas():
+    cfg = _cfg()
+    cfg.pop("areas")
+    assert nu.chaves_da_zona(cfg, "Z-EQ") == []
+
+
+# --------------------------------------------------------------------------
+# zonas_e_segmentos_por_pessoa(cfg) -> ({cod: zonas}, {cod: segmentos})
+# --------------------------------------------------------------------------
+def _cfg_por_pessoa():
+    cfg = _cfg()
+    _zona_de(cfg, "Z-X")["codigo"] = "Z-AM-09"   # codigo diferente do id
+    # V1: AUTOPECAS em Z-EQ e BATERIA+MOTO em Z-VAZIA; V2 com TODOS em Z-VAZIA
+    assert nu.aplicar_zona(cfg, "Z-VAZIA",
+                           [{"vendedor": V1, "segmentos": [BAT, MOTO]},
+                            {"vendedor": V2, "segmentos": []}]) == []
+    # V3 (equipe do Beta) com TODOS em Z-Y
+    assert nu.aplicar_zona(cfg, "Z-Y", [{"vendedor": V3, "segmentos": []}]) == []
+    return cfg
+
+
+def test_RN_ROT_004_por_pessoa_devolve_dois_dicts_de_todas_as_pessoas():
+    cfg = _cfg_por_pessoa()
+    saida = nu.zonas_e_segmentos_por_pessoa(cfg)
+    assert isinstance(saida, tuple) and len(saida) == 2
+    zonas, segs = saida
+    cods = {p["cod_protheus"] for p in cfg["pessoas"]}
+    assert set(zonas) == cods and set(segs) == cods
+
+
+def test_RN_ROT_004_por_pessoa_vendedor_com_segmentos():
+    zonas, segs = nu.zonas_e_segmentos_por_pessoa(_cfg_por_pessoa())
+    assert zonas[V1] == "Z-EQ, Z-VAZIA"
+    # na ordem de SEGMENTOS, sem repetir, juntando as zonas
+    assert segs[V1] == ", ".join(s for s in SEG if s in {AUTO, MOTO, BAT})
+
+
+def test_RN_ROT_004_por_pessoa_vendedor_com_todos():
+    zonas, segs = nu.zonas_e_segmentos_por_pessoa(_cfg_por_pessoa())
+    assert zonas[V3] == "Z-Y" and segs[V3] == "TODOS"
+    assert zonas[V2] == "Z-VAZIA" and segs[V2] == "TODOS"
+
+
+def test_RN_ROT_004_por_pessoa_vendedor_sem_zona_e_traco():
+    zonas, segs = nu.zonas_e_segmentos_por_pessoa(_cfg_por_pessoa())
+    assert zonas[V4] == "-" and segs[V4] == "-"
+
+
+def test_RN_ROT_004_por_pessoa_supervisor_zonas_da_ficha_e_da_equipe():
+    zonas, segs = nu.zonas_e_segmentos_por_pessoa(_cfg_por_pessoa())
+    # Alfa: equipe (V1 em Z-EQ e Z-VAZIA, V2 em Z-VAZIA) + ficha (Z-X)
+    assert zonas[SUP_A] == "Z-AM-09, Z-EQ, Z-VAZIA"
+    # Beta: ficha (Z-Y) e equipe (V3 em Z-Y), sem repetir
+    assert zonas[SUP_B] == "Z-Y"
+    # Gama: so a ficha
+    assert zonas[SUP_C] == "Z-OUTRA, Z-W"
+    for sup in (SUP_A, SUP_B, SUP_C):
+        assert segs[sup] == "-"
+    assert zonas[GER] == "-" and segs[GER] == "-"
+
+
+def test_RN_ROT_004_por_pessoa_equipe_inativa_nao_da_zona_ao_supervisor():
+    zonas, _ = nu.zonas_e_segmentos_por_pessoa(_cfg_com_inativo())
+    assert "Z-INAT" not in zonas[SUP_A].split(", ")
+    assert zonas[SUP_A] == "Z-EQ, Z-X"
