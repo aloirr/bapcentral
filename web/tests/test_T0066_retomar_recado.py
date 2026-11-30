@@ -188,7 +188,7 @@ def test_RN_VIS_007_so_o_alexandre_autoriza_e_a_palavra_solta_no_texto_nao_vale(
 
 def test_RN_VIS_007_RE_RECADO_e_uma_so_e_aceita_o_sufixo():
     assert visitas.RE_RECADO is recados.RE_RECADO
-    assert recados.RE_RECADO.pattern == r"^R-(\d{8})-(\d{6})(?:-\d+)?-alexandre$"
+    assert recados.RE_RECADO.pattern == r"^R-(\d{8})-(\d{6})(?:-(\d+))?-alexandre$"
     for ok in ("R-20261130-131803-alexandre", "R-20261130-131803-2-alexandre", "R-20261130-131803-17-alexandre"):
         assert recados.RE_RECADO.match(ok)
     for ruim in ("R-20261130-131803-po", "R-20261130-131803-alexandre.md", "R-20261130-131803--alexandre", "R-20261130-13180-alexandre",
@@ -267,14 +267,8 @@ def test_RN_VIS_007_ate_8_candidatos_o_9o_ja_nao_e_lido(gh, posicao, estado):
     for k in range(1, 11):                                        # 10 recados novos, do 13h01 ao 13h10; o 1º da lista é o 13h10
         gh.recado(iid(13, k), "Retomar as visitas" if k == 11 - posicao else f"Resumo {k}")
     r = leitor(gh).ler(DESDE)
-    assert r.estado == estado and len(gh.blobs_lidos()) == (8 if estado == "b" else 8)
+    assert r.estado == estado and len(gh.blobs_lidos()) == 8
     assert (r.recado == iid(13, 11 - posicao)) is (estado == "a")
-
-
-def test_RN_VIS_007_mais_de_8_novos_sem_o_certo_e_b_nunca_d(gh):
-    for k in range(1, 13):
-        gh.recado(iid(13, k), f"Resumo {k}")
-    assert leitor(gh).ler(DESDE) == Leitura("b") and len(gh.blobs_lidos()) == 8
 
 
 def test_RN_VIS_007_id_com_sufixo_e_o_mais_novo_do_mesmo_segundo(gh):
@@ -622,7 +616,7 @@ def textos_do_site():
             saidas.append(visitas.texto_do_codigo(codigo, {"dia": "20261126", "dias_faltando": ["20261126"], "proxima": "06h30", "erros_vendedor": 2,
                                                           "achados": [{"coluna": "CELULA", "tipo": "cpf", "n": 1}], "em": "2026-11-30T12:31:00-04:00",
                                                           "fecho": fecho}))
-    saidas += list(visitas.TRAVADO.values()) + [visitas.LOGIN_BARRADO_TEXTO, visitas.TETO_ACESSOS_TEXTO, visitas.RECADO_ACHADO,
+    saidas += list(visitas.TRAVADO.values()) + [visitas.LOGIN_BARRADO_TEXTO, visitas.NAO_PAUSADA, visitas.PAUSA_MUDOU, visitas.RECADO_ACHADO,
                                                visitas.RECADO_FALTA, visitas.RECADO_NAO_LEU, visitas.DIAG_INTRO, visitas.DIAG_AVISO, visitas.DIAG_TESTES,
                                                visitas.FECHO_LIDO, visitas.FECHO_MANUAL, visitas._CONF, visitas._RETOMA]
     saidas.append(visitas.validar_periodo("20261101", "20261130", AGORA.date())[2])
@@ -640,15 +634,37 @@ def test_RN_VIS_010_nenhum_texto_do_site_manda_o_usuario_ao_pc():
 def test_RN_VIS_010_as_frases_novas_sem_o_pc():
     f = visitas.texto_do_codigo
     assert f("MAXIMA_SENHA", {}) == "A Máxima recusou a senha do site. Avise o Alexandre; o admin retoma aqui depois."
-    assert f("MAXIMA_CONFIRMACAO", {}) == f("MAXIMA_CAPTCHA", {}) == "A Máxima pediu uma confirmação; o admin retoma aqui depois."
-    assert f("MAXIMA_BLOQUEIO", {}) == "A Máxima bloqueou o acesso do site; o admin retoma aqui depois."
-    assert f("TELA_MUDOU", {}) == "A tela da Máxima mudou. Avise o suporte."
+    assert f("MAXIMA_CONFIRMACAO", {}) == f("MAXIMA_CAPTCHA", {}) == "A Máxima pediu uma confirmação; o admin retoma aqui."
+    assert f("MAXIMA_BLOQUEIO", {}) == "A Máxima bloqueou o acesso do site; o admin retoma aqui."
     assert f("DESCOMPRESSAO_TETO", {"dia": "20261126"}) == "Um dia não foi aceito pelo site (26/11): Excel grande demais. Avise o suporte."
     assert f("ERRO_INTERNO", {}) == "Algo deu errado. Avise o suporte."
-    assert visitas.LOGIN_BARRADO_TEXTO == "Sem acesso à Máxima hoje; amanhã o site volta sozinho."
-    assert visitas.TETO_ACESSOS_TEXTO == "O site já acessou a Máxima o máximo de vezes hoje; amanhã volta sozinho."
+    assert visitas.LOGIN_BARRADO_TEXTO == "Amanhã o site volta sozinho."              # RD-0335: o motivo fica na nota do Período, na faixa e nas rodadas
     ach = [{"coluna": "CELULA", "tipo": "cpf", "n": 1}]
     base = {"dia": "20261126", "achados": ach}
-    assert f("DADO_PESSOAL", base) == ("O Espelho da Máxima trouxe, no dia 26/11, uma célula que parecia CPF; o site não guarda esse dado. "
-                                       "O admin retoma aqui com o número do recado do Alexandre.")
+    assert f("DADO_PESSOAL", base).endswith(visitas.FECHO_MANUAL)                   # o literal sem token está em test_T0045 (pausa_diz_o_dia_e_o_tipo)
     assert f("DADO_PESSOAL", {**base, "fecho": visitas.FECHO_LIDO}).endswith("o site não guarda esse dado. O admin retoma aqui quando o Alexandre autorizar.")
+
+
+def test_RN_VIS_007_sem_inicio_da_pausa_nenhum_recado_passa_e_nao_chama_o_github(gh):
+    gh.recado(iid(13, 18, 3))
+    lt = leitor(gh)
+    assert lt.ler(None) == Leitura("b") and lt.conferir(iid(13, 18, 3), None) == Leitura("b") and gh.chamadas == []
+    assert recados._sufixo(iid(13, 18, 3)) == 1 and recados._sufixo(iid(13, 18, 3, n=7)) == 7
+
+
+def test_RN_VIS_007_sem_token_outra_pausa_no_meio_do_caminho_e_409_com_o_texto_do_modo_manual(ambiente, sem_token, admin, monkeypatch):
+    pausar(ambiente)
+    csrf = token_form(admin, "/visitas/atualizar")
+    lido = visitas.Visitas._ler
+    chamadas = {"n": 0}
+
+    def _ler_que_muda(self, agora_):
+        chamadas["n"] += 1
+        if chamadas["n"] == 2:                                      # a 1ª `_ler` é a do começo do POST; na 2ª (a da gravação) a pausa já é outra
+            pausar(ambiente, desde="2026-11-30T13:19:45-04:00")
+        return lido(self, agora_)
+
+    monkeypatch.setattr(visitas.Visitas, "_ler", _ler_que_muda)
+    pag = admin.post("/visitas/retomar", data={"csrf": csrf, "recado": iid(13, 18, 3)}, follow_redirects=True).text
+    assert visitas.PAUSA_MUDOU in pag and visitas.RECADO_FALTA not in pag and "Retomado." not in pag
+    assert pausa_atual(ambiente) is not None and [r for r in pedidos(ambiente) if r.get("retomar")] == []

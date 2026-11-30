@@ -45,7 +45,7 @@ RESPOSTA_MAX = 8 * 1024 * 1024
 BLOBS_GUARDADOS = 256
 
 # Uma só, para o filtro dos caminhos, a conferência do id e o campo manual do estado `c`: grupos = data e hora (Manaus).
-RE_RECADO = re.compile(r"^R-(\d{8})-(\d{6})(?:-\d+)?-alexandre$")
+RE_RECADO = re.compile(r"^R-(\d{8})-(\d{6})(?:-(\d+))?-alexandre$")
 RE_CAMINHO = re.compile(r"^recados/[^/]+/(R-[^/]+)\.md$")
 RE_SHA = re.compile(r"^[0-9a-f]{40,64}$")
 RE_PALAVRA = re.compile(r"[a-z0-9]+")
@@ -68,8 +68,8 @@ def quando_do_id(id_: str) -> datetime | None:
 
 def _sufixo(id_: str) -> int:
     """O `-N-` do id (a 2ª, 3ª... gravação no mesmo segundo); sem sufixo = 1."""
-    partes = id_.split("-")
-    return int(partes[3]) if len(partes) == 5 else 1
+    m = RE_RECADO.match(id_ or "")
+    return int(m.group(3) or 1) if m else 1
 
 
 def assunto_de_retomada(assunto: str) -> bool:
@@ -220,11 +220,13 @@ class Leitor:
         return info
 
     # -- o que a tela e o POST usam
-    def ler(self, desde: datetime) -> Leitura:
+    def ler(self, desde: datetime | None) -> Leitura:
         """A tela: o recado de retomada mais novo depois de `desde`. a = achado | b = nenhum dos até 8 mais novos passa | c = sem token |
         d = qualquer falha (lista, blob, tempo, JSON, HTTP): nunca b (um recado ilegível não pode dizer "falta recado")."""
         if not self.ativo:
             return Leitura("c")
+        if desde is None:                                           # pausa sem início legível: nenhum recado passa (a direção segura)
+            return Leitura("b")
         with self._trava:
             arv, t = self._arvore()
             chave = desde.isoformat()
@@ -246,14 +248,14 @@ class Leitor:
                 return Leitura("a", id_, q)
         return Leitura("b")
 
-    def conferir(self, id_: str, desde: datetime) -> Leitura:
+    def conferir(self, id_: str, desde: datetime | None) -> Leitura:
         """O POST do Retomar: confere o id enviado DIRETO pelo arquivo dele (não pela janela dos 8). Recado é imutável: chegar outro depois não
         o invalida. a = passa | b = deixou de passar (pausa mais nova que o recado, recado removido, assunto que não vale) | c = sem token | d = falha."""
         if not self.ativo:
             return Leitura("c")
         id_ = (id_ or "").strip()
         q = quando_do_id(id_)
-        if q is None or q < desde:
+        if q is None or desde is None or q < desde:
             return Leitura("b")
         with self._trava:
             arv, _ = self._arvore()
