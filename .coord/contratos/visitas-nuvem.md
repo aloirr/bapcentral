@@ -113,7 +113,7 @@ Regras comuns:
 O cron decide com a função pura `deve_rodar(agora, trabalho) -> Motivo | None` (`nuvem/visitas/agenda.py`), nesta ordem:
 1. `pausado` **ou** `login_barrado.dia == hoje` → `None` (RN-VIS-005);
 2. fora da `JANELA` (`06:00:00 <= hora < 22:00:00`) → `None`;
-3. `tentativas_hoje.total >= LOGINS_DIA_MAX` → `None` (a tela mostra `TETO_DIA`);
+3. `tentativas_hoje.total >= LOGINS_DIA_MAX` → `None` (a tela diz no bloco "Agora" e na nota dos botões, com `TRAVADO["teto"]`);
 4. `diagnostico.estado == "pendente"` e `diagnostico` abaixo do teto → `"diagnostico"`;
 5. `diagnostico.estado != "ok"` → `None` (o pedido do botão e a agenda esperam o diagnóstico limpo). A agenda é sempre ligada (RN-VIS-009): o cron ignora um `agenda` que ainda venha no `trabalho` (ausente, `"ligada"` ou `"desligada"` dão o mesmo resultado);
 6. `pedido`, com `pedido.rodadas < PEDIDO_MAX_RODADAS`, `pedido` abaixo do teto e dia a baixar (`agenda.dias_da_rodada("pedido", ...)` não vazio) → `"pedido"`;
@@ -301,27 +301,26 @@ O Excel que a Máxima entrega **nunca sai do contêiner**. Para cada Excel, o cr
 
 | Rota | Perfis | O quê |
 |---|---|---|
-| `GET /visitas/atualizar` | todos os que veem o Farol de Visita | estado (pausa, rodada em andamento com o motivo e a posição "dia X de N a baixar", `TETO_DIA`), **o estado e o passo do diagnóstico** (abaixo, v1.4), lotes à espera do PC ("Baixado às HHhMM · esperando o PC importar") e as 10 últimas rodadas (código e texto do §5; a mais recente em destaque, no topo) |
-| `POST /visitas/atualizar` `{de, ate}` | `admin`, `gerente` (D3) | grava o pedido. Padrão: os dias abertos no `indice` até hoje; no máximo 7. Ordem das recusas, todas 409 `{"erro": <frase de TRAVADO>}`: pedido já na fila (`TRAVADO["pedido"]`) → pausa (`TRAVADO["pausado"]`) → login barrado hoje (`TRAVADO["login"]`) → rodada ativa (`TRAVADO["rodada"]`, v1.4) → diagnóstico pendente (`TRAVADO["diagnostico"]`, v1.4) → diagnóstico com problema, `diagnostico.estado == "falhou"` (`TRAVADO["diagnostico_falhou"]`, v1.4) → sem dia a baixar. **Sem dia a baixar** (todos fechados): o pedido não entra na fila; o site registra o pedido no `pedidos.jsonl`, grava a linha `NADA_A_FAZER` (com `de` e `ate`) no `rodadas.jsonl` (§7) e responde `pedido_em_dia(de, ate)` |
+| `GET /visitas/atualizar` | todos os que veem o Farol de Visita | estado (pausa, rodada em andamento com o motivo e a posição "dia X de N a baixar", teto do dia), **o estado e o passo do diagnóstico** (abaixo, v1.4), lotes à espera do PC ("Baixado às HHhMM · esperando o PC importar") e as 10 últimas rodadas (código e texto do §5; a mais recente em destaque, no topo) |
+| `POST /visitas/atualizar` `{de, ate}` | `admin`, `gerente` (D3) | grava o pedido. Padrão: os dias abertos no `indice` até hoje; no máximo 7. Ordem das recusas, todas 409 `{"erro": <frase de TRAVADO>}`: pedido já na fila (`TRAVADO["pedido"]`) → pausa (`TRAVADO["pausado"]`) → login barrado hoje (`TRAVADO["login"]`) → rodada ativa (`TRAVADO["rodada"]`, v1.4) → diagnóstico pendente (`TRAVADO["diagnostico"]`, v1.4; com o teto de 2 diagnósticos do dia já atingido, `TRAVADO["diagnostico_teto"]`, "Limite de testes de hoje atingido.") → diagnóstico com problema, `diagnostico.estado == "falhou"` (`TRAVADO["diagnostico_falhou"]`, v1.4) → sem dia a baixar. **Sem dia a baixar** (todos fechados): o pedido não entra na fila; o site registra o pedido no `pedidos.jsonl`, grava a linha `NADA_A_FAZER` (com `de` e `ate`) no `rodadas.jsonl` (§7) e responde `pedido_em_dia(de, ate)` |
 | `POST /visitas/refazer` `{de, ate}` | `admin` | o mesmo, com `refazer: true` (baixa de novo dia fechado), com as mesmas recusas na mesma ordem |
 | `POST /visitas/retomar` `{recado?}` | `admin` | tira a pausa (RN-VIS-005). Com `pausado.codigo == "DADO_PESSOAL"` (RN-VIS-007): pede `recado` (`^R-\d{8}-\d{6}-alexandre$`; sem ele, 400), grava no `pedidos.jsonl` e volta o `diagnostico` a `pendente`. O site não confere o recado (ADR 0004, §6) |
-| `POST /visitas/diagnostico` | `admin` | volta o diagnóstico a `pendente` (sem mudança na v1.4). Com `login_barrado.dia == hoje`, continua aceito, com a mesma resposta. **A tela avisa antes** (RN-VIS-010): pedir o diagnóstico trava a agenda e os pedidos até ele passar e apaga o "sem problema" anterior |
+| `POST /visitas/diagnostico` | `admin` | volta o diagnóstico a `pendente` (sem mudança na v1.4). Com `login_barrado.dia == hoje`, continua aceito, com a mesma resposta. **Aviso na tela** (RN-VIS-010): só quando o diagnóstico está `ok`, o "Rodar diagnóstico" avisa que trava a agenda e os pedidos até passar |
 
 - **`POST /visitas/agenda` removida na v1.3** (RN-VIS-009): a agenda é sempre ligada, sem interruptor. A rota não existe mais.
 - Os outros perfis recebem 403, com teste por perfil.
-- **Login barrado hoje (RN-VIS-005, §3.1):** com `login_barrado.dia == hoje`, o "Retomar" e o "Pedir diagnóstico" continuam aceitos (a pausa e o "Retomar" não mudam). O que trava na tela naquele dia é o botão do pedido (409 acima). Com pausa e login barrado ao mesmo tempo, a tela mostra a pausa; a faixa do login barrado aparece depois do "Retomar". Os textos são constantes de `web/app/visitas.py` (a fonte única; aqui só os nomes):
-  - faixa da tela: `LOGIN_BARRADO_TEXTO`;
-  - botão do pedido travado e o 409: `TRAVADO["login"]`;
+- **Login barrado hoje (RN-VIS-005, §3.1):** com `login_barrado.dia == hoje`, o "Retomar" e o "Pedir diagnóstico" continuam aceitos (a pausa e o "Retomar" não mudam). O que trava na tela naquele dia é o botão do pedido (409 acima). Com pausa e login barrado ao mesmo tempo, a tela mostra a pausa; o login barrado aparece no bloco "Agora" depois do "Retomar". Os textos são constantes de `web/app/visitas.py` (a fonte única; aqui só os nomes):
+  - nota dos botões do pedido travado e o 409: `TRAVADO["login"]`;
   - pedido sem dia, com o período: `pedido_em_dia(de, ate)`.
-- **Botões do Período apagados (v1.4, RN-VIS-010):** a tela apaga o botão do pedido (e o do refazer) nos mesmos casos do 409 acima e também no teto do dia (`TRAVADO["teto"]`), com o porquê no `title` do botão. **Uma redação só por motivo:** a frase do `title` e a do erro 409 são a mesma constante `TRAVADO[...]` de `web/app/visitas.py` (as chaves novas são as que este contrato nomeia acima; o texto é da web). Com mais de um motivo, vale o primeiro na ordem do `POST`.
+- **Botões do Período apagados (v1.4, RN-VIS-010):** a tela apaga o botão do pedido (e o do refazer) nos mesmos casos do 409 acima, com o porquê em texto curto numa nota visível ao lado dos botões (sem `title`). **Exceção à ordem do `POST`:** o teto de 8 acessos do dia (`LOGINS_DIA_MAX`, `TRAVADO["teto"]`) só apaga o botão, com a nota; o `POST` não o recusa por isso. Já o diagnóstico pendente travado pelo teto de 2 diagnósticos usa `TRAVADO["diagnostico_teto"]` no botão e no 409. **Uma redação só por motivo:** a frase da nota e a do erro 409 são a mesma constante `TRAVADO[...]` de `web/app/visitas.py` (as chaves novas são as que este contrato nomeia acima; o texto é da web). Com mais de um motivo, vale o primeiro na ordem do `POST`.
 - **Diagnóstico na tela (v1.4, RN-VIS-010; os passos estão no §6 e o mapa fase → passo no §3.3).** Um estado por vez, com o selo:
-  - **na fila:** `diagnostico.estado == "pendente"`, sem rodada de diagnóstico ativa (começa depois da rodada em andamento, ou na próxima volta do cron, em até 10 min);
+  - **na fila:** `diagnostico.estado == "pendente"`, sem rodada de diagnóstico ativa (começa depois da rodada em andamento, ou na próxima volta do cron, em até 10 min). **Com pausa:** "Na fila · começa depois do Retomar" (o diagnóstico não roda enquanto há pausa);
   - **rodando, passo X de 6:** `rodada_ativa.motivo == "diagnostico"`, com X pelo mapa do §3.3;
   - **concluído sem problema:** `diagnostico.estado == "ok"`;
   - **concluído com problema:** `diagnostico.estado == "falhou"`: o passo que falhou (pela `fase` do `fim`, mapa do §3.3), o texto do código (`CODIGOS`, §5), o que fazer e que a agenda e os pedidos ficam parados até um diagnóstico sem problema. Fica assim **até o admin pedir de novo** (`POST /visitas/diagnostico`);
-  - **não roda hoje:** pendente, mas travado pelo teto de `diagnostico` (`TENTATIVAS_DIA`, 2) ou pelo `LOGINS_DIA_MAX` (8), por login barrado, por pausa ou fora da `JANELA`.
+  - **não roda hoje:** pendente, mas travado pelo teto de `diagnostico` (`TENTATIVAS_DIA`, 2), pelo `LOGINS_DIA_MAX` (8), por login barrado ou fora da `JANELA` (a pausa é o caso "na fila" acima).
   - **Números só do último diagnóstico concluído**, com a data dele (a linha do `rodadas.jsonl`); nunca de um diagnóstico em andamento nem de rodada comum. Os limites e o que se mostra estão no §6. Nenhum nome de coluna nem valor de célula (RN-VIS-007).
-- **Atualização automática (v1.4):** enquanto há rodada ativa ou diagnóstico pendente, a tela refaz **o próprio `GET /visitas/atualizar`** a cada **20 s** (mesma sessão, mesmo perfil, mesmo corte no servidor) e troca o conteúdo sem recarregar a página, só com a aba visível. **Sem rota nova e sem JSON de estado:** a resposta é o HTML da mesma tela. Sem rodada nem diagnóstico pendente, para.
+- **Atualização automática (v1.4):** liga com rodada ativa, com pausa ou com diagnóstico pendente que ainda pode rodar hoje; **não liga** quando o estado só muda amanhã (login barrado, teto de 8 acessos, teto de 2 diagnósticos). Ligada, a tela refaz **o próprio `GET /visitas/atualizar`** a cada **20 s** (mesma sessão, mesmo perfil, mesmo corte no servidor) e troca o conteúdo sem recarregar a página, só com a aba visível. **Sem rota nova e sem JSON de estado:** a resposta é o HTML da mesma tela. Fora desses casos, para.
 - **"Situação" da tela e `/saude`:** a linha `NADA_A_FAZER` do pedido sem dia não conta; vale a última rodada real.
 - **Pedido sem dia a baixar:** a regra dos dias é a do cron, `agenda.dias_da_rodada("pedido", ...)` (com `refazer` e `PEDIDO_MAX_DIAS`), espelhada na web como o `juntar_baixado` (§3.1), com teste de paridade na raiz (`tests/`). Além do `POST` acima, **na leitura do estado, sem `rodada_ativa`**, o pedido da fila que ficou sem dia (ex.: o PC fechou os dias depois do pedido) sai do mesmo jeito, com a linha `NADA_A_FAZER` (com `de` e `ate`). Nenhum dos dois gasta login nem conta em `tentativas_hoje`.
 - `/saude` ganha `visitas: {"diagnostico", "ultima_rodada", "codigo", "pausado", "rodada_ativa", "fase", "lotes_a_importar", "tentativas_hoje"}` (`tentativas_hoje` = só o `total`), sem dado pessoal (a chave `agenda` saiu na v1.3). É a única rota de estado: o PC também lê aqui.
@@ -366,7 +365,7 @@ A nuvem **não tira print** em nenhum caso. O código e a fase bastam; a investi
 - **`STATUS_DO_CODIGO`** sai do `CODIGOS`. O `status` de cada código tem de ser o da tabela acima (teste).
 - **"Situação"**, a palavra que a tela mostra no lugar do código: `SITUACAO` (`ok` → "Em dia", `parcial` → "Parcial", `erro` → "Erro"), com a cor de `SITUACAO_COR`. Com `pausado`, a situação é "Pausado"; durante a rodada, "Baixando".
 - **O código** (e a `fase`, quando houver) aparece pequeno, "para o suporte". É a decisão 6 B: o código no lugar do print.
-- **`TETO_DIA`:** `TETO_DIA_TEXTO`.
+- **`TETO_DIA`:** no bloco "Agora" e na nota dos botões, com `TRAVADO["teto"]` (§4.5).
 - O `NADA_A_FAZER` aparece na lista de rodadas (texto em `CODIGOS`; no pedido sem dia, com o período): é assim que o pedido sem dia mostra por que saiu da fila.
 
 - **Pausa** = `pausado` gravado; o cron sai sem tocar na Máxima até o "Retomar" do admin. O botão do PC continua funcionando.
@@ -390,18 +389,18 @@ A nuvem **não tira print** em nenhum caso. O código e a fase bastam; a investi
 
 - **Quando:** na primeira volta do cron com as variáveis presentes e `diagnostico.estado == "pendente"`. O admin pode pedir de novo pela tela (teto de `TENTATIVAS_DIA`: 2 diagnósticos por dia de Manaus).
 - **O quê:** login, maxGestão, filtros e **ontem** com **2 vendedores**, até `DIAGNOSTICO_MAX_MIN`, e o filtro do §3.6 nos 2 Excel. **Não manda lote** (nenhum dado sai do contêiner).
-- **Os 6 passos da tela (v1.4, RN-VIS-010)** e a fase que diz cada um (o mapa completo, com o cron antigo, está no §3.3):
+- **Os 6 passos da tela (v1.4, RN-VIS-010)**; a fase que diz cada um está no mapa do §3.3:
 
-| Passo | Na tela | Fases do `progresso` |
-|---|---|---|
-| 1 | Entrar na Máxima | `login`, `inicio` (ou nenhuma ainda) |
-| 2 | Abrir o maxGestão | `maxgestao`, `menu` |
-| 3 | Aplicar filtros | `filtros` |
-| 4 | Baixar 1 dia de 2 vendedores | `grade`, `espelho`, `salvar` (`feitos` de 0 a 2) |
-| 5 | Conferir dados pessoais | `filtro` (o filtro do §3.6) |
-| 6 | Medir tempo e memória | fecha no `fim` (`duracao_s`, `pico_mb` e `medidas`) |
+| Passo | Na tela |
+|---|---|
+| 1 | Entrar na Máxima |
+| 2 | Abrir o maxGestão |
+| 3 | Aplicar filtros |
+| 4 | Baixar 1 dia de 2 vendedores |
+| 5 | Conferir dados pessoais |
+| 6 | Medir tempo e memória |
 
-- **Limites e fonte** (a tela diz "ok" ou "acima do limite" só onde há limite documentado):
+- **Limites e fonte** (a tela diz "ok" ou "acima" só onde há limite documentado):
 
 | Número | Limite | Fonte |
 |---|---|---|
