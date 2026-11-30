@@ -425,11 +425,8 @@ def janela_bairro(app, zid):
     bb.pack(side="right", fill="y")
     q, t = lista_com_rolagem(f, (("cid", "CIDADE", 140, "w", True), ("bai", "BAIRRO", 160, "w", True),
                                  ("zona", "ZONA ATUAL", 100, "w", False), ("cli", "CLI.", 60, "e", False)))
-    t["show"] = "tree headings"
-    t.heading("#0", text="")
-    t.column("#0", width=28, minwidth=28, stretch=False)
+    t["show"] = "headings"
     t["selectmode"] = "extended"
-    app._img_v4d = bolinha(ERRO)
     t.tag_configure("fora", foreground=ERRO)
     q.pack(fill="both", expand=True)
     codz = {x["id"]: x["codigo"] for x in app.cfg["zonas"]}
@@ -438,8 +435,7 @@ def janela_bairro(app, zid):
     marcar = []
     for i, a in enumerate(lin):
         dono = app.cfg["areas"].get(a["chave"])
-        iid = t.insert("", "end", image=app._img_v4d if not dono else "",
-                       tags=("fora",) if not dono else (("zebra",) if i % 2 else ()),
+        iid = t.insert("", "end", tags=("fora",) if not dono else (("zebra",) if i % 2 else ()),
                        values=(a["cidade"].title(), a["bairro"].title(), codz.get(dono, "—"), a["clientes"]))
         if not dono and len(marcar) < 1:
             marcar.append(iid)
