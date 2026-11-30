@@ -5,7 +5,7 @@
 - **Escopo:** o dicionário que `relatorios_nucleo.montar(rid, raiz, hoje=None, log=None, params=None, tela=False)` devolve (`relatorios_nucleo.py:19130`). É a ponte entre os núcleos e qualquer tela: Tkinter (`bap_relatorios.py`) hoje, web amanhã.
 - **Regra de versão:** acrescentar chave opcional = v1 continua. Renomear, mudar tipo ou tirar chave = **v2**, com ADR em `docs/decisoes/` e recado aos consumidores (seção 9).
 - **Como a versão é lida:** hoje o dicionário **não tem** chave de versão. A versão sai da chave de topo opcional `versao_contrato` (`int`): **ausente = 1**. Acrescentar a chave não muda a v1. Ela passa a ser obrigatória na v2: o `montar` grava `rel["versao_contrato"]` a partir de uma constante do núcleo (proposta: `relatorios_nucleo.VERSAO_CONTRATO = 1`; pedido ao modulo-farois na T-0006). A web lê essa chave e recusa, com aviso, versão maior que a que conhece (ADR 0001, §4.6). Não confundir com `bap_dados.VERSAO` (27), que é a versão do cache.
-- **Acréscimos compatíveis de 27/11/2026:** faróis do Analista Comercial (`vc_saldo`, `vc_markup`, `vc_preco`, `an_divergencias`; T-0036), §10.11; Farol de Fretes (`pl_fretes`, T-0037), §10.13. De 30/11/2026: Parcial BAP e Exportar para o RH no `vc_meta` (T-0038, etapa 1), §10.14.
+- **Acréscimos compatíveis de 27/11/2026:** faróis do Analista Comercial (`vc_saldo`, `vc_markup`, `vc_preco`, `an_divergencias`; T-0036), §10.11; Farol de Fretes (`pl_fretes`, T-0037), §10.13. De 30/11/2026: Parcial por e-mail (PDF de cada pessoa e fila de envio pelo PC) e Exportar para o RH no `vc_meta` (T-0038, etapa 1), §10.15 (a §10.14 é da T-0039).
 - **Formato do pacote** (o transporte, ADR 0003): 1 = um JSON com todos os faróis; 2 = um arquivo por farol e um índice (§10.8, T-0035, 26/11/2026). O formato não muda o `versao_contrato`.
 - Exemplos com **valores fictícios**. Nenhum dado de cliente ou vendedor.
 
@@ -1729,24 +1729,126 @@ Colunas, tipos, colunas ocultas e filtros das 4 abas: **§10.7.3 (`pl_fretes`)**
 4. **Testes:** citam de `test_RN_POS_007_...` a `test_RN_POS_010_...` e o `test_RN_GER_012_...`.
    - RN-POS-007 a 010 estão livres no `03-regras.md` do `main` (ele vai até a RN-POS-006); o gerente-projetos as grava antes do PR dos testes.
 
-### 10.14 Farol de Metas: Parcial BAP e Exportar para o RH (T-0038, etapa 1)
+### 10.15 Farol de Metas: Parcial por e-mail (PDF de cada pessoa e envio pelo PC) e Exportar para o RH (T-0038, etapa 1)
 
-Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: duas chaves opcionais no corpo do `vc_meta`, que viram anexos como no §10.8.2. O `versao_contrato` continua 1. Desenho: `docs/desenho/T-0038.md`.
-- **Regras:** RN-GER-001 (meta RH só no Exportar para o RH, no e-mail e na parcial de RV), RN-GER-007, RN-GER-011, RN-GER-017 e RN-GER-018.
-- **Decisão 4 A** (R-20261126-180314): no site, a meta RH aparece só no Exportar para o RH, para admin e gerente.
+Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves opcionais no corpo do `vc_meta` (duas viram anexos, como no §10.8.2) e uma fila nova do robô. O `versao_contrato` continua 1. Desenho: `docs/desenho/T-0038.md`.
+- **Regras:**
+  - RN-GER-001: a meta RH só aparece no Exportar para o RH, no e-mail e na parcial de RV;
+  - também valem a RN-GER-007, a RN-GER-011, a RN-GER-017 e a RN-GER-018;
+  - regra 9 do `CLAUDE.md`: **nenhum e-mail sai do servidor**. O envio é do PC, pelo Outlook.
+- **Decisões:**
+  - 4 A (R-20261126-180314): no site, a meta RH aparece só no Exportar para o RH e na parcial, para admin e gerente;
+  - correção de 30/11, 08h35: a parcial da meta é **um e-mail com o PDF de cada colaborador com e-mail cadastrado**, não uma imagem. Na v1 desta seção, de 30/11, a Parcial BAP ia em imagem no `vc_meta`. Isso **saiu**: o `vc_meta` não leva `parciais` e não entra no `PARCIAIS_WEB` nem no `PARCIAIS_RIDS`.
 - **Os nomes das chaves abaixo são fixos** (robô e web implementam por eles).
 
-#### 10.14.1 `parciais` no `vc_meta` (a Parcial BAP)
+#### 10.15.1 Anexo `pdfs_pessoas` no `vc_meta` (o PDF de cada pessoa, só admin e gerente)
 
-- **Forma:** a mesma do §10.8.2 e do `pv_pedidos`, do `vc_visitas` e do `pl_entregas`: `{"acum"|"d1"|"hoje": {"rotulo": str ≤ 80, "png": base64 do PNG}}`, com pelo menos uma chave.
-- **Conteúdo:** a imagem de `relatorios_nucleo.parcial_bap(ctx, quando)`, desenhada por `parcial_imagem.desenhar(p, 1.5)`, como no `bap_automation.parciais_web`. O robô põe `"vc_meta": "parcial_bap"` no `PARCIAIS_WEB`.
-- **Sem meta RH:** a Parcial BAP é desafio comercial (RN-GER-001).
-- **Números:** os mesmos da Parcial Pedidos e da Parcial Visitas no mesmo `quando` (o `parcial_bap` só junta os dois). Os pedidos seguem a RN-GER-007 (hoje conta); as visitas, a Parcial Visitas.
-- **Web:** o `vc_meta` entra no `PARCIAIS_RIDS` (`web/app/pacotes.py`) e no `PARCIAIS` do `main.py`. Valem as mesmas validações (`_parciais_erro`: PNG de verdade, até `MAX_PNG_B64` = 3.000.000 caracteres por imagem), o mesmo anexo (`vc_meta.parcial-<q>.png`) e as mesmas rotas (`/farol/vc_meta/parcial`, `.png` e `.pdf`).
-- **Quem vê:** quem vê a tela do `vc_meta` (RN-GER-018; `render.FAROIS["vc_meta"]`), sem o corte por tabela do `pl_entregas`.
-- **Teto no robô:** o do §10.8.7 (`AVISO_PARCIAIS_FORA`): só a imagem acima do teto sai.
+```json
+"pdfs_pessoas": {"rotulo": "Parcial NOV/26 · resultado até 29/11/2026",
+                 "itens": [{"id": "p01", "rotulo": "Vendedor · FULANO S. · cód. 000123", "pdf": "JVBERi0xLjQK…"}]}
+```
 
-#### 10.14.2 Anexo `rh_export` no `vc_meta` (o Exportar para o RH, só admin e gerente)
+| Chave | Tipo | Regra |
+|---|---|---|
+| `rotulo` | `str`, de 1 a 80 caracteres | a competência e o `resultado_ate` |
+| `itens` | lista, de 1 a **80** itens | na ordem do `rn.destinatarios_parcial` (gerente, supervisores, vendedores) |
+| `itens[].id` | `str`, `^p\d{2}$`, único | `p01`, `p02`… pela ordem. **Nunca nome, código, e-mail ou documento** |
+| `itens[].rotulo` | `str`, de 1 a 80 caracteres | cargo, nome curto (`rn._curto_pessoa`) e, para o vendedor, o código de 6 dígitos |
+| `itens[].pdf` | `str` base64 (padrão, `validate=True`) | decodificado, começa com `%PDF`; até **2.000.000** bytes decodificados por item |
+
+- **Tetos:**
+  - até **12.000.000** bytes decodificados somados;
+  - até 80 itens;
+  - só essas chaves (`{"rotulo", "itens"}` e `{"id", "rotulo", "pdf"}`) e só no `vc_meta`.
+- **Rótulos:** valem para o `rotulo` e para cada `itens[].rotulo` as mesmas proibições do `rh_export`: nenhum `@` e nenhuma sequência de 8 dígitos ou mais depois de tirar `.`, `-`, espaço e parênteses. Sem CPF/CNPJ, e-mail ou telefone (regra 6).
+- **No PC (robô):**
+  - `ctx` com `params_farol_web("vc_meta", ano, mes)`;
+  - `pessoas = rn.destinatarios_parcial(ctx)`, só quem tem e-mail cadastrado;
+  - `itens = email_parcial.preparar(raiz, params, pessoas, pasta=<pasta temporária>)`: o PDF de cada um é o `item["anexo"]`, o mesmo arquivo que vai no e-mail;
+  - o e-mail da pessoa **nunca entra no pacote** (só a memória do PC o usa);
+  - a pasta temporária fica fora do repositório (`tempfile` + `pathlib`) e é apagada depois.
+- **RN-GER-007:** na RV, hoje fica fora. O `exportar_rh(ctx, parcial=p)` já grava `resultado_ate` = ontem.
+- **Na web:**
+  - tira a chave do farol e grava `vc_meta.pdfs/<id>.pdf` (os bytes decodificados);
+  - põe no índice `anexos.pdfs = {"rotulo": str, "itens": [{"id", "rotulo", "arquivo"}]}`;
+  - o `_herdar` copia os arquivos junto. O dicionário do farol na memória não leva o anexo.
+- **Inválido** (teto, `%PDF`, chave a mais, `id` ou rótulo fora da regra): a web **descarta só o anexo** (log sem conteúdo) e aceita o farol. O robô confere antes; acima do teto, a chave fica fora, com uma linha no log só com contagens.
+- **Rotas,** só `admin` e `gerente`. Os outros perfis (analista, diretor, vendas e o farol liberado pela RN-GER-018) = 403. Sem anexo, ou `id` fora da lista, = 404.
+
+| Rota | O que devolve |
+|---|---|
+| `GET /farol/vc_meta/pdfs` | a página com a lista (rótulo, tamanho e "Baixar" por linha) e a barra do rodapé com "Baixar todos (.zip)" e "Enviar parcial" (§10.15.2) |
+| `GET /farol/vc_meta/pdfs/{id}.pdf` | o PDF, `attachment; filename="parcial_<AAAAMM>_<id>.pdf"` |
+| `GET /farol/vc_meta/pdfs.zip` | todos os PDFs num zip (`zipfile`, `ZIP_STORED`), `filename="parciais_<AAAAMM>_<AAAAMMDD_HHMM>.zip"`; dentro, `parcial_<AAAAMM>_<id>.pdf` |
+
+- **Cabeçalhos:** `Cache-Control: no-store` e `X-Robots-Tag: noindex`.
+- **Registro de acesso:** `(login, "vc_meta", "pdfs", "ver" | "baixar" | "zip")`, com o `id` e sem nome.
+
+#### 10.15.2 Fila de envio da parcial (o site pede, o PC envia)
+
+**O site não envia e-mail** (regra 9). Ele grava um pedido numa fila; o robô do PC puxa a fila e envia pelo Outlook, com o mesmo `email_parcial` do botão "Enviar Parcial via e-mail" do PC.
+
+- **Botão "Enviar parcial":**
+  - fica na barra fixa do rodapé do Farol de Metas e na página `/farol/vc_meta/pdfs` (regra 12), só para `admin` e `gerente`;
+  - `POST /farol/vc_meta/envio` (sessão + CSRF, como as edições) com confirmação na tela ("Enviar a parcial de <mês> para N pessoas com e-mail cadastrado?");
+  - **não duplica:** com um pedido do mesmo `mes` ainda sem confirmação do robô, a web responde 409 e a tela mostra "Já há um envio pedido para este mês, aguardando o PC";
+  - depois de confirmado, um pedido novo do mesmo mês é aceito (reenvio consciente).
+- **Registro na fila** (arquivo só de acréscimo, no padrão da `edicoes.Fila`):
+
+```json
+{"id": "8f2c4b1e9a0d4c7f", "seq": 12, "tipo": "envio_parcial_meta", "login": "admin1",
+ "quando": "2026-11-30T09:10:00-04:00", "mes": "2026-11"}
+```
+
+| Chave | Regra |
+|---|---|
+| `id` | `str`, `^[0-9a-f]{16,32}$`, gerado pela web (`secrets.token_hex`). É a chave de idempotência |
+| `seq` | `int` crescente, como nas edições |
+| `tipo` | `"envio_parcial_meta"` (o único na v1; outro tipo = o robô confirma `erro` com motivo "tipo desconhecido") |
+| `login` | o login de quem pediu (não é dado de cliente nem de vendedor) |
+| `quando` | ISO 8601 com o fuso de Manaus |
+| `mes` | `"AAAA-MM"`, o mês do pacote vigente quando o pedido foi feito |
+
+- **API do robô** (mesma autenticação do `/api/edicoes`: `Authorization: Bearer <BAP_WEB_TOKEN>`, `sem_token`; isenta do fuso, em `ISENTAS_FUSO`):
+  - `GET /api/envios?desde=<seq>` → `{"epoca", "linhas": [registro + "status"], "ate_seq", "mais"}`, a mesma forma do `GET /api/edicoes`;
+  - `POST /api/envios/confirmar` com `{"epoca", "resultados": [{"seq", "status": "aplicada" | "erro", "motivo"?, "resultado"?}]}`, as mesmas respostas do `/api/edicoes/confirmar` (400, 409 `epoca`);
+  - `resultado` (opcional) = `{"status", "enviados", "sem_email", "falhas", "feito_em"}`, com o mesmo significado da §10.15.3.
+- **Robô:**
+  - `sincronizar_envios_web(raiz, base, token, sessao=None, log=None)`, montado sobre o `puxar_fila_web` (rota `/api/envios`, estado próprio em `SISTEMA BAP`);
+  - roda **antes** de montar o pacote, para o `envio_parcial` do mesmo lote já trazer o resultado;
+  - nunca levanta.
+- **Idempotência pelo `id`:**
+  - o robô grava o `id` no estado local **antes** de enviar (`em_andamento`) e, depois, o resultado;
+  - `id` já feito = só reconfirma, sem reenviar;
+  - `id` achado `em_andamento` (rodada interrompida) **não é reenviado**: confirma `erro`, motivo "interrompido; confira no Outlook" e status `falha`.
+- **O envio:**
+  - `pessoas = rn.destinatarios_parcial(ctx)` do `mes` do pedido;
+  - `itens = email_parcial.preparar(...)`;
+  - `email_parcial.enviar(itens, revisar=False)`.
+- **Sem janela no robô:** se o Outlook clássico não está pronto (`email_parcial._outlook_pronto()`), o robô não chama o `enviar`, porque os planos B do `enviar` (MAPI, navegador e `.eml`) abrem janelas para alguém clicar. Status `sem_outlook`, confirmado como `erro`.
+- **Log:** só contagens (`Envios web: 1 pedido, 27 enviados, 2 sem e-mail, 0 falhas`). Sem nome, e-mail ou valor.
+
+#### 10.15.3 Chave `envio_parcial` no `vc_meta` (o último envio, para a tela)
+
+```json
+"envio_parcial": {"ultimo": {"id": "8f2c4b1e9a0d4c7f", "pedido_em": "2026-11-30T09:10:00-04:00", "login_pediu": "admin1",
+                             "feito_em": "2026-11-30T09:31:05-04:00", "status": "enviado",
+                             "enviados": 27, "sem_email": 2, "falhas": 0}}
+```
+
+| Chave | Regra |
+|---|---|
+| `ultimo` | o último pedido que o robô terminou (qualquer mês); ausente = nenhum ainda |
+| `id`, `pedido_em`, `login_pediu` | copiados do registro da fila (`id`, `quando`, `login`) |
+| `feito_em` | ISO 8601 de Manaus, quando o robô terminou |
+| `status` | `"enviado"` (todos), `"parcial"` (algum na lista de erros do `enviar`), `"falha"` (nenhum enviado, ou interrompido) ou `"sem_outlook"` |
+| `enviados`, `sem_email`, `falhas` | `int` ≥ 0: os enviados pelo Outlook, os destinatários sem e-mail cadastrado e os erros |
+
+- Sem nome, e-mail ou lista de pessoas.
+- **Quem vê:** a web mostra a linha ("Último envio: 30/11 09h31 · 27 enviados · 2 sem e-mail") só para admin e gerente, na página `/farol/vc_meta/pdfs`, junto com o pedido em espera, se houver.
+- **Inválida:** a web ignora a chave e aceita o farol.
+
+#### 10.15.4 Anexo `rh_export` no `vc_meta` (o Exportar para o RH, só admin e gerente)
 
 ```json
 "rh_export": {"rotulo": "Competência NOV/26 · resultado até 29/11/2026", "xlsx": "UEsDBBQABgAIAAAAIQ…"}
@@ -1778,16 +1880,30 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: duas chaves o
   - se mesmo assim chegar um `rh_export` inválido, a web **descarta só o anexo** (log sem conteúdo) e aceita o farol.
 - **Fora do site, sempre:** a meta RH e a RV não entram no farol `vc_meta` em si (a aba "Acomp. RH" fica fora), nem na porta de leitura (§10.12, RN-GER-020), nem no Excel/PDF por aba (`/farol/{rid}/exportar`).
 
-#### 10.14.3 Ordem de publicação
+#### 10.15.5 Ordem de publicação
 
 1. Este contrato.
-2. **Web antes** (modulo-web): o `vc_meta` em `PARCIAIS_RIDS`/`PARCIAIS`, a validação e o anexo `rh_export`, a rota e o botão. A web antiga recusa as duas chaves no `vc_meta`.
-3. **Robô depois** (modulo-robo): `"vc_meta": "parcial_bap"` no `PARCIAIS_WEB` e o `rh_export`, com os tetos acima. Chega ao PC pela rotina diária (ADR 0002, limite 3).
-4. **Testes:** `test_RN_GER_001_rh_export_so_admin_gerente`, `test_RN_GER_007_rh_export_resultado_ate_ontem`, `test_RN_GER_001_parcial_bap_sem_meta_rh` e a validação (PNG, `PK`, tetos e rótulo sem documento).
+2. **Web antes** (modulo-web):
+   - os anexos `pdfs_pessoas` e `rh_export`, com a validação "inválido = descarta só o anexo";
+   - a chave `envio_parcial`;
+   - as rotas do §10.15.1 e do §10.15.4;
+   - a fila `/api/envios` e o `POST /farol/vc_meta/envio`;
+   - os botões.
 
-#### 10.14.4 Etapa 2 (depois)
+   A web antiga recusa as chaves novas no `vc_meta`.
+3. **Robô depois** (modulo-robo): o `pdfs_pessoas`, o `rh_export`, o `envio_parcial` e o `sincronizar_envios_web` antes do pacote. Chega ao PC pela rotina diária (ADR 0002, limite 3). Sem a fila na web (404), o robô segue calado (`mudo_404=True`).
+4. **Testes:**
+   - `test_RN_GER_001_pdfs_pessoas_so_admin_gerente`;
+   - `test_RN_GER_001_rh_export_so_admin_gerente`;
+   - `test_RN_GER_007_parcial_e_rh_resultado_ate_ontem`;
+   - `test_envio_parcial_idempotente_pelo_id` (inclui o `em_andamento` não reenviado);
+   - `test_envio_parcial_409_pendente_mesmo_mes`;
+   - `test_envio_parcial_sem_outlook_nao_abre_janela`;
+   - a validação: `%PDF`, `PK`, tetos, `id` `pNN` e rótulo sem documento.
 
-O Exportar para o RH do Painel Executivo (`rn.exportar_rh_executivo`) e o PDF de cada pessoa para baixar (Parcial por e-mail, Inadimplência e Rota da semana) ficam para a etapa 2, com contrato próprio nesta seção. O plano está no `docs/desenho/T-0038.md`, §6.
+#### 10.15.6 Etapa 2 (depois)
+
+O Exportar para o RH do Painel Executivo (`rn.exportar_rh_executivo`) e o PDF de cada pessoa da Inadimplência e da Rota da semana ficam para a etapa 2, com contrato próprio. O plano está no `docs/desenho/T-0038.md`, §6.
 
 ## 11. Parte ação: os callables e a web v1
 
