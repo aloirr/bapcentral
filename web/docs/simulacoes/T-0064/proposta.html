@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- T-0064: o desenho. Um fragmento (<template>) por cenário, no lugar do conteúdo do `.vz` da tela real (a faixa verde, o menu e a
-     barra de cima são os reais). Reaproveita vz-*, selo-*, bt-* do estilo.css; o <style> abaixo traz só as classes NOVAS. -->
+<!-- T-0064 (2ª rodada): o desenho. Gerado por montar.py. Um <template> por cenário no lugar do conteúdo do `.vz` da tela real;
+     o comentário `faixa:` diz a "Situação" da faixa verde (mesmo estado do bloco Agora). O <style> traz só as classes NOVAS. -->
 <style>
 /* --- Agora: a rodada em andamento, a barra fina e a prova de vida --- */
 .vz-agora{gap:8px}
@@ -8,268 +8,87 @@
 .vz-prog{height:6px;border-radius:3px;background:var(--borda);overflow:hidden}
 .vz-prog i{display:block;height:100%;border-radius:3px;background:var(--verde-escuro)}
 .vz-agora-pe{display:flex;justify-content:space-between;gap:2px 16px;flex-wrap:wrap}
-.vz-fila{margin:0;font-size:13px;font-weight:600;color:var(--atencao-texto)}
-/* --- Diagnóstico: cabeça, passos e o último concluído --- */
-.vz-cab{display:flex;justify-content:space-between;align-items:center;gap:6px 16px;flex-wrap:wrap}
-.vz-cab p{margin:0;flex:1 1 100%}
-.vz-corpo{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px 28px}
-.vz-corpo.vz-so{grid-template-columns:minmax(0,1fr)}
-.vz-passos{list-style:none;margin:0;padding:0;display:grid;gap:4px}
-.vz-passos.vz-largo{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(3,auto);gap:4px 28px}
-.vz-passos li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:0 10px;align-items:start;padding:7px 8px;border-radius:8px}
+.vz-fila{margin:0;font-size:13px;font-weight:600}
+/* --- Período: campos, nota e a barra de botões no rodapé --- */
+.vz-datas input{min-height:36px}
+/* --- Diagnóstico: título + selo, a introdução, 6 passos em 2 colunas de 3 --- */
+.vz-cab{display:flex;justify-content:flex-start;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.vz-cab p{margin:0;flex:1 1 100%}.vz-cab p b{color:var(--texto);font-weight:600}
+.selo-roda{background:var(--verde-claro);color:var(--verde-escuro)}
+.vz-cab .selo-cinza{color:var(--texto)}                   /* contraste do selo "Na fila" */
+.vz-passos{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(3,auto);gap:4px 28px}
+.vz-passos li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:0 10px;align-items:start;padding:7px 8px;border-radius:8px}
 .vz-passos li>div{display:grid;gap:1px;min-width:0}.vz-passos li b{font-size:var(--t-corpo)}
-.vz-passos .vz-nota,.vz-passos .vz-nr{overflow-wrap:anywhere}
-.vz-ic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;line-height:1;background:var(--borda);color:var(--suave)}
-.vz-ic:empty{background:none;border:2px solid var(--suave);box-sizing:border-box;opacity:.55}
+.vz-passos .vz-nota,.vz-passos .vz-nr,.vz-passos .vz-ult{overflow-wrap:anywhere}
+.vz-ic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;line-height:1;box-sizing:border-box;background:var(--borda);color:var(--suave)}
+.vz-ic:empty{background:none;border:2px solid var(--suave)}          /* ainda não: círculo vazio, contraste 3:1 ou mais */
 .vz-feito .vz-ic{background:var(--c-d3f9d8);color:var(--c-1b5e20)}
-.vz-andando{background:var(--c-eef4ec)}.vz-andando .vz-ic:empty{opacity:1;border:2px solid var(--atencao-texto);background:radial-gradient(circle,var(--atencao-texto) 0 4px,transparent 5px)}
+.vz-andando{background:var(--verde-claro)}
+.vz-andando .vz-ic:empty{border:2px solid var(--verde-escuro);background:radial-gradient(circle,var(--verde-escuro) 0 4px,transparent 5px)}
 .vz-falhou{background:var(--alerta-claro)}.vz-falhou .vz-ic{background:var(--alerta);color:var(--branco)}
-.vz-nr{font-size:13px;font-weight:600}                   /* o número do passo concluído */
-.vz-tag{font-size:12px;color:var(--suave);white-space:nowrap}
+.vz-nr{font-size:13px;font-weight:600}.vz-nr small,.vz-ult{font-weight:400;font-size:12px;color:var(--suave)}
 .vz-erro-txt{margin:4px 0 0;display:grid;gap:2px;font-size:13px}.vz-erro-txt b{font-size:var(--t-corpo);color:var(--alerta)}
-.vz-res{display:grid;gap:4px;align-content:start;border-left:1px solid var(--borda);padding-left:28px}
-.vz-res h3{margin:0 0 4px;font-size:var(--t-corpo);display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap}
-.vz-med{display:flex;justify-content:space-between;gap:2px 12px;padding:6px 0;border-top:1px solid var(--borda);align-items:baseline}
-.vz-med dt{color:var(--suave);font-size:13px}.vz-med dd{margin:0;text-align:right;display:flex;gap:2px 8px;flex-wrap:wrap;justify-content:flex-end;align-items:baseline}
-.vz-med small,.vz-nr small{font-weight:400;font-size:12px;color:var(--suave)}
-.vz-res dl{margin:0;display:grid}
 .vz-porque{font-size:13px;color:var(--suave);align-self:center}
 .vz-barra{align-items:center}
 @media(max-width:700px){
-  .vz-corpo{grid-template-columns:minmax(0,1fr)}
-  .vz-passos.vz-largo{grid-template-columns:minmax(0,1fr);grid-auto-flow:row;grid-template-rows:none}
-  .vz-res{border-left:0;padding-left:0;border-top:1px solid var(--borda);padding-top:10px}
-  .vz-passos li{grid-template-columns:24px minmax(0,1fr)}.vz-passos .vz-tag{grid-column:2}
+  .vz-passos{grid-template-columns:minmax(0,1fr);grid-auto-flow:row;grid-template-rows:none}
   .vz-agora-pe{flex-direction:column}
-  .vz-barra .vz-porque{flex:1 1 100%;text-align:left}
+  .vz-barra .vz-porque{flex:1 1 100%}
+  .vz-linha.vz-datas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.vz-datas input{width:100%;box-sizing:border-box}
 }
 </style>
-
-<!-- ====================== a-na-fila: o caso real (pedido rodando, diagnóstico pedido às 11h50) ====================== -->
 <template id="a-na-fila">
-<section class="vz-cx vz-agora" role="status">
-  <h2>Agora</h2>
-  <p class="vz-agora-txt">Atualizando o pedido de 21/11 a 27/11 · dia 26/11 (4º de 5 dias) · vendedor 5 de 10</p>
-  <div class="vz-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70" aria-label="Andamento do pedido"><i style="width:70%"></i></div>
-  <p class="vz-fila">Diagnóstico na fila: começa depois desta rodada.</p>
-  <div class="vz-agora-pe vz-nota"><span>Começou às 11h42 · há 16 min</span><span>Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div>
-</section>
-
-<section class="vz-cx">
-  <h2>Período</h2>
-  <form class="vz-linha">
-    <label>De <input type="date" value="2026-11-24" disabled></label>
-    <label>Até <input type="date" value="2026-11-30" disabled></label>
-    <button type="button" class="bt-neutro" disabled>Atualizar visitas</button>
-    <button type="button" class="bt-neutro" disabled>Baixar de novo</button>
-  </form>
-  <p class="vz-nota">Aguarde terminar a rodada em andamento: pedido de 21/11 a 27/11.</p>
-</section>
-
-<section class="vz-cx vz-admin">
-  <div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-cinza">Na fila</span><p class="vz-nota">Teste de saúde do robô: repete a baixa de ontem com 2 vendedores, passo a passo, e não guarda planilha. Usa 1 dos 8 acessos de hoje; no máximo 2 por dia.</p></div>
-  <div class="vz-corpo">
-    <ol class="vz-passos">
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span></div></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span></div></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span></div></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem de 2 vendedores.</span></div></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere que o Espelho não traz dado pessoal.</span></div></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Mede quanto levou e quanta memória usou; descarta as planilhas.</span></div></li>
-    </ol>
-    <div class="vz-res">
-      <h3>Último concluído: 27/11 06h06 <span class="selo selo-ok">sem problema</span></h3>
-      <dl>
-        <div class="vz-med"><dt>Entrar na Máxima</dt><dd><b>8 s</b></dd></div>
-        <div class="vz-med"><dt>Abrir o maxGestão</dt><dd><b>6 s</b></dd></div>
-        <div class="vz-med"><dt>Aplicar filtros</dt><dd><b>11 s</b></dd></div>
-        <div class="vz-med"><dt>Baixar 2 vendedores</dt><dd><b>14 s e 13 s</b></dd></div>
-        <div class="vz-med"><dt>Dados pessoais</dt><dd><b>0 achados</b><span class="selo selo-ok">ok</span><small>3 colunas retiradas · 41 células limpas</small></dd></div>
-        <div class="vz-med"><dt>Duração total</dt><dd><b>52 s</b><span class="selo selo-ok">ok</span><small>limite 15 min</small></dd></div>
-        <div class="vz-med"><dt>Memória (pico)</dt><dd><b>984 MB</b><span class="selo selo-ok">ok</span><small>limite 1.600 MB</small></dd></div>
-      </dl>
-    </div>
-  </div>
-  <div class="vz-linha vz-barra">
-    <button type="button" class="bt-principal" disabled>Rodar diagnóstico</button>
-    <span class="vz-porque">Já está na fila</span>
-  </div>
-</section>
-
-<section class="vz-cx">
-  <h2>Últimas rodadas</h2>
-  <ul class="vz-lista">
-    <li class="vz-topo"><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li>
-    <li><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li>
-    <li><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li>
-    <li><span class="vz-quando">27/11 06h06</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Diagnóstico sem problema.</span></li>
-  </ul>
-</section>
+<!--faixa:Atualizando pedido|ok-->
+<section class="vz-cx vz-agora" role="status"><h2>Agora</h2><p class="vz-agora-txt">Atualizando o pedido de 21/11 a 27/11 · dia 26/11 (4º de 5 a baixar) · vendedor 5 de 10</p><div class="vz-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70" aria-label="Andamento"><i style="width:70%"></i></div><p class="vz-fila">Diagnóstico na fila: começa depois desta rodada.</p><div class="vz-agora-pe vz-nota"><span>Começou às 11h42 · há 16 min</span><span>Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div></section>
+<section class="vz-cx"><h2>Período</h2><div class="vz-linha vz-datas"><label>De <input type="date" value="2026-11-24" disabled></label><label>Até <input type="date" value="2026-11-30" disabled></label></div><p class="vz-nota">Aguarde a rodada em andamento terminar.</p><div class="vz-linha vz-barra"><button type="button" class="bt-neutro" disabled>Atualizar visitas</button><button type="button" class="bt-neutro" disabled>Baixar de novo</button></div></section>
+<section class="vz-cx vz-admin"><div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-cinza">Na fila</span><p class="vz-nota">Teste de saúde do robô, sem guardar nada. Usa 1 dos 8 acessos de hoje (no máximo 2 testes por dia). <b>Último concluído: 27/11 06h06 · sem problema</b></p></div><ol class="vz-passos"><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span><span class="vz-ult">Último: 8 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span><span class="vz-ult">Último: 6 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span><span class="vz-ult">Último: 11 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem.</span><span class="vz-ult">Último: 14 s e 13 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere se a planilha baixada traz dado pessoal.</span><span class="vz-ult">Último: nenhum dado pessoal</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Quanto levou e quanta memória usou.</span><span class="vz-ult">Último: duração 52 s · ok (limite 15 min)<br>memória 984 MB · ok (limite 1.600 MB)</span></div></li></ol><div class="vz-linha vz-barra"><button type="button" class="bt-principal" disabled>Rodar diagnóstico</button></div></section>
+<section class="vz-cx"><h2>Últimas rodadas</h2><ul class="vz-lista"><li class="vz-topo"><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li><li class=""><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">27/11 06h06</span><span class="selo selo-cinza">Diagnóstico</span><span class="vz-texto">Sem problema</span></li></ul></section>
 </template>
 
-<!-- ====================== b-rodando: diagnóstico no passo 4 de 6 (vendedor 1 de 2) ====================== -->
 <template id="b-rodando">
-<section class="vz-cx vz-agora" role="status">
-  <h2>Agora</h2>
-  <p class="vz-agora-txt">Rodando o diagnóstico do robô</p>
-  <div class="vz-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="58" aria-label="Andamento do diagnóstico"><i style="width:58%"></i></div>
-  <div class="vz-agora-pe vz-nota"><span>Começou às 11h55 · há 3 min</span><span>Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div>
-</section>
-
-<section class="vz-cx">
-  <h2>Período</h2>
-  <form class="vz-linha">
-    <label>De <input type="date" value="2026-11-24"></label>
-    <label>Até <input type="date" value="2026-11-30"></label>
-    <button type="button" class="bt-principal">Atualizar visitas</button>
-    <button type="button" class="bt-neutro">Baixar de novo</button>
-  </form>
-  <p class="vz-nota">Um pedido novo começa depois do diagnóstico.</p>
-</section>
-
-<section class="vz-cx vz-admin">
-  <div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-atencao">Rodando · passo 4 de 6</span><p class="vz-nota">Teste de saúde do robô: repete a baixa de ontem com 2 vendedores, passo a passo, e não guarda planilha. Usa 1 dos 8 acessos de hoje; no máximo 2 por dia.</p></div>
-  <div class="vz-corpo">
-    <ol class="vz-passos">
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span></div></li>
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span></div></li>
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span></div></li>
-      <li class="vz-andando"><span class="vz-ic" role="img" aria-label="em andamento"></span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem de 2 vendedores.</span></div><span class="vz-tag">vendedor 1 de 2</span></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere que o Espelho não traz dado pessoal.</span></div></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Mede quanto levou e quanta memória usou; descarta as planilhas.</span></div></li>
-    </ol>
-    <div class="vz-res">
-      <h3>Último concluído: 27/11 06h06 <span class="selo selo-ok">sem problema</span></h3>
-      <dl>
-        <div class="vz-med"><dt>Entrar na Máxima</dt><dd><b>8 s</b></dd></div>
-        <div class="vz-med"><dt>Abrir o maxGestão</dt><dd><b>6 s</b></dd></div>
-        <div class="vz-med"><dt>Aplicar filtros</dt><dd><b>11 s</b></dd></div>
-        <div class="vz-med"><dt>Baixar 2 vendedores</dt><dd><b>14 s e 13 s</b></dd></div>
-        <div class="vz-med"><dt>Dados pessoais</dt><dd><b>0 achados</b><span class="selo selo-ok">ok</span><small>3 colunas retiradas · 41 células limpas</small></dd></div>
-        <div class="vz-med"><dt>Duração total</dt><dd><b>52 s</b><span class="selo selo-ok">ok</span><small>limite 15 min</small></dd></div>
-        <div class="vz-med"><dt>Memória (pico)</dt><dd><b>984 MB</b><span class="selo selo-ok">ok</span><small>limite 1.600 MB</small></dd></div>
-      </dl>
-    </div>
-  </div>
-  <div class="vz-linha vz-barra">
-    <button type="button" class="bt-principal" disabled>Rodar diagnóstico</button>
-    <span class="vz-porque">Rodando agora</span>
-  </div>
-</section>
-
-<section class="vz-cx">
-  <h2>Últimas rodadas</h2>
-  <ul class="vz-lista">
-    <li class="vz-topo"><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li>
-    <li><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li>
-    <li><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li>
-    <li><span class="vz-quando">27/11 06h06</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Diagnóstico sem problema.</span></li>
-  </ul>
-</section>
+<!--faixa:Diagnóstico rodando|ok-->
+<section class="vz-cx vz-agora" role="status"><h2>Agora</h2><p class="vz-agora-txt">Rodando o diagnóstico do robô</p><div class="vz-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="58" aria-label="Andamento"><i style="width:58%"></i></div><div class="vz-agora-pe vz-nota"><span>Começou às 11h55 · há 3 min</span><span>Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div></section>
+<section class="vz-cx"><h2>Período</h2><div class="vz-linha vz-datas"><label>De <input type="date" value="2026-11-24" disabled></label><label>Até <input type="date" value="2026-11-30" disabled></label></div><p class="vz-nota">Aguarde a rodada em andamento terminar.</p><div class="vz-linha vz-barra"><button type="button" class="bt-neutro" disabled>Atualizar visitas</button><button type="button" class="bt-neutro" disabled>Baixar de novo</button></div></section>
+<section class="vz-cx vz-admin"><div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-roda">Rodando · passo 4 de 6</span><p class="vz-nota">Teste de saúde do robô, sem guardar nada. Usa 1 dos 8 acessos de hoje (no máximo 2 testes por dia). <b>Último concluído: 27/11 06h06 · sem problema</b></p></div><ol class="vz-passos"><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span><span class="vz-ult">Último: 8 s</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span><span class="vz-ult">Último: 6 s</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span><span class="vz-ult">Último: 11 s</span></div></li><li class="vz-andando"><span class="vz-ic" role="img" aria-label="em andamento"></span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem.</span><span class="vz-nr">Vendedor 1 de 2</span><span class="vz-ult">Último: 14 s e 13 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere se a planilha baixada traz dado pessoal.</span><span class="vz-ult">Último: nenhum dado pessoal</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Quanto levou e quanta memória usou.</span><span class="vz-ult">Último: duração 52 s · ok (limite 15 min)<br>memória 984 MB · ok (limite 1.600 MB)</span></div></li></ol><div class="vz-linha vz-barra"><button type="button" class="bt-principal" disabled>Rodar diagnóstico</button></div></section>
+<section class="vz-cx"><h2>Últimas rodadas</h2><ul class="vz-lista"><li class="vz-topo"><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li><li class=""><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">27/11 06h06</span><span class="selo selo-cinza">Diagnóstico</span><span class="vz-texto">Sem problema</span></li></ul></section>
 </template>
 
-<!-- ====================== c-concluido: sem problema (o resultado ocupa a largura toda) ====================== -->
 <template id="c-concluido">
-<section class="vz-cx vz-agora" role="status">
-  <h2>Agora</h2>
-  <div class="vz-agora-pe"><span class="vz-agora-txt">Nada rodando agora. Próxima rodada: agenda de amanhã, a partir das 06h00.</span><span class="vz-nota">Atualizada às 11h58</span></div>
-</section>
-
-<section class="vz-cx">
-  <h2>Período</h2>
-  <form class="vz-linha">
-    <label>De <input type="date" value="2026-11-24"></label>
-    <label>Até <input type="date" value="2026-11-30"></label>
-    <button type="button" class="bt-principal">Atualizar visitas</button>
-    <button type="button" class="bt-neutro">Baixar de novo</button>
-  </form>
-</section>
-
-<section class="vz-cx vz-admin">
-  <div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-ok">Concluído às 11h58 · sem problema</span><p class="vz-nota">Teste de saúde do robô: repete a baixa de ontem com 2 vendedores, passo a passo, e não guarda planilha. Usa 1 dos 8 acessos de hoje; no máximo 2 por dia.</p></div>
-  <div class="vz-corpo vz-so">
-    <ol class="vz-passos vz-largo">
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span><span class="vz-nr">Levou 7 s para entrar</span></div></li>
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span><span class="vz-nr">Levou 6 s para abrir</span></div></li>
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span><span class="vz-nr">Levou 10 s para aplicar</span></div></li>
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem de 2 vendedores.</span><span class="vz-nr">Levou 13 s e 11 s (um por vendedor)</span></div></li>
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere que o Espelho não traz dado pessoal.</span><span class="vz-nr">0 achados <span class="selo selo-ok">ok</span> <small>3 colunas retiradas · 41 células limpas</small></span></div></li>
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Mede quanto levou e quanta memória usou; descarta as planilhas.</span><span class="vz-nr">Duração 47 s <span class="selo selo-ok">ok</span> <small>limite 15 min</small><br>Memória 912 MB <span class="selo selo-ok">ok</span> <small>limite 1.600 MB</small></span></div></li>
-    </ol>
-  </div>
-  <div class="vz-linha vz-barra">
-    <button type="button" class="bt-principal">Rodar diagnóstico</button>
-  </div>
-</section>
-
-<section class="vz-cx">
-  <h2>Últimas rodadas</h2>
-  <ul class="vz-lista">
-    <li class="vz-topo"><span class="vz-quando">30/11 11h58</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Diagnóstico sem problema.</span></li>
-    <li><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li>
-    <li><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li>
-    <li><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li>
-  </ul>
-</section>
+<!--faixa:Em dia|ok-->
+<section class="vz-cx vz-agora" role="status"><h2>Agora</h2><div class="vz-agora-pe"><span class="vz-agora-txt">Nada rodando. Próxima rodada: agenda de amanhã, a partir das 06h00.</span><span class="vz-nota">Atualizada às 11h58</span></div></section>
+<section class="vz-cx"><h2>Período</h2><div class="vz-linha vz-datas"><label>De <input type="date" value="2026-11-24"></label><label>Até <input type="date" value="2026-11-30"></label></div><div class="vz-linha vz-barra"><button type="button" class="bt-principal">Atualizar visitas</button><button type="button" class="bt-neutro">Baixar de novo</button></div></section>
+<section class="vz-cx vz-admin"><div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-ok">Concluído às 11h58 · sem problema</span><p class="vz-nota">Teste de saúde do robô, sem guardar nada. Usa 1 dos 8 acessos de hoje (no máximo 2 testes por dia).</p></div><ol class="vz-passos"><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span><span class="vz-nr">Levou 7 s para entrar</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span><span class="vz-nr">Levou 6 s para abrir</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span><span class="vz-nr">Levou 10 s para aplicar</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem.</span><span class="vz-nr">Levou 13 s e 11 s (um por vendedor)</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere se a planilha baixada traz dado pessoal.</span><span class="vz-nr">Nenhum dado pessoal <span class="selo selo-ok">ok</span> <small>· 3 colunas retiradas · 41 células limpas</small></span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Quanto levou e quanta memória usou.</span><span class="vz-nr">Duração 47 s <span class="selo selo-ok">ok</span> <small>limite 15 min</small><br>Memória 912 MB <span class="selo selo-ok">ok</span> <small>limite 1.600 MB</small></span></div></li></ol><div class="vz-linha vz-barra"><button type="button" class="bt-principal">Rodar diagnóstico</button></div></section>
+<section class="vz-cx"><h2>Últimas rodadas</h2><ul class="vz-lista"><li class="vz-topo"><span class="vz-quando">30/11 11h58</span><span class="selo selo-cinza">Diagnóstico</span><span class="vz-texto">Sem problema</span></li><li class=""><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li><li class=""><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li></ul></section>
 </template>
 
-<!-- ====================== d-com-problema: falhou no passo 3 (TELA_MUDOU) ====================== -->
 <template id="d-com-problema">
-<section class="vz-cx vz-agora" role="status">
-  <h2>Agora</h2>
-  <div class="vz-agora-pe"><span class="vz-agora-txt">Nada rodando agora.</span><span class="vz-nota">Atualizada às 11h58</span></div>
-</section>
+<!--faixa:Parado: diagnóstico com problema|alerta-->
+<section class="vz-cx vz-agora" role="status"><h2>Agora</h2><div class="vz-agora-pe"><span class="vz-agora-txt">Nada rodando. Agenda e pedidos parados até um diagnóstico sem problema.</span><span class="vz-nota">Atualizada às 11h58</span></div></section>
+<section class="vz-cx"><h2>Período</h2><div class="vz-linha vz-datas"><label>De <input type="date" value="2026-11-24" disabled></label><label>Até <input type="date" value="2026-11-30" disabled></label></div><p class="vz-nota">O diagnóstico precisa passar primeiro.</p><div class="vz-linha vz-barra"><button type="button" class="bt-neutro" disabled>Atualizar visitas</button><button type="button" class="bt-neutro" disabled>Baixar de novo</button></div></section>
+<section class="vz-cx vz-admin"><div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-erro">Concluído às 11h58 · com problema</span><p class="vz-nota">Teste de saúde do robô, sem guardar nada. Usa 1 dos 8 acessos de hoje (no máximo 2 testes por dia). <b>Último sem problema: 27/11 06h06</b></p></div><ol class="vz-passos"><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span><span class="vz-nr">Levou 8 s para entrar</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span><span class="vz-nr">Levou 6 s para abrir</span></div></li><li class="vz-falhou"><span class="vz-ic" role="img" aria-label="falhou">✗</span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span><p class="vz-erro-txt"><b>A tela da Máxima mudou. Use o Atualizar visitas do programa do PC (BAP Tools) por enquanto.</b><span class="vz-nota">Código para o suporte: TELA_MUDOU · etapa filtros</span></p><span class="vz-ult">Último: 11 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem.</span><span class="vz-ult">Não chegou</span><span class="vz-ult">Último: 14 s e 13 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere se a planilha baixada traz dado pessoal.</span><span class="vz-ult">Não chegou</span><span class="vz-ult">Último: nenhum dado pessoal</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Quanto levou e quanta memória usou.</span><span class="vz-ult">Não chegou</span><span class="vz-ult">Último: duração 52 s · ok (limite 15 min)<br>memória 984 MB · ok (limite 1.600 MB)</span></div></li></ol><div class="vz-linha vz-barra"><button type="button" class="bt-principal">Rodar diagnóstico</button></div></section>
+<section class="vz-cx"><h2>Últimas rodadas</h2><ul class="vz-lista"><li class="vz-topo"><span class="vz-quando">30/11 11h58</span><span class="selo selo-cinza">Diagnóstico</span><span class="vz-texto">Falhou no passo 3</span></li><li class=""><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li><li class=""><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li></ul></section>
+</template>
 
-<section class="vz-cx">
-  <h2>Período</h2>
-  <form class="vz-linha">
-    <label>De <input type="date" value="2026-11-24"></label>
-    <label>Até <input type="date" value="2026-11-30"></label>
-    <button type="button" class="bt-principal">Atualizar visitas</button>
-    <button type="button" class="bt-neutro">Baixar de novo</button>
-  </form>
-  <p class="vz-nota">Um pedido novo só começa depois de um diagnóstico sem problema.</p>
-</section>
+<template id="e-fila-sem-rodada">
+<!--faixa:Diagnóstico na fila|ok-->
+<section class="vz-cx vz-agora" role="status"><h2>Agora</h2><div class="vz-agora-pe"><span class="vz-agora-txt">Nada rodando. Diagnóstico na fila: começa em até 10 min.</span><span class="vz-nota">Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div></section>
+<section class="vz-cx"><h2>Período</h2><div class="vz-linha vz-datas"><label>De <input type="date" value="2026-11-24" disabled></label><label>Até <input type="date" value="2026-11-30" disabled></label></div><p class="vz-nota">O diagnóstico roda primeiro.</p><div class="vz-linha vz-barra"><button type="button" class="bt-neutro" disabled>Atualizar visitas</button><button type="button" class="bt-neutro" disabled>Baixar de novo</button></div></section>
+<section class="vz-cx vz-admin"><div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-cinza">Na fila</span><p class="vz-nota">Teste de saúde do robô, sem guardar nada. Usa 1 dos 8 acessos de hoje (no máximo 2 testes por dia). <b>Último concluído: 27/11 06h06 · sem problema</b></p></div><ol class="vz-passos"><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span><span class="vz-ult">Último: 8 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span><span class="vz-ult">Último: 6 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span><span class="vz-ult">Último: 11 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem.</span><span class="vz-ult">Último: 14 s e 13 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere se a planilha baixada traz dado pessoal.</span><span class="vz-ult">Último: nenhum dado pessoal</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Quanto levou e quanta memória usou.</span><span class="vz-ult">Último: duração 52 s · ok (limite 15 min)<br>memória 984 MB · ok (limite 1.600 MB)</span></div></li></ol><div class="vz-linha vz-barra"><button type="button" class="bt-principal" disabled>Rodar diagnóstico</button></div></section>
+<section class="vz-cx"><h2>Últimas rodadas</h2><ul class="vz-lista"><li class="vz-topo"><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li><li class=""><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">27/11 06h06</span><span class="selo selo-cinza">Diagnóstico</span><span class="vz-texto">Sem problema</span></li></ul></section>
+</template>
 
-<section class="vz-cx vz-admin">
-  <div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-erro">Concluído às 11h58 · com problema</span><p class="vz-nota">Teste de saúde do robô: repete a baixa de ontem com 2 vendedores, passo a passo, e não guarda planilha. Usa 1 dos 8 acessos de hoje; no máximo 2 por dia.</p></div>
-  <div class="vz-corpo">
-    <ol class="vz-passos">
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span><span class="vz-nr">Levou 8 s para entrar</span></div></li>
-      <li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span><span class="vz-nr">Levou 6 s para abrir</span></div></li>
-      <li class="vz-falhou"><span class="vz-ic" role="img" aria-label="falhou">✗</span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span>
-        <p class="vz-erro-txt"><b>A tela da Máxima mudou. Use o Atualizar visitas do PC por enquanto.</b>
-          <span>Agenda e pedidos ficam parados até um diagnóstico dar “sem problema”.</span>
-          <span class="vz-nota">Código para o suporte: TELA_MUDOU · etapa filtros</span></p></div></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem de 2 vendedores.</span></div><span class="vz-tag">não chegou</span></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere que o Espelho não traz dado pessoal.</span></div><span class="vz-tag">não chegou</span></li>
-      <li><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Mede quanto levou e quanta memória usou; descarta as planilhas.</span></div><span class="vz-tag">não chegou</span></li>
-    </ol>
-    <div class="vz-res">
-      <h3>Último sem problema: 27/11 06h06</h3>
-      <dl>
-        <div class="vz-med"><dt>Entrar na Máxima</dt><dd><b>8 s</b></dd></div>
-        <div class="vz-med"><dt>Abrir o maxGestão</dt><dd><b>6 s</b></dd></div>
-        <div class="vz-med"><dt>Aplicar filtros</dt><dd><b>11 s</b></dd></div>
-        <div class="vz-med"><dt>Baixar 2 vendedores</dt><dd><b>14 s e 13 s</b></dd></div>
-        <div class="vz-med"><dt>Dados pessoais</dt><dd><b>0 achados</b><span class="selo selo-ok">ok</span><small>3 colunas retiradas · 41 células limpas</small></dd></div>
-        <div class="vz-med"><dt>Duração total</dt><dd><b>52 s</b><span class="selo selo-ok">ok</span><small>limite 15 min</small></dd></div>
-        <div class="vz-med"><dt>Memória (pico)</dt><dd><b>984 MB</b><span class="selo selo-ok">ok</span><small>limite 1.600 MB</small></dd></div>
-      </dl>
-    </div>
-  </div>
-  <div class="vz-linha vz-barra">
-    <button type="button" class="bt-principal">Rodar diagnóstico</button>
-  </div>
-</section>
+<template id="f-limite-2-de-2">
+<!--faixa:Diagnóstico na fila|atencao-->
+<section class="vz-cx vz-agora" role="status"><h2>Agora</h2><div class="vz-agora-pe"><span class="vz-agora-txt">Nada rodando. O limite de 2 diagnósticos de hoje foi atingido, nenhum sem problema. Agenda e pedidos ficam parados até amanhã.</span><span class="vz-nota">Atualizada às 11h58</span></div></section>
+<section class="vz-cx"><h2>Período</h2><div class="vz-linha vz-datas"><label>De <input type="date" value="2026-11-24" disabled></label><label>Até <input type="date" value="2026-11-30" disabled></label></div><p class="vz-nota">Disponível amanhã.</p><div class="vz-linha vz-barra"><button type="button" class="bt-neutro" disabled>Atualizar visitas</button><button type="button" class="bt-neutro" disabled>Baixar de novo</button></div></section>
+<section class="vz-cx vz-admin"><div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-atencao">Na fila · não roda hoje</span><p class="vz-nota">Teste de saúde do robô, sem guardar nada. Usa 1 dos 8 acessos de hoje (no máximo 2 testes por dia). <b>Último sem problema: 27/11 06h06</b></p></div><ol class="vz-passos"><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span><span class="vz-ult">Último: 8 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span><span class="vz-ult">Último: 6 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span><span class="vz-ult">Último: 11 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem.</span><span class="vz-ult">Último: 14 s e 13 s</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere se a planilha baixada traz dado pessoal.</span><span class="vz-ult">Último: nenhum dado pessoal</span></div></li><li class=""><span class="vz-ic" role="img" aria-label="ainda não"></span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Quanto levou e quanta memória usou.</span><span class="vz-ult">Último: duração 52 s · ok (limite 15 min)<br>memória 984 MB · ok (limite 1.600 MB)</span></div></li></ol><div class="vz-linha vz-barra"><button type="button" class="bt-principal" disabled>Rodar diagnóstico</button><span class="vz-porque">Limite de hoje: 2 de 2</span></div></section>
+<section class="vz-cx"><h2>Últimas rodadas</h2><ul class="vz-lista"><li class="vz-topo"><span class="vz-quando">30/11 11h58</span><span class="selo selo-cinza">Diagnóstico</span><span class="vz-texto">Falhou no passo 2</span></li><li class=""><span class="vz-quando">30/11 11h30</span><span class="selo selo-cinza">Diagnóstico</span><span class="vz-texto">Falhou no passo 2</span></li><li class=""><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li></ul></section>
+</template>
 
-<section class="vz-cx">
-  <h2>Últimas rodadas</h2>
-  <ul class="vz-lista">
-    <li class="vz-topo"><span class="vz-quando">30/11 11h58</span><span class="selo selo-erro">Erro</span><span class="vz-texto">Diagnóstico: falhou no passo 3.</span></li>
-    <li><span class="vz-quando">30/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li>
-    <li><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li>
-    <li><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li>
-  </ul>
-</section>
+<template id="g-agenda">
+<!--faixa:Atualizando agenda|ok-->
+<section class="vz-cx vz-agora" role="status"><h2>Agora</h2><p class="vz-agora-txt">Atualizando a agenda de ontem (29/11) · vendedor 5 de 10</p><div class="vz-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-label="Andamento"><i style="width:50%"></i></div><div class="vz-agora-pe vz-nota"><span>Começou às 11h42 · há 16 min</span><span>Atualizada às 11h58 · atualiza sozinha a cada 20 s</span></div></section>
+<section class="vz-cx"><h2>Período</h2><div class="vz-linha vz-datas"><label>De <input type="date" value="2026-11-24" disabled></label><label>Até <input type="date" value="2026-11-30" disabled></label></div><p class="vz-nota">Aguarde a rodada em andamento terminar.</p><div class="vz-linha vz-barra"><button type="button" class="bt-neutro" disabled>Atualizar visitas</button><button type="button" class="bt-neutro" disabled>Baixar de novo</button></div></section>
+<section class="vz-cx vz-admin"><div class="vz-cab"><h2>Diagnóstico</h2><span class="selo selo-ok">Concluído às 11h30 · sem problema</span><p class="vz-nota">Teste de saúde do robô, sem guardar nada. Usa 1 dos 8 acessos de hoje (no máximo 2 testes por dia).</p></div><ol class="vz-passos"><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>1 · Entrar na Máxima</b><span class="vz-nota">Faz o login de verdade, como uma pessoa.</span><span class="vz-nr">Levou 7 s para entrar</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>2 · Abrir o maxGestão</b><span class="vz-nota">Abre o módulo onde ficam as visitas.</span><span class="vz-nr">Levou 6 s para abrir</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>3 · Aplicar filtros</b><span class="vz-nota">Escolhe o dia e as opções do relatório.</span><span class="vz-nr">Levou 10 s para aplicar</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>4 · Baixar 1 dia de 2 vendedores</b><span class="vz-nota">Baixa as visitas de ontem.</span><span class="vz-nr">Levou 13 s e 11 s (um por vendedor)</span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>5 · Conferir dados pessoais</b><span class="vz-nota">Confere se a planilha baixada traz dado pessoal.</span><span class="vz-nr">Nenhum dado pessoal <span class="selo selo-ok">ok</span> <small>· 3 colunas retiradas · 41 células limpas</small></span></div></li><li class="vz-feito"><span class="vz-ic" role="img" aria-label="feito">✓</span><div><b>6 · Medir tempo e memória</b><span class="vz-nota">Quanto levou e quanta memória usou.</span><span class="vz-nr">Duração 47 s <span class="selo selo-ok">ok</span> <small>limite 15 min</small><br>Memória 912 MB <span class="selo selo-ok">ok</span> <small>limite 1.600 MB</small></span></div></li></ol><div class="vz-linha vz-barra"><button type="button" class="bt-principal">Rodar diagnóstico</button></div></section>
+<section class="vz-cx"><h2>Últimas rodadas</h2><ul class="vz-lista"><li class="vz-topo"><span class="vz-quando">30/11 11h30</span><span class="selo selo-cinza">Diagnóstico</span><span class="vz-texto">Sem problema</span></li><li class=""><span class="vz-quando">29/11 06h02</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h02.</span></li><li class=""><span class="vz-quando">28/11 06h01</span><span class="selo selo-ok">Em dia</span><span class="vz-texto">Atualizado às 06h01.</span></li><li class=""><span class="vz-quando">27/11 06h06</span><span class="selo selo-cinza">Diagnóstico</span><span class="vz-texto">Sem problema</span></li></ul></section>
 </template>

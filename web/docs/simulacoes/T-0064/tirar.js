@@ -4,7 +4,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 (async () => {
-  const b = await chromium.launch({ channel: 'chromium', args: ['--lang=pt-BR'] });
+  const b = await chromium.launch({ channel: 'chromium', args: ['--lang=pt-BR'], env: { ...process.env, LANG: 'pt_BR.UTF-8', LANGUAGE: 'pt-BR', LC_ALL: 'pt_BR.UTF-8' } });
   const ctx = await b.newContext({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1, locale: 'pt-BR', timezoneId: 'America/Manaus' });
   const p = await ctx.newPage();
   const NOVA = 'nova-senha-forte-1', INICIAL = 'senha-inicial-123';
@@ -25,13 +25,16 @@ const fs = require('fs');
   const estilo = (html.match(/<style>([\s\S]*?)<\/style>/) || [])[1] || '';
   const frag = (html.match(new RegExp('<template id="' + nome + '">([\\s\\S]*?)</template>')) || [])[1];
   if (nome !== 'antes' && !frag) throw new Error('sem fragmento para ' + nome);
+  const faixa = frag ? (frag.match(/<!--faixa:(.*?)\|(.*?)-->/) || []) : [];
   for (const [w, h, sufixo] of [[1366, 768, '1366'], [390, 844, '390']]) {
     await p.setViewportSize({ width: w, height: h });
     await p.goto(process.env.BASE + '/visitas/atualizar');
-    if (frag) await p.evaluate(([f, css]) => {
+    if (frag) await p.evaluate(([f, css, sit, cor]) => {
+      const k = [...document.querySelectorAll('.bc3-k')].find(x => /situa/i.test(x.querySelector('small').textContent));   // a faixa verde: mesmo estado do bloco Agora
+      if (k && sit) { k.querySelector('b').textContent = sit; k.className = 'bc3-k' + (cor ? ' t-' + cor : ''); }
       const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s);
       document.querySelector('.vz').innerHTML = f;
-    }, [frag, estilo]);
+    }, [frag, estilo, faixa[1], faixa[2]]);
     if (nome === 'antes') await p.evaluate(() => { const x = document.querySelector('.vz-det'); if (x) x.open = true; });   // como o admin deixou aberto
     const r = await p.evaluate(() => ({
       larg: document.documentElement.scrollWidth, alt: document.documentElement.scrollHeight,
