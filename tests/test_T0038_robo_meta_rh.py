@@ -562,6 +562,27 @@ def test_RN_GER_001_envio_parcial_sem_outlook_nao_abre_janela(
     assert ep.kw[0].get("so_outlook") is True
 
 
+@pytest.mark.parametrize("erros, status, confirma, motivo", [
+    (1, "parcial", "aplicada", ""),               # algum enviado, algum erro
+    (3, "falha", "erro", "falha ao enviar"),      # zero enviados
+])
+def test_RN_GER_001_resultado_do_enviar_vira_status_e_confirmacao(
+        tmp_path, nucleo_falso, email_falso, erros, status, confirma, motivo):
+    """§10.15.2/§10.15.3: o retorno do email_parcial.enviar (simulado) decide
+    o status do envio_parcial e o que o site recebe."""
+    ep = email_falso(erros=erros)
+    site = SiteFalso([_pedido()])
+    ba.sincronizar_envios_web(tmp_path, BASE, TOKEN, sessao=site,
+                              log=lambda m: None)
+    assert ep.kw == [{"so_outlook": True}]
+    assert _feitos(tmp_path)[-1]["status"] == status
+    assert site.confirmados[-1]["resultados"] == [
+        {"seq": 1, "status": confirma, "motivo": motivo}]
+    ult = ba._envio_parcial_web(tmp_path)["vc_meta"]["ultimo"]
+    assert (ult["status"], ult["enviados"], ult["falhas"]) == (
+        status, 3 - erros, erros)
+
+
 def test_RN_GER_001_tipo_desconhecido_vira_erro_sem_enviar(
         tmp_path, nucleo_falso, email_falso):
     ep = email_falso()
