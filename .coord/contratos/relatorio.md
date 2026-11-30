@@ -6,7 +6,7 @@
 - **Regra de versão:** acrescentar chave opcional = v1 continua. Renomear, mudar tipo ou tirar chave = **v2**, com ADR em `docs/decisoes/` e recado aos consumidores (seção 9).
 - **Como a versão é lida:** hoje o dicionário **não tem** chave de versão. A versão sai da chave de topo opcional `versao_contrato` (`int`): **ausente = 1**. Acrescentar a chave não muda a v1. Ela passa a ser obrigatória na v2: o `montar` grava `rel["versao_contrato"]` a partir de uma constante do núcleo (proposta: `relatorios_nucleo.VERSAO_CONTRATO = 1`; pedido ao modulo-farois na T-0006). A web lê essa chave e recusa, com aviso, versão maior que a que conhece (ADR 0001, §4.6). Não confundir com `bap_dados.VERSAO` (27), que é a versão do cache.
 - **Acréscimos compatíveis de 27/11/2026:** faróis do Analista Comercial (`vc_saldo`, `vc_markup`, `vc_preco`, `an_divergencias`; T-0036), §10.11; Farol de Fretes (`pl_fretes`, T-0037), §10.13.
-- **Acréscimo compatível de 30/11/2026:** Painel Executivo com filtro por supervisor, mês anterior fechado e Exportar Excel (`vc_painel.supervisores`, `por_supervisor`, `mes_anterior`; T-0039), §10.14.
+- **Acréscimo compatível de 30/11/2026:** Painel Executivo com filtro por supervisor, mês anterior fechado e Exportar Excel (`vc_painel.rotulo`, `supervisores`, `por_supervisor`, `mes_anterior`; T-0039), §10.14.
 - **Formato do pacote** (o transporte, ADR 0003): 1 = um JSON com todos os faróis; 2 = um arquivo por farol e um índice (§10.8, T-0035, 26/11/2026). O formato não muda o `versao_contrato`.
 - Exemplos com **valores fictícios**. Nenhum dado de cliente ou vendedor.
 
@@ -1739,11 +1739,12 @@ Colunas, tipos, colunas ocultas e filtros das 4 abas: **§10.7.3 (`pl_fretes`)**
 
 Acrescentada em 30/11/2026 (T-0039; item 11 do plano R-20261126-175814-gerente-projetos, aprovado em 26/11). Base: `main` em `9970f15`. **Mudança compatível: `versao_contrato` continua 1, o formato do pacote (§10.8) não muda e `bap_dados.VERSAO` fica em 27.** Nenhuma regra de cálculo do Painel muda aqui (as do Painel são da T-0060): o pacote só leva o que o `montar("vc_painel")` do PC já calcula, com outros parâmetros.
 
-**Onde fica:** três chaves opcionais novas no topo de `relatorios["vc_painel"]` (a forma "abas" da T-0014, com os `paineis` da T-0022). O resto do `vc_painel` não muda.
+**Onde fica:** quatro chaves opcionais novas no topo de `relatorios["vc_painel"]` (a forma "abas" da T-0014, com os `paineis` da T-0022). O resto do `vc_painel` não muda.
 
 ```python
 relatorios["vc_painel"] = {
     "titulo": "Painel Executivo", "abas": {...}, "paineis": {...}, "avisos": [...],  # como hoje
+    "rotulo": "NOV/2026",
     "supervisores": ["SUPERVISOR FICTÍCIO A", "SUPERVISOR FICTÍCIO B", "(SEM SUPERVISOR)"],
     "por_supervisor": {
         "SUPERVISOR FICTÍCIO A": {"paineis": {
@@ -1762,9 +1763,10 @@ relatorios["vc_painel"] = {
 |---|---|---|
 | `supervisores` | `list[str]` | opcional. As opções da caixa SUPERVISOR do PC (`rel["parametros"]`, nome `"SUPERVISOR"`, montada por `relatorios_nucleo._filtro_painel` sobre `FILTROS_PAINEL`), na ordem do PC, **sem** `TODOS_RECORTE` ("(todos)"). `"(SEM SUPERVISOR)"` vai se o PC o lista. Até `web/app/pacotes.MAX_RECORTES` (30) itens; cada um com 1 a 60 caracteres, sem `_` no começo. Com mais de 30 no PC, o robô manda os 30 primeiros da ordem do PC (com o `por_supervisor` só deles) e põe `AVISO_SUPERVISORES_CORTADOS` (§10.7.6) nos `avisos` do `vc_painel` (ou do `mes_anterior`); a web recusa lista com mais de 30. Sem a chave (ou com lista vazia), a web não mostra o filtro |
 | `por_supervisor` | `{str: {"paineis": {chave: CorpoPainel}}}` | opcional. Chave = um item de `supervisores`. Valor = o `vc_painel` montado no PC com `params = {ANO, MÊS, SUPERVISOR: <nome>}`, passado pelo mesmo `_corpo_painel_web` dos recortes por estado: `CorpoPainel` = `{"kpis", "painel": {"blocos"}}`, **a mesma forma de `paineis[chave].recortes[UF]`** (T-0022). Só as chaves de `_PAINEIS_UF_WEB` (resumo, faturamento, volume, positivacao, itens, markup): as outras três (visitas, preco, inadimplencia) são da BAP inteira no PC e seguem com `so_bap`. Supervisor que não montou fica fora (e sai também de `supervisores`) |
+| `rotulo` | `str` | opcional. O mês do pacote, `"<MMM>/<AAAA>"` (ex.: `"NOV/2026"`), posto pelo robô a partir de `relatorios_nucleo.MESES_CURTOS`; a mesma forma de `mes_anterior.rotulo`. O seletor da tela segue "Mês atual"; o `rotulo` vai no cabeçalho do Excel (§10.14.3). Sem a chave (pacote antigo), o cabeçalho diz "Mês atual" |
 | `mes_anterior` | objeto (abaixo) | opcional. O `vc_painel` do mês anterior ao do pacote, já fechado |
 
-**Ajuste em relação à forma pedida (`por_supervisor[S].abas` não vai):** as três abas RRM (`abas`: resultado, produtividade, por dia útil) são da **BAP inteira mesmo com filtro no PC**. O `relatorios_nucleo.py` monta o Painel do Diretor e o RRM com `pdr.calcular(ctx, ano, mes)` e `prm.calcular(...)`, sem os filtros de cima (comentário "os filtros de cima não valem", junto do bloco `"tipo": "rrm"`). Mandar `abas` por supervisor repetiria a BAP inteira N vezes. **As abas que não seguem o filtro** são, então, as 3 abas RRM (com supervisor) e os 3 painéis `so_bap` (visitas, preco, inadimplencia; com estado ou supervisor). Nelas a web mostra a BAP inteira com `AVISO_FILTRO_NAO_VALE` (§10.7.6). Se um dia o RRM passar a seguir o filtro (tarefa própria), `por_supervisor[S].abas` entra como novo acréscimo compatível.
+**Ajuste em relação à forma pedida (`por_supervisor[S].abas` não vai):** as três abas RRM (`abas`: resultado, produtividade, por dia útil) são da **BAP inteira mesmo com filtro no PC**. O `relatorios_nucleo.py` monta o Painel do Diretor e o RRM com `pdr.calcular(ctx, ano, mes)` e `prm.calcular(...)`, sem os filtros de cima (comentário "os filtros de cima não valem", junto do bloco `"tipo": "rrm"`). Mandar `abas` por supervisor repetiria a BAP inteira N vezes. **As abas que não seguem o filtro** são, então, as 3 abas RRM (com supervisor) e os 3 painéis `so_bap` da linha `por_supervisor` (com estado ou supervisor). Nelas a web mostra a BAP inteira com `AVISO_FILTRO_NAO_VALE` (§10.7.6). Se um dia o RRM passar a seguir o filtro (tarefa própria), `por_supervisor[S].abas` entra como novo acréscimo compatível.
 
 **`mes_anterior`:**
 
@@ -1816,7 +1818,7 @@ relatorios["vc_painel"] = {
   4. **cada bloco `barras`:** uma folha com o rótulo e uma coluna por série (`grafico.rotulos` × `series[].valores`), no `formato` do gráfico. No PC o `barras` vai ao Excel como gráfico; na web vai como tabela;
   5. **cada bloco `hbarras`:** uma folha com `rotulos` × `valores`. **Acréscimo da web:** o Exportar do PC não leva o `hbarras`;
   6. **Leitura:** as frases dos blocos `insights`, numa folha só (no PC elas vão como avisos).
-  - **Cabeçalho de cada folha:** o título da aba, o mês (o `rotulo` com "(fechado)" no mês anterior), o filtro e o `gerado_em` do pacote. O filtro é "Estado: AM" ou "Supervisor: <nome>" **só quando a aba segue o filtro**. Na aba que não segue (§10.14.1), o cabeçalho leva `AVISO_FILTRO_NAO_VALE` (§10.7.6), a mesma constante da tela, nunca o nome do filtro.
+  - **Cabeçalho de cada folha:** o título da aba, o mês (o `rotulo` do `vc_painel` ou do `mes_anterior`, este com "(fechado)"; sem `rotulo` no `vc_painel`, "Mês atual"), o filtro e o `gerado_em` do pacote. O filtro é "Estado: AM" ou "Supervisor: <nome>" **só quando a aba segue o filtro**. Na aba que não segue (§10.14.1), o cabeçalho leva `AVISO_FILTRO_NAO_VALE` (§10.7.6), a mesma constante da tela, nunca o nome do filtro.
 - **O que não leva:** as `tabelas` `so_exportar` do "Excel de todas as abas" do PC (Equipe, Top 30 clientes, Por UF...). Elas não estão no pacote (§10.1, "Filtro"), e a "Top 30 clientes" tem nome de cliente (regra 6, D1). Ficam no PC; levá-las à web pede ADR própria.
 - **Nome do arquivo:** `PAINEL_EXECUTIVO_<ABA>_<AAAA-MM>[_<UF>|_SUPERVISOR].xlsx`. **Sem nome de supervisor no nome do arquivo**; o nome fica só dentro da folha, para quem baixou.
 - O botão "Exportar Excel" fica na barra do rodapé da página (regra 12 do `CLAUDE.md`).
