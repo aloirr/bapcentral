@@ -34,7 +34,7 @@
     <div class="rc-aneis">
       {% for a in c.aneis %}
       <div class="anel t-{{ a.tom }}">
-        <span class="anel-rot">{{ a.rot }}</span>
+        {% if c.aneis|length > 1 %}<span class="anel-rot">{{ a.rot }}</span>{% endif %}
         <svg viewBox="0 0 80 80" width="84" height="84" role="img" aria-label="{{ a.rot }} {{ a.pct }}">
           <circle cx="40" cy="40" r="34" class="trilho"/>
           {% if a.tem %}<circle cx="40" cy="40" r="34" class="arco" stroke-dasharray="{{ a.arco }} {{ a.circ }}" transform="rotate(-90 40 40)"/>{% endif %}

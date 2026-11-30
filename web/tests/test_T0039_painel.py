@@ -11,7 +11,8 @@ from io import BytesIO
 
 import pytest
 from conftest import guardado, postar
-from painel39_fixture import SUPS, pacote39, rel_painel39
+from painel39_fixture import (SUPS, V_ANT, V_ANT_SUP, V_BAP, V_SUP, V_UF, V_UF_ANT, pacote39, rel_painel39,
+                              tem_projecao)
 from test_abas import _cli_de
 
 from app import exportar, pacotes
@@ -185,7 +186,7 @@ def test_T0039_seletor_de_mes_usa_o_rotulo_e_o_fechado_leva_selo_e_carimbo_unico
 
 def test_RN_GER_007_T0039_mes_fechado_sem_hoje_e_sem_projecao(com_painel39):
     c = _corpo(com_painel39.get("/painel?mes=ant").text)
-    assert "FATURAMENTO LÍQUIDO" in c and "R$ 1,48 mi" in c
+    assert "FATURAMENTO LÍQUIDO" in c and V_ANT in c
     assert "proj" not in c.lower() and "hoje" not in c.lower() and ">MTD<" not in c
     assert "real ÷ meta" in c and "set" in c and "ago" in c and "jul (bench.)" in c       # comparações vêm do PC (set/ago/jul)
 
@@ -194,19 +195,19 @@ def test_RN_GER_006_T0039_mes_fechado_tem_o_seletor_de_estado_do_mes_anterior(co
     h = com_painel39.get("/painel?mes=ant").text
     assert 'aria-label="Filtro por estado"' in h and re.search(r'href="/painel\?[^"]*(uf=AM[^"]*mes=ant|mes=ant[^"]*uf=AM)', h)
     c = _corpo(com_painel39.get("/painel?mes=ant&uf=AM").text)
-    assert "R$ 500 mil" in c
+    assert V_UF_ANT["AM"] in c
 
 
 def test_T0039_supervisor_vai_pelo_indice_e_o_nome_nunca_na_url(com_painel39):
     h = com_painel39.get("/painel?aba=faturamento&sup=1").text
     assert 'name="sup"' in h and '<option value="1" selected>' + SUPS[1] in h
-    assert "SUP1 Real" in _corpo(h)                                                     # o número é o do supervisor escolhido
+    assert V_SUP[1] in _corpo(h)                                                        # o número é o do supervisor escolhido
     for nome in SUPS:
         assert not re.search(r'(href|action)="[^"]*' + re.escape(nome.split()[1]), h)
         assert nome.replace(" ", "+") not in h and nome.replace(" ", "%20") not in h
     assert com_painel39.get("/painel?aba=faturamento&sup=Supervisor+Beta").status_code == 200     # nome na URL: ignorado
-    assert "SUP1 Real" not in _corpo(com_painel39.get("/painel?aba=faturamento&sup=Supervisor+Beta").text)
-    assert "SUP" not in _corpo(com_painel39.get("/painel?aba=faturamento&sup=9").text)             # índice fora da lista: ignorado
+    assert V_SUP[1] not in _corpo(com_painel39.get("/painel?aba=faturamento&sup=Supervisor+Beta").text)
+    assert not any(v in _corpo(com_painel39.get("/painel?aba=faturamento&sup=9").text) for v in V_SUP)   # índice fora da lista: ignorado
 
 
 def test_RN_GER_006_T0039_supervisor_esconde_o_estado_e_estado_desliga_o_supervisor(com_painel39):
@@ -214,15 +215,15 @@ def test_RN_GER_006_T0039_supervisor_esconde_o_estado_e_estado_desliga_o_supervi
     assert 'aria-label="Filtro por estado"' not in com_sup and "bc3-uf-off" not in com_sup           # escondido, não aceso
     com_uf = com_painel39.get("/painel?aba=resultado&uf=AM").text
     assert re.search(r'<select name="sup"[^>]* disabled', com_uf) and "Supervisor Alfa" not in com_uf
-    assert "UF-AM" in _corpo(com_uf)
+    assert "rrm-recorte" in _corpo(com_uf)
     ambos = com_painel39.get("/painel?aba=faturamento&sup=1&uf=AM").text                              # exclusivos: vale o supervisor
-    assert "SUP1 Real" in _corpo(ambos) and 'aria-label="Filtro por estado"' not in ambos
+    assert V_SUP[1] in _corpo(ambos) and 'aria-label="Filtro por estado"' not in ambos
 
 
 def test_T0039_aba_que_nao_segue_o_filtro_mostra_a_bap_inteira_com_o_aviso_unico(com_painel39):
     for aba in ("resultado", "produtividade", "visitas", "preco", "inadimplencia"):
         c = _corpo(com_painel39.get(f"/painel?aba={aba}&sup=1").text)
-        assert c.count(exportar.AVISO_FILTRO_NAO_VALE) == 1 and "SUP" not in c, aba
+        assert c.count(exportar.AVISO_FILTRO_NAO_VALE) == 1 and not any(v in c for v in V_SUP), aba
     for aba in ("resumo", "faturamento", "volume", "positivacao", "itens", "markup"):
         c = _corpo(com_painel39.get(f"/painel?aba={aba}&sup=1").text)
         assert exportar.AVISO_FILTRO_NAO_VALE not in c, aba
@@ -236,13 +237,13 @@ def test_T0039_supervisor_sem_corpo_numa_aba_mostra_traco_e_nunca_o_numero_da_ba
     del p["relatorios"]["vc_painel"]["por_supervisor"][SUPS[1]]["paineis"]["volume"]
     assert postar(admin, p).status_code == 200
     c = _corpo(admin.get("/painel?aba=volume&sup=1").text)
-    assert "Sem dados deste supervisor nesta aba." in c and "R$ 500 mil" not in c and "SUP1" not in c
-    assert "SUP1 Real" in _corpo(admin.get("/painel?aba=faturamento&sup=1").text)
+    assert "Sem dados deste supervisor nesta aba." in c and V_BAP not in c and V_SUP[1] not in c
+    assert V_SUP[1] in _corpo(admin.get("/painel?aba=faturamento&sup=1").text)
 
 
 def test_T0039_mes_anterior_com_supervisor_usa_o_por_supervisor_do_mes_anterior(com_painel39):
     c = _corpo(com_painel39.get("/painel?aba=faturamento&sup=2&mes=ant").text)
-    assert "ANTSUP2 Real" in c and "SUP2 Real" not in c.replace("ANTSUP2", "")
+    assert V_ANT_SUP[2] in c and V_SUP[2] not in c and V_ANT not in c
 
 
 def test_T0039_rodape_fixo_tem_um_botao_e_nenhum_botao_solto_no_topo(com_painel39):
@@ -271,7 +272,7 @@ def test_T0039_excel_da_aba_atual_com_supervisor_leva_cartoes_do_supervisor_e_ca
     cab = f["Cartões"][:4]
     assert cab == ["BAP AUTOPARTS · Painel Executivo · Faturamento", "Mês: NOV/2026", f"Supervisor: {SUPS[1]}",
                    "Dados do PC de: 30/11/2026 06:40"]
-    assert "SUP1 Real" in f["Cartões"] and "SUP0 Real" not in f["Cartões"]
+    assert V_SUP[1] in f["Cartões"] and V_SUP[0] not in f["Cartões"]
     nome = re.search(r'filename="([^"]+)"', r.headers["content-disposition"]).group(1)
     assert nome == "PAINEL_EXECUTIVO_FATURAMENTO_2026-11_SUPERVISOR.xlsx"
     assert all(s.split()[1] not in nome for s in SUPS)                                   # nome do arquivo sem supervisor
@@ -279,11 +280,11 @@ def test_T0039_excel_da_aba_atual_com_supervisor_leva_cartoes_do_supervisor_e_ca
 
 def test_RN_GER_006_T0039_excel_rrm_com_estado_usa_os_cartoes_do_recorte_e_nunca_o_kpis_export(com_painel39):
     r, f = _baixar(com_painel39, "aba=resultado&uf=AM")
-    assert "Estado: AM" in f["Cartões"][:4] and any("UF-AM" in t for t in f["Cartões"])
-    assert "EXPORT-BAP" not in f["Cartões"]
+    assert "Estado: AM" in f["Cartões"][:4] and V_UF["AM"] in f["Cartões"]
+    assert V_BAP not in f["Cartões"]
     assert re.search(r'filename="PAINEL_EXECUTIVO_RESULTADO_2026-11_AM\.xlsx"', r.headers["content-disposition"])
     _, base = _baixar(com_painel39, "aba=resultado")
-    assert "EXPORT-BAP" in base["Cartões"] and "BAP inteira" in base["Cartões"][:4]
+    assert V_BAP in base["Cartões"] and "BAP inteira" in base["Cartões"][:4]
 
 
 def test_T0039_excel_de_aba_que_nao_segue_o_filtro_diz_bap_inteira_sem_o_nome_do_filtro(com_painel39):
@@ -293,15 +294,15 @@ def test_T0039_excel_de_aba_que_nao_segue_o_filtro_diz_bap_inteira_sem_o_nome_do
         assert not any(t.startswith(("Supervisor:", "Estado:")) for t in f["Cartões"][:4]), qs
         assert "_SUPERVISOR" not in r.headers["content-disposition"] and "_AM" not in r.headers["content-disposition"], qs
     _, base = _baixar(com_painel39, "aba=resultado&sup=1")
-    assert "EXPORT-BAP" in base["Cartões"]
+    assert V_BAP in base["Cartões"]
 
 
 def test_T0039_excel_do_mes_anterior_leva_fechado_e_a_hora_da_montagem(com_painel39):
     r, f = _baixar(com_painel39, "aba=resultado&mes=ant&uf=AM")
     assert f["Cartões"][1] == "Mês: OUT/2026 (fechado)" and f["Cartões"][3] == "Dados do PC de: 30/11/2026 06:12"
-    assert "R$ 500 mil" in f["Cartões"] and "2026-10" in r.headers["content-disposition"]
+    assert V_UF_ANT["AM"] in f["Cartões"] and "2026-10" in r.headers["content-disposition"]
     _, g = _baixar(com_painel39, "aba=faturamento&mes=ant&sup=0")
-    assert "ANTSUP0 Real" in g["Cartões"]
+    assert V_ANT_SUP[0] in g["Cartões"]
 
 
 def test_T0039_excel_do_resumo_leva_placar_grafico_e_leitura_do_pc(com_painel39):
@@ -365,7 +366,7 @@ def test_T0039_nome_de_supervisor_fora_do_log_de_acesso_e_de_erro(com_painel39, 
 @pytest.mark.parametrize("sup", ["%C2%B2", "%D9%A1", "-1", "99", "1e1", "abc", "1%20", ""])
 def test_T0039_sup_que_nao_e_indice_valido_da_BAP_inteira_sem_erro(com_painel39, sup):
     h = com_painel39.get(f"/painel?aba=faturamento&sup={sup}")
-    assert h.status_code == 200 and "SUP" not in _corpo(h.text) and 'aria-label="Filtro por estado"' in h.text
+    assert h.status_code == 200 and not any(v in _corpo(h.text) for v in V_SUP) and 'aria-label="Filtro por estado"' in h.text
     r = com_painel39.get(f"/painel/exportar?aba=faturamento&sup={sup}")
     assert r.status_code == 200 and "BAP inteira" in _folhas(r.content)["Cartões"][2] and "_SUPERVISOR" not in r.headers["content-disposition"]
 
@@ -376,24 +377,24 @@ def test_RN_GER_006_T0039_excel_com_estado_que_a_aba_nao_tem_sai_como_BAP_inteir
     cab = r.headers["content-disposition"]
     assert r.status_code == 200 and cab == 'attachment; filename="PAINEL_EXECUTIVO_RESULTADO_2026-11.xlsx"'
     f = _folhas(r.content)["Cartões"]
-    assert f[2] == "BAP inteira" and "EXPORT-BAP" in f and not any("UF-" in t for t in f)
-    assert "UF-" not in _corpo(com_painel39.get(f"/painel?aba=resultado&uf={uf}").text)            # a tela faz o mesmo
+    assert f[2] == "BAP inteira" and V_BAP in f and not any(v in f for v in V_UF.values())
+    assert "rrm-recorte" not in _corpo(com_painel39.get(f"/painel?aba=resultado&uf={uf}").text)                  # a tela faz o mesmo
 
 
 def test_RN_GER_006_T0039_estado_em_minuscula_vale_como_a_tela(com_painel39):
     f = _folhas(com_painel39.get("/painel/exportar?aba=resultado&uf=am").content)["Cartões"]
-    assert f[2] == "Estado: AM" and any("UF-AM" in t for t in f)
-    assert "UF-AM" in _corpo(com_painel39.get("/painel?aba=resultado&uf=am").text)
+    assert f[2] == "Estado: AM" and V_UF["AM"] in f
+    assert "rrm-recorte" in _corpo(com_painel39.get("/painel?aba=resultado&uf=am").text)
 
 
 def test_RN_GER_006_T0039_supervisor_e_estado_juntos_na_aba_rrm_vale_a_BAP_inteira_na_tela_e_no_excel(com_painel39):
     h = com_painel39.get("/painel?aba=resultado&sup=0&uf=AM").text
     c = _corpo(h)
-    assert "UF-AM" not in c and c.count(exportar.AVISO_FILTRO_NAO_VALE) == 1 and 'aria-label="Filtro por estado"' not in h
+    assert "rrm-recorte" not in c and c.count(exportar.AVISO_FILTRO_NAO_VALE) == 1 and 'aria-label="Filtro por estado"' not in h
     assert "uf=AM" not in h.split('class="bc3-rodape"')[1]                                       # o botão do Excel também não leva o estado
     r = com_painel39.get("/painel/exportar?aba=resultado&sup=0&uf=AM")
     f = _folhas(r.content)["Cartões"]
-    assert f[2] == exportar.AVISO_FILTRO_NAO_VALE and "EXPORT-BAP" in f and not any("UF-" in t for t in f)
+    assert f[2] == exportar.AVISO_FILTRO_NAO_VALE and V_BAP in f and not any(v in f for v in V_UF.values())
     assert "_AM" not in r.headers["content-disposition"] and "_SUPERVISOR" not in r.headers["content-disposition"]
 
 
@@ -413,3 +414,32 @@ def test_T0039_troca_de_mes_com_supervisor_mapeia_pelo_nome_sem_pôr_nome_na_url
     assert "sup=0" in re.search(r'href="([^"]*)"[^>]*>Out/26', nav).group(1)
     for nome in SUPS:
         assert nome.split()[1] not in "".join(re.findall(r'href="[^"]*"', h))
+
+
+# ------------------------------------------------------------------ mês fechado: o que o PC devolve, sem projeção (RN-GER-007)
+def test_RN_GER_007_T0039_a_fixture_do_mes_fechado_nao_fala_de_projecao_nem_de_hoje():
+    ma = rel_painel39()["mes_anterior"]
+    assert not tem_projecao(ma) and tem_projecao(rel_painel39()["paineis"])           # o mês atual fala; o fechado, nunca
+    assert ma["paineis"]["faturamento"]["painel"]["blocos"][0]["grafico"]["rotulos"][-1] == "OUT"   # a série termina no mês fechado
+
+
+@pytest.mark.parametrize("aba", ["resultado", "produtividade", "por_dia_util", "resumo", "faturamento", "volume", "visitas",
+                                 "positivacao", "itens", "markup", "preco", "inadimplencia"])
+def test_RN_GER_007_T0039_nenhuma_aba_do_mes_fechado_escreve_projecao_ou_hoje(com_painel39, aba):
+    c = _corpo(com_painel39.get(f"/painel?aba={aba}&mes=ant").text)
+    assert not tem_projecao(re.sub(r"<[^>]+>", " ", c)) and ">MTD<" not in c, aba
+    assert V_BAP not in c                                                                 # o número do mês atual não vaza para o fechado
+
+
+def test_T0039_celular_a_faixa_quebra_o_numero_em_vez_de_estourar_os_390_px():
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / "app" / "static" / "estilo.css").read_text(encoding="utf-8")
+    bloco = css[css.index("T-0039: filtros da faixa"):]
+    assert ".painel-corpo .bc3-faixa .bc3-k{min-width:0}" in bloco and "overflow-wrap:anywhere" in bloco
+
+
+def test_T0039_anel_unico_dispensa_o_rotulo_mes(com_painel39):
+    ant = _corpo(com_painel39.get("/painel?aba=resultado&mes=ant").text)
+    assert 'class="anel-rot"' not in ant                                                   # no mês fechado só há o anel do mês
+    atual = _corpo(com_painel39.get("/painel?aba=resultado").text)
+    assert ">MTD<" in atual and ">MÊS<" in atual                                           # com dois anéis, os dois levam rótulo
