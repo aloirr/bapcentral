@@ -1699,9 +1699,9 @@ def aplicar_zona(cfg: dict, zona_id: str, atendimento: list,
     """Grava na zona o atendimento (com _sincronizar_titular) e acerta o
     pessoa.zonas_supervisor: tira a zona de todos os supervisores; se a
     zona NAO tem supervisor pela equipe e `supervisor` veio, poe a zona so
-    nele. Antes de gravar, confere conflitos_do_atendimento e
-    conflitos_de_zona_supervisor. Se houver conflito, NAO muda nada e
-    devolve as mensagens. Sem conflito, devolve []."""
+    nele (substitui o anterior; com equipe, o supervisor a mao e ignorado).
+    Antes de gravar, confere conflitos_do_atendimento. Se houver conflito,
+    NAO muda nada e devolve as mensagens. Sem conflito, devolve []."""
     z = next((x for x in cfg.get("zonas") or [] if x.get("id") == zona_id),
              None)
     if z is None:
