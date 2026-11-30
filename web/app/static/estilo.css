@@ -845,3 +845,4 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .pdfs-grade .pdf-cartao b{overflow-wrap:anywhere}
 .pdfs-grade .pdf-cartao a{white-space:nowrap;font-weight:600;color:var(--verde-escuro);text-decoration:none}.pdfs-grade .pdf-cartao small{color:var(--suave);margin-left:auto}
 @media (max-width:600px){.bc3-acoes-meta{display:flex;flex-wrap:wrap;width:100%}.bc3-acoes-meta .bc3-bt{flex:1 1 0;min-height:44px;height:auto;white-space:normal;justify-content:center;text-align:center;padding:4px 6px}.bc3-acoes-meta .como{flex:1 1 100%}}
+.nb{white-space:nowrap}

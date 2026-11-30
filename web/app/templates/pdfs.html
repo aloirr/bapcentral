@@ -9,12 +9,12 @@
 {% if not itens %}
 <p class="aviso atencao">Os PDFs ainda não chegaram do PC.</p>
 {% else %}
-<p class="como">{{ rotulo }}{% if envio_texto %} · {{ envio_texto }}{% endif %}</p>
+<p class="como">{% for parte in (["Parcial de " ~ envio_mes] + (envio_texto.split(" · ") if envio_texto else [])) %}{% if not loop.first %} · {% endif %}<span class="nb">{{ parte }}</span>{% endfor %}</p>
 {{ aviso_envio(envio_pendente) }}
 
 <div class="pdfs-grade">{% for i in itens %}<div class="pdf-cartao"><b>{{ i.rotulo }}</b><a href="/farol/vc_meta/pdfs/{{ i.id }}.pdf" title="{{ i.kb }} KB">Baixar PDF</a></div>{% endfor %}</div>
-<div class="bc3-sub"><div class="bc3-acoes" role="group" aria-label="Gerar">
-  {% if pode_enviar %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente) }}{% endif %}
+<div class="bc3-sub"><div class="bc3-acoes bc3-acoes-meta" role="group" aria-label="Gerar">
+  {% if pode_enviar %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente, envio_mes) }}{% endif %}
   <a class="bc3-bt" href="/farol/vc_meta/pdfs.zip">Baixar todos (.zip)</a>
   <a class="bc3-bt" href="/farol/vc_meta">Voltar ao farol</a>
 </div></div>

@@ -77,9 +77,12 @@ def test_RN_GER_001_pdfs_pessoas_so_admin_gerente(com_rh, perfil):
     for botao in ("Enviar parcial", "PDF de cada pessoa", "Exportar para o RH"):
         assert botao in h
     assert h.index("Enviar parcial") < h.index("PDF de cada pessoa") < h.index("Exportar para o RH")
+    assert "Enviar a parcial de nov/2026 para 3 pessoas" in h
     assert "último envio" not in h                                 # §10.15.3: a linha fica na página dos PDFs
     pag = c.get(PDFS).text
     assert pag.count("Baixar PDF") == 3 and "Baixar todos (.zip)" in pag and " KB<" not in pag
+    pag = re.sub(r"<[^>]+>", "", pag)                           # cada trecho da linha vai num span (sem quebra)
+    assert "Parcial de nov/2026" in pag
     assert "último envio 30/11 09h10 · 18 enviados · 2 sem e-mail" in pag and "falhas" not in pag
     assert "parcial_202611_p02.pdf" in one.headers["content-disposition"]
     assert "parcial_202611_p01.pdf" in arq.namelist()
@@ -105,8 +108,12 @@ def test_envio_parcial_409_pendente_mesmo_mes(com_rh):
     h = com_rh.get("/farol/vc_meta").text
     assert h.count("Envio pedido; aguardando o PC.") == 1 and "Enviar parcial" not in h     # um aviso só; o botão some
     assert com_rh.get(PDFS).text.count("Envio pedido; aguardando o PC.") == 1
-    r = com_rh.post("/farol/vc_meta/envio", data={"csrf": token_form(com_rh, "/farol/vc_meta/pdfs")})
-    assert r.status_code == 409                                    # §10.15.2: pendente do mesmo mês
+    r = com_rh.post("/farol/vc_meta/envio", data={"csrf": token_form(com_rh, "/farol/vc_meta/pdfs")},
+                    headers={"accept": "application/json"})
+    assert r.status_code == 409
+    r = com_rh.post("/farol/vc_meta/envio", data={"csrf": token_form(com_rh, "/farol/vc_meta/pdfs")},
+                    follow_redirects=True)                      # navegador: volta à página com o aviso
+    assert r.status_code == 200 and "Envio pedido; aguardando o PC." in r.text                                    # §10.15.2: pendente do mesmo mês
     assert com_rh.post("/farol/vc_meta/envio", data={"csrf": "errado"}).status_code == 403
     assert com_rh.get("/api/envios?desde=0").status_code == 401
     assert com_rh.post("/api/envios/confirmar", json={}).status_code == 401
