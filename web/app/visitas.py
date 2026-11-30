@@ -31,6 +31,7 @@ from pathlib import Path
 
 from .arquivos import GzipGrande, GzipInvalido, acrescentar_linha, descomprimir_com_teto, gravar_bytes, gravar_json
 from .edicoes import MANAUS, RE_ISO, ErroEdicao, Fila, _int, agora, iso_de_br
+from .recados import RE_RECADO, Leitor, Leitura      # T-0066: `RE_RECADO` é uma constante só (recados.py)
 
 try:                                    # Linux (Render); no Windows de teste só a trava de thread
     import fcntl
@@ -70,11 +71,15 @@ FASES_SEM_LOGIN = (None, "login")        # concessão vencida nestas fases = o l
 PEDE_FASE = ("TELA_MUDOU", "ERRO_INTERNO")
 TELA_MUDOU_SEGUIDAS = 2
 
-_PC = "Use o Atualizar visitas do programa do PC (BAP Tools)"
-_RETOMA = "o admin retoma aqui depois"
+_RETOMA = "o admin retoma aqui"
+_SUPORTE = "Avise o suporte."
+NAO_PAUSADA = "A nuvem não está pausada."
+PAUSA_MUDOU = "A pausa mudou; confira a tela e aperte Retomar de novo."      # outra pausa chegou entre a tela e o clique (sem o token de leitura)
 TIPO_EM_PT = {"email": "e-mail", "cnpj": "CNPJ", "cpf": "CPF", "telefone": "telefone", "formato": "um valor fora do formato"}
-_PC_RETOMA = f"{_PC}; {_RETOMA}"       # pausa: o texto de ação num lugar só
-_CONF = f"A Máxima pediu uma confirmação. {_PC_RETOMA}."
+_CONF = f"A Máxima pediu uma confirmação; {_RETOMA}."        # T-0066: o texto diz o que houve e quem age; nenhuma saída pelo PC
+# T-0066 (RN-VIS-007): o fecho da pausa DADO_PESSOAL. Com o token de leitura o site acha o recado; sem ele o admin informa o número.
+FECHO_LIDO = "O admin retoma aqui quando o Alexandre autorizar."
+FECHO_MANUAL = "O admin retoma aqui com o número do recado do Alexandre."
 _CONFIG = "A atualização pelo site está desligada por configuração. Avise o Alexandre."
 # código -> (status, texto): o que aconteceu e o que fazer, sem jargão. `{h}` hora do fim, `{d}` dia, `{n}` vendedores sem
 # visita, `{c}` coluna, `{t}` "Tentamos de novo às HHhMM." (ou "Tente mais tarde."). O código em si (e a etapa) vão
@@ -84,25 +89,28 @@ CODIGOS = {
     "NADA_A_FAZER": ("ok", "Já estava em dia."),
     "PARCIAL_VENDEDOR": ("parcial", "Faltou a visita de {n} em {d}. Peça de novo esse dia."),
     "PARCIAL_TEMPO": ("parcial", "Parte dos dias veio; o resto vem na próxima atualização."),
-    "MAXIMA_SENHA": ("erro", f"A Máxima recusou a senha do site. Avise o Alexandre; {_RETOMA}."),
+    "MAXIMA_SENHA": ("erro", f"A Máxima recusou a senha do site. Avise o Alexandre; {_RETOMA} depois."),
     "MAXIMA_CONFIRMACAO": ("erro", _CONF),
     "MAXIMA_CAPTCHA": ("erro", _CONF),
-    "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site. {_PC_RETOMA}."),
-    "DADO_PESSOAL": ("erro", f"O Espelho da Máxima trouxe{{q}}; o site não guarda esse dado. {_PC}; o admin retoma aqui com o número do recado do Alexandre."),
+    "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site; {_RETOMA}."),
+    "DADO_PESSOAL": ("erro", "O Espelho da Máxima trouxe{q}; o site não guarda esse dado. {f}"),
     "MAXIMA_FORA": ("erro", "A Máxima não respondeu. {t}"),
-    "TELA_MUDOU": ("erro", f"A tela da Máxima mudou. {_PC} por enquanto."),
+    "TELA_MUDOU": ("erro", f"A tela da Máxima mudou. {_SUPORTE}"),
     "NAVEGADOR_FALHOU": ("erro", "O navegador do site parou. {t}"),
     "SITE_RECUSOU": ("parcial", "Um dia não foi aceito pelo site ({d})."),
-    "DESCOMPRESSAO_TETO": ("parcial", f"Um dia não foi aceito pelo site ({{d}}): Excel grande demais. {_PC}."),
+    "DESCOMPRESSAO_TETO": ("parcial", f"Um dia não foi aceito pelo site ({{d}}): Excel grande demais. {_SUPORTE}"),
     "SITE_FORA": ("erro", "O site não respondeu. {t}"),
     "RODADA_INTERROMPIDA": ("erro", "A rodada parou sem terminar. {t}"),
     "CONFIG_FALTANDO": ("erro", _CONFIG),
     "CONFIG_INSEGURA": ("erro", _CONFIG),
-    "ERRO_INTERNO": ("erro", f"Algo deu errado. {_PC} e avise o admin."),
+    "ERRO_INTERNO": ("erro", f"Algo deu errado. {_SUPORTE}"),
 }
 STATUS_DO_CODIGO = {c: s for c, (s, _) in CODIGOS.items()}
-USE_O_PC = f"{_PC}."
-LOGIN_BARRADO_TEXTO = f"{_PC}; amanhã o site volta sozinho."          # neutro: vale também para a rodada que parou no login e para o teto de 8 logins
+LOGIN_BARRADO_TEXTO = "Amanhã o site volta sozinho."        # login barrado e teto de 8 acessos: o motivo fica na nota do Período, na faixa e nas Últimas rodadas
+# T-0066 (RN-VIS-007): o recado de retomada lido pelo site. A mesma frase vai na nota da barra do bloco Diagnóstico e no 409 do POST /visitas/retomar.
+RECADO_ACHADO = "Autorizado pelo recado de {quando}."
+RECADO_FALTA = "Falta recado do Alexandre com “retomar as visitas” no assunto, depois da pausa."
+RECADO_NAO_LEU = "Não deu para ler os recados agora."
 # T-0064 (RN-VIS-010): um motivo, uma redação. O mesmo texto vai na nota do Período (botão apagado) e no erro 409 do servidor.
 # Ordem em `chave_travada` (contrato v1.4, §4.5): pedido na fila, pausa, login barrado, rodada ativa, diagnóstico pendente,
 # diagnóstico com problema; o teto do dia (8 acessos) só apaga o botão (o POST segue aceito). `diagnostico_teto` = pendente com os 2 testes do dia gastos.
@@ -145,7 +153,6 @@ TIPOS_ACHADO = ("email", "cnpj", "cpf", "telefone", "formato")      # espelho de
 
 RE_ID_RODADA = re.compile(r"^R\d{8}T\d{6}$")
 RE_DIA = re.compile(r"^\d{8}$")
-RE_RECADO = re.compile(r"^R-\d{8}-\d{6}-alexandre$")
 RE_ROTULO = re.compile(r"^[A-Z0-9% ]{1,40}$")
 RE_SHA = re.compile(r"^[0-9a-f]{64}$")
 RE_PASTA_MAL = re.compile(r"[\\/\x00-\x1f\x7f]|\.\.")
@@ -317,7 +324,7 @@ def validar_periodo(de, ate, hoje: date) -> tuple[date | None, date | None, str]
     if b > hoje:
         return None, None, "Não há visitas depois de hoje."
     if (b - a).days + 1 > PEDIDO_MAX_DIAS:
-        return None, None, f"No máximo {PEDIDO_MAX_DIAS} dias por pedido; períodos maiores continuam no PC."
+        return None, None, f"No máximo {PEDIDO_MAX_DIAS} dias por pedido; faça mais de um pedido."
     return a, b, ""
 
 
@@ -449,7 +456,7 @@ def texto_do_codigo(codigo: str, r: dict) -> str:
     return modelo.format(
         h=hhmm_h(_dt(r.get("em"))), d=dia_br(dia_ymd(d)) if d else "?",
         n=f"{n} vendedor" + ("es" if n != 1 else ""), q=_trecho_dado_pessoal(d, achados) if codigo == "DADO_PESSOAL" else "",
-        t=f"Tentamos de novo às {prox}." if prox else "Tente mais tarde.").strip()
+        t=f"Tentamos de novo às {prox}." if prox else "Tente mais tarde.", f=r.get("fecho") or FECHO_MANUAL).strip()
 
 
 # ------------------------------------------------------------------ o estado em disco
@@ -670,7 +677,7 @@ def _proxima_rodada(e: dict, agora_: datetime) -> str:
     return "agenda de amanhã, a partir das 06h00"
 
 
-def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
+def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime, fecho: str) -> dict:
     """RN-VIS-010. O estado do diagnóstico e da rodada, em função PURA (sem I/O): entra `e` (estado.json já lido) e as rodadas
     fechadas do `rodadas.jsonl` (a mais recente primeiro); sai o que a tela mostra, sem regra no template:
     `situacao` (faixa), `agora`, `periodo`, `diag` (selo, passos, botão), `espera` (liga a atualização automática) e
@@ -748,7 +755,7 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
                     p["linhas"].append({"cls": "vz-nr", "partes": nums})
             elif i == falha_em:
                 p["estado"] = "falhou"
-                texto = texto_do_codigo(codigo_f, rec_f or {})
+                texto = texto_do_codigo(codigo_f, {**(rec_f or {}), "fecho": fecho})
                 p["erro"] = {"texto": "" if (pausa and pausa.get("codigo") == codigo_f) else texto,     # a pausa já diz a frase, uma vez
                              "codigo": codigo_para_suporte(codigo_f, (rec_f or {}).get("fase"))}
             else:
@@ -796,8 +803,7 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
     elif est == "falhou":
         texto = "Nada rodando. Agenda e pedidos parados até um diagnóstico sem problema."
     elif est == "pendente":
-        texto = ("Nada rodando. Agenda e pedidos parados." + (f" {USE_O_PC}" if parado in ("login", "teto") else "")
-                 if parado else "Nada rodando.")
+        texto = "Nada rodando. Agenda e pedidos parados." if parado else "Nada rodando."
     elif barrado_hoje(e, agora_) or nao_roda_hoje(e, agora_, "pedido") == "teto":
         texto = f"Nada rodando. {LOGIN_BARRADO_TEXTO}"
     elif ped:
@@ -844,7 +850,8 @@ class _Trava:
 
 
 class Visitas:
-    def __init__(self, dados: Path, token: str = ""):
+    def __init__(self, dados: Path, token: str = "", leitor: Leitor | None = None):
+        self.leitor = leitor or Leitor("")                          # T-0066: sem o token de leitura, o campo manual de sempre
         self.pasta = Path(dados) / "visitas"
         self.token = token if len(token or "") >= 32 else ""        # sem o token (ou curto), as rotas do cron dão 401
         self._trinco = threading.RLock()
@@ -1289,20 +1296,51 @@ class Visitas:
             self._gravar(e)
         return "Pedido enviado."
 
+    def _retomada(self, p: dict | None, admin: bool) -> Leitura | None:
+        """T-0066 (RN-VIS-007): o estado do recado de retomada da pausa `p`. Só a pausa DADO_PESSOAL tem recado; só o admin com o token de
+        leitura faz o site ir ao GitHub (as outras pausas e os outros perfis nunca chamam). None = não se aplica."""
+        if not p or p.get("codigo") != "DADO_PESSOAL":
+            return None
+        if not self.leitor.ativo:
+            return Leitura("c")
+        if not admin:
+            return None
+        return self.leitor.ler(_dt(p.get("desde")))
+
+    def _fecho(self) -> str:
+        return FECHO_LIDO if self.leitor.ativo else FECHO_MANUAL
+
     def retomar(self, recado: str, perfil: str, agora_: datetime | None = None) -> str:
         agora_ = agora_ or agora()
         with self._tranca():
             e = self._ler(agora_)
+            self._gravar(e)
             p = e["pausado"]
-            if not p:
-                self._gravar(e)
-                raise ErroVisitas(409, {"erro": "A nuvem não está pausada."})
-            recado = (recado or "").strip()
-            if p["codigo"] == "DADO_PESSOAL" and not RE_RECADO.match(recado):    # RN-VIS-007
-                self._gravar(e)
+        if not p:
+            raise ErroVisitas(409, {"erro": NAO_PAUSADA})
+        recado = (recado or "").strip()
+        origem = ""
+        if p["codigo"] == "DADO_PESSOAL":                           # RN-VIS-007
+            if self.leitor.ativo:                                   # com o token: o id da tela, conferido pelo arquivo dele (fora da trava: é rede)
+                est = self.leitor.conferir(recado, _dt(p.get("desde")))
+                if est.estado != "a":
+                    raise ErroVisitas(409, {"erro": RECADO_NAO_LEU if est.estado == "d" else RECADO_FALTA})
+                origem = "lido"
+            elif not RE_RECADO.match(recado):
                 raise ErroVisitas(400, {"erro": "Informe o recado do Alexandre que autoriza (R-AAAAMMDD-HHMMSS-alexandre)."})
+            else:
+                origem = "manual"
+        with self._tranca():
+            e = self._ler(agora_)
+            if not e["pausado"]:
+                self._gravar(e)
+                raise ErroVisitas(409, {"erro": NAO_PAUSADA})
+            if e["pausado"].get("desde") != p.get("desde") or e["pausado"].get("codigo") != p["codigo"]:
+                self._gravar(e)                                     # outra pausa chegou enquanto se lia: o recado pode ter deixado de passar
+                raise ErroVisitas(409, {"erro": RECADO_FALTA if origem == "lido" else PAUSA_MUDOU})
             self._acrescentar("pedidos.jsonl", {"retomar": True, "codigo": p["codigo"],
                                                 "recado": recado if p["codigo"] == "DADO_PESSOAL" else "",
+                                                **({"origem": origem} if origem else {}),
                                                 "perfil": perfil, "em": iso(agora_)})
             e["pausado"] = None
             e["falhas_seguidas"] = {"fase": None, "n": 0}
@@ -1335,19 +1373,19 @@ class Visitas:
                 yield r
 
     @staticmethod
-    def _com_texto(r: dict) -> dict:
-        return {**r, "texto": texto_do_codigo(r["codigo"], r), "situacao": SITUACAO.get(r.get("status"), "Erro"),
+    def _com_texto(r: dict, fecho: str) -> dict:
+        return {**r, "texto": texto_do_codigo(r["codigo"], {**r, "fecho": fecho}), "situacao": SITUACAO.get(r.get("status"), "Erro"),
                 "quando": dia_hora(r.get("em"))}
 
     def _ultima_real(self) -> dict | None:
         """A última rodada de verdade (com texto e situação): o pedido que saiu sem dia a baixar não conta."""
-        return next((self._com_texto(r) for r in self._linhas_rodadas() if not _pedido_sem_dia(r)), None)
+        return next((self._com_texto(r, self._fecho()) for r in self._linhas_rodadas() if not _pedido_sem_dia(r)), None)
 
     @staticmethod
-    def _linha_do_historico(r: dict) -> dict:
+    def _linha_do_historico(r: dict, fecho: str) -> dict:
         """Uma linha das Últimas rodadas. O diagnóstico usa o selo neutro e "Sem problema" ou "Falhou no passo N" (o código
         para o suporte fica só no passo do bloco Diagnóstico)."""
-        linha = {**Visitas._com_texto(r), "sem_dia": _pedido_sem_dia(r), "msg_pedido": "", "diag": r.get("motivo") == "diagnostico",
+        linha = {**Visitas._com_texto(r, fecho), "sem_dia": _pedido_sem_dia(r), "msg_pedido": "", "diag": r.get("motivo") == "diagnostico",
                  "selo_cls": {"ok": "selo-ok", "parcial": "selo-atencao"}.get(r.get("status"), "selo-erro"),
                  "cod": "" if (r.get("status") == "ok" or r.get("motivo") == "diagnostico") else codigo_para_suporte(r["codigo"], r.get("fase"))}
         if linha["diag"]:
@@ -1364,27 +1402,30 @@ class Visitas:
         for r in (todas if todas is not None else self._linhas_rodadas()):
             if any(r is x for x in (fora or ())):
                 continue
-            out.append(self._linha_do_historico(r))
+            out.append(self._linha_do_historico(r, self._fecho()))
             if len(out) >= n:
                 break
         return out
 
-    def tela(self, agora_: datetime | None = None) -> dict:
+    def tela(self, agora_: datetime | None = None, admin: bool = False) -> dict:
         """O que a tela "Atualizar visitas" mostra (nada de dado pessoal). Um leitor do `rodadas.jsonl`; o estado vem de
-        `estado_da_tela` (função pura, RN-VIS-010)."""
+        `estado_da_tela` (função pura, RN-VIS-010). `admin`: só ele faz o site ler o recado de retomada no GitHub (T-0066)."""
         agora_ = agora_ or agora()
         with self._tranca():
             e = self._ler(agora_)
             self._gravar(e)
         todas = list(self._linhas_rodadas())
-        est = estado_da_tela(e, todas, agora_)
+        est = estado_da_tela(e, todas, agora_, self._fecho())
+        ret = self._retomar_na_tela(e, admin)
+        if ret:                                                     # na barra só um porquê: o do recado vem na frente do teste/aviso do diagnóstico
+            est["diag"] = {**est["diag"], "porque": ret["nota"] or est["diag"]["porque"]}
         rod = self.rodadas(todas=todas, fora=est["no_bloco"])
         primeira_real = next((i for i, r in enumerate(rod) if not r["sem_dia"] and not r["diag"]), None)   # a que a pausa/barra marca
         de, ate = periodo_padrao(juntar_baixado(e["indice"], e["pc"]), agora_.date())
         return {"e": e, "rodadas": rod, "login_barrado": barrado_hoje(e, agora_), "primeira_real": primeira_real,
                 "logins": _total_hoje(e), "logins_max": LOGINS_DIA_MAX, **est,
                 "a_importar": [{"hora": hhmm_h(_dt(x.get("baixado_em"))), "dia": x["dia"]} for x in self._pendentes()],
-                "pausa_texto": self._texto_pausa(e, todas),
+                "pausa_texto": self._texto_pausa(e, todas), "retomar": ret,
                 "padrao": {"de": de, "ate": ate}, "de_iso": dia_iso(de), "ate_iso": dia_iso(ate), "hoje_iso": agora_.strftime("%Y-%m-%d"),
                 "atualiza_s": ATUALIZA_S}
 
@@ -1403,6 +1444,21 @@ class Visitas:
                 return r
         return {}
 
+    def _retomar_na_tela(self, e: dict, admin: bool) -> dict | None:
+        """O que a barra do bloco Diagnóstico mostra do Retomar (sem regra no template): `ativo`, `campo` (o campo manual do estado c),
+        `recado` (o id do estado a, para o input escondido) e a `nota` (a frase única). None = sem pausa."""
+        p = e["pausado"]
+        if not p:
+            return None
+        r = self._retomada(p, admin)
+        if r is None:
+            return {"ativo": True, "campo": False, "recado": "", "nota": ""}
+        if r.estado == "c":
+            return {"ativo": True, "campo": True, "recado": "", "nota": ""}
+        if r.estado == "a":
+            return {"ativo": True, "campo": False, "recado": r.recado, "nota": RECADO_ACHADO.format(quando=dia_hora(r.quando))}
+        return {"ativo": False, "campo": False, "recado": "", "nota": RECADO_NAO_LEU if r.estado == "d" else RECADO_FALTA}
+
     def _texto_pausa(self, e: dict, rod: list[dict]) -> str:
         p = e["pausado"]
         if not p:
@@ -1411,7 +1467,7 @@ class Visitas:
         return texto_do_codigo(p["codigo"], {"em": p["desde"], "fase": e["falhas_seguidas"].get("fase"),
                                              "achados": ref.get("achados"),
                                              "dias_faltando": ref.get("dias_faltando"), "dias": ref.get("dias"),
-                                             "dia": ref.get("dia")})
+                                             "dia": ref.get("dia"), "fecho": self._fecho()})
 
     def saude(self, agora_: datetime | None = None) -> dict:
         """Bloco `visitas` do /saude: estado sem dado sensível (contrato §4.5)."""

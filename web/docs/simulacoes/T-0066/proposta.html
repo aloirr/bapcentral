@@ -1,0 +1,25 @@
+<!-- T-0066 (3ª rodada): o desenho. Só o que muda na tela real (visitas.html) com a pausa DADO_PESSOAL e o token de leitura. CSS novo: zero.
+     tirar.js troca os pedaços marcados com data-troca: "aviso-fim" = o final da frase da pausa; "diag-recado" e "diag-barra" = o conteúdo dos slots do bloco Diagnóstico;
+     "topo-erro" (não usado: o cenário e saiu). A barra é sempre: Retomar · Rodar diagnóstico · um porquê só.
+     O input escondido `recado` (form="f-retomar") vai DENTRO do slot diag-barra: assim a atualização automática o troca junto com a nota (id mostrado = id enviado). -->
+
+<!-- A · o recado de retomada foi achado: Retomar ativo; a nota diz qual recado (só a data e a hora; o id completo vai ao pedidos.jsonl) -->
+<template id="a-recado-achado">
+<div data-troca="aviso-fim">o admin retoma aqui quando o Alexandre autorizar.</div>
+<div data-troca="diag-recado"></div>
+<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal">Retomar</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button><input type="hidden" name="recado" form="f-retomar" value="R-20261130-131803-alexandre"><span class="vz-nota">Autorizado pelo recado de 30/11 13h18.</span></div>
+</template>
+
+<!-- B · nenhum recado de retomada depois do início da pausa: Retomar apagado; o porquê diz o que escrever, a partir de quando (a tela relê sozinha em até 1 min; o estado "muitos recados" usa a mesma nota) -->
+<template id="b-sem-recado">
+<div data-troca="aviso-fim">o admin retoma aqui quando o Alexandre autorizar.</div>
+<div data-troca="diag-recado"></div>
+<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal" disabled>Retomar</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button><span class="vz-nota">Falta recado do Alexandre com “retomar as visitas” no assunto, depois da pausa.</span></div>
+</template>
+
+<!-- D · o GitHub não respondeu (ou um recado não pôde ser lido): o mesmo desenho do B; a tela tenta de novo sozinha (a atualização de 20 s já diz que atualiza sozinha) -->
+<template id="d-leitura-falhou">
+<div data-troca="aviso-fim">o admin retoma aqui quando o Alexandre autorizar.</div>
+<div data-troca="diag-recado"></div>
+<div data-troca="diag-barra"><button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal" disabled>Retomar</button><button id="bt-diag" type="submit" form="f-diag" class="bt-neutro" disabled>Rodar diagnóstico</button><span class="vz-nota">Não deu para ler os recados agora.</span></div>
+</template>

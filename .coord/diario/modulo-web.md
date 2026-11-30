@@ -16,3 +16,7 @@
 2026-11-30 — T-0064 — 4ª rodada da simulação (corretor-redundancias): quando no selo, Agora só com o que falta, histórico sem o diagnóstico do bloco, passos sem descrição repetida
 2026-11-30 — T-0064 — 5ª rodada da simulação (reteste de UX e redundâncias): selo Rodando, notas do Período, descrição nos 6 passos, f em selo-erro
 2026-11-30 — T-0064 — diagnóstico das visitas passo a passo implementado (web 0.19.0): estado_da_tela pura, Agora/Período/Diagnóstico em 6 passos, atualização automática de 20 s, botões do Período apagados com rodada/diagnóstico, testes RN-VIS-010 e PNGs da tela real
+2026-11-30 — T-0066 — simulação do Retomar com o recado lido pelo site (a achado, b sem recado, c sem token = tela de hoje, d leitura falhou; botão Ler de novo; desenho técnico no LEIA)
+2026-11-30 — T-0066 — 2ª rodada da simulação do Retomar: sem botão Ler de novo (releitura automática de 1 min), nota única na barra, regra do assunto, novo estado e-recado-mudou
+2026-11-30 — T-0066 — 3ª rodada da simulação do Retomar: sai o cenário e (recado imutável, sem 409 por recado novo), notas curtas do b e do d, estado f junto ao b, pergunta sobre o 'não retomar' posterior
+2026-11-30 — T-0066 — o Retomar da pausa DADO_PESSOAL lê o recado do Alexandre no GitHub (recados.py, token de leitura, estados a/b/c/d, cache de 60 s); sem saída pelo PC nas frases; web 0.20.0; testes novos em test_T0066_retomar_recado.py
