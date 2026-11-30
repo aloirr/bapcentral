@@ -1,4 +1,4 @@
-# Contrato das visitas na nuvem — v1.2 (T-0045, ADR 0004)
+# Contrato das visitas na nuvem — v1.3 (T-0045 e T-0063, ADR 0004)
 
 - **Dono:** engenheiro-software. **Escrito em:** 27/11/2026; revisado no PR #137, antes do merge e de qualquer consumidor.
 - **Papel:** este contrato diz **como** (rotas, corpos, constantes, códigos, textos). O **porquê** e as decisões D1 a D5 estão na ADR 0004 (§0). A ordem de publicação está na ADR 0004, §9.
@@ -13,6 +13,7 @@
   - v1 (27/11/2026, PR #137): primeira versão;
   - v1.1 (PR #149): empate da nuvem, conferência no site, códigos e formatos;
   - v1.2 (lote 2 da T-0045): `JANELA` até 21h59 inclusive (§2); `login_barrado`, sem 2º login no mesmo dia depois de login recusado (RN-VIS-005: §3.1, §3.2, §4.5, §5, §7); pedido sem dia a baixar sai da fila com `NADA_A_FAZER` (§3.1, §4.5, §5, §7), que passa a aparecer na lista de rodadas (§5). Só chave, resposta e linha novas: pede aviso aos consumidores (pelo gerente-projetos).
+  - v1.3 (30/11/2026, T-0063): **agenda sempre ligada** (RN-VIS-009; ADR 0004, §3.1, nota de 30/11/2026). Sai o campo `agenda` do `trabalho` (§3.1), do `estado.json` (§7) e do `/saude` (§4.5); sai a rota `POST /visitas/agenda` (§4.5); o passo 5 do `deve_rodar` só exige o diagnóstico `ok`; `fechados_pc_em` fica só informativo. Tirar chave e rota seria v2 pela regra acima; fica em v1.3 porque nenhum consumidor quebra: o cron ignora um `agenda` que ainda venha, o robô do PC não lia esse campo, e a rota e a tela saíram juntas, no mesmo lote da web (0.18.1). A decisão está na nota da ADR 0004; o aviso aos consumidores vai pelo gerente-projetos.
 
 ## 1. Variáveis de ambiente (só os nomes; nenhum valor aqui)
 
@@ -81,7 +82,6 @@ Regras comuns:
 
 ```json
 {"versao": 1, "agora": "2026-11-27T06:00:04-04:00",
- "agenda": "desligada",
  "diagnostico": {"estado": "pendente", "em": null, "codigo": null},
  "pausado": null,
  "login_barrado": null,
@@ -99,7 +99,6 @@ Regras comuns:
 
 | Chave | Tipo | Regra |
 |---|---|---|
-| `agenda` | `"desligada"` ou `"ligada"` | começa `desligada`. Só o admin liga, e só com diagnóstico `ok` (§6) **e** `fechados_pc_em` nas últimas 24 h (o robô do PC novo no ar, §4.3) |
 | `diagnostico.estado` | `"pendente"`, `"ok"` ou `"falhou"` | começa `pendente`. O admin pode pedir de novo (volta a `pendente`) |
 | `pausado` | `null` ou `{"codigo": str, "desde": iso}` | RN-VIS-005 e RN-VIS-007. Com pausa, o cron só sai |
 | `login_barrado` | `null` ou `{"dia": "AAAAMMDD", "codigo": str}` | RN-VIS-005: login recusado, sem 2º login no mesmo dia de Manaus. O site grava quando o `fim` traz `MAXIMA_SENHA`, `MAXIMA_CONFIRMACAO`, `MAXIMA_CAPTCHA` ou `MAXIMA_BLOQUEIO`, ou quando a concessão vence (`RODADA_INTERROMPIDA`) com a fase da rodada `null` ou `login` (login não confirmado). `dia` = o dia de Manaus do início da concessão; `codigo` = o do `fim` ou `RODADA_INTERROMPIDA`. Vale só enquanto `dia == hoje`: no dia seguinte volta sozinho, sem clique |
@@ -107,7 +106,7 @@ Regras comuns:
 | `indice` | `{AAAAMMDD: {...}}` | **o índice único** dos dias baixados nos últimos `FECHADOS_PC_DIAS` dias, pela nuvem (lote importado) ou pelo PC (`fechados_pc`, §4.3). `baixado_em` = o maior dos dois (`visitas_nucleo.juntar_baixado`, RN-VIS-002); `origem` = de quem é esse maior. **No empate de hora, vale a nuvem** (`origem: "nuvem"`). A web tem um espelho mínimo dessa função (`web/app/visitas.juntar_baixado`), porque o Render publica só `web/`; um teste de paridade na raiz (`tests/`) confere que as duas dão o mesmo resultado, com empate incluído. `erros_vendedor` e `refeito` só valem para `origem: "nuvem"` |
 | `tentativas_hoje` | objeto | as concessões dadas hoje (Manaus), por motivo: `n`, `ultima_em` e o `codigo` do `fim` (ou `RODADA_INTERROMPIDA`). O site zera quando o `dia` muda (RN-VIS-008) |
 | `falhas_seguidas` | objeto | as rodadas seguidas que terminaram em `TELA_MUDOU` na mesma fase |
-| `fechados_pc_em` | `null` ou iso | o último `fechados_pc` recebido do robô do PC |
+| `fechados_pc_em` | `null` ou iso | o último `fechados_pc` recebido do robô do PC. **Só informativo** (v1.3): não condiciona a agenda nem o pedido (RN-VIS-009) |
 | `rodada_ativa` | `null` ou `{"id", "vence_em"}` | a concessão em vigor. No disco (§7), o site guarda também `inicio` (a hora da concessão) e `fase` (a do último `progresso`); é deles que saem o `login_barrado.dia` e a regra da `RODADA_INTERROMPIDA` na fase `login` |
 
 O cron decide com a função pura `deve_rodar(agora, trabalho) -> Motivo | None` (`nuvem/visitas/agenda.py`), nesta ordem:
@@ -115,7 +114,7 @@ O cron decide com a função pura `deve_rodar(agora, trabalho) -> Motivo | None`
 2. fora da `JANELA` (`06:00:00 <= hora < 22:00:00`) → `None`;
 3. `tentativas_hoje.total >= LOGINS_DIA_MAX` → `None` (a tela mostra `TETO_DIA`);
 4. `diagnostico.estado == "pendente"` e `diagnostico` abaixo do teto → `"diagnostico"`;
-5. `agenda == "desligada"` ou `diagnostico.estado != "ok"` → `None` (o pedido do botão também espera; a agenda ligada só volta a rodar com o diagnóstico limpo);
+5. `diagnostico.estado != "ok"` → `None` (o pedido do botão e a agenda esperam o diagnóstico limpo). A agenda é sempre ligada (RN-VIS-009): o cron ignora um `agenda` que ainda venha no `trabalho` (ausente, `"ligada"` ou `"desligada"` dão o mesmo resultado);
 6. `pedido`, com `pedido.rodadas < PEDIDO_MAX_RODADAS`, `pedido` abaixo do teto e dia a baixar (`agenda.dias_da_rodada("pedido", ...)` não vazio) → `"pedido"`;
 7. ontem não fechado no `indice` e `agenda` abaixo do teto:
    - `n == 0` e `agora >= AGENDA_HORA` → `"agenda"`;
@@ -287,13 +286,13 @@ O Excel que a Máxima entrega **nunca sai do contêiner**. Para cada Excel, o cr
 
 | Rota | Perfis | O quê |
 |---|---|---|
-| `GET /visitas/atualizar` | todos os que veem o Farol de Visita | estado (agenda, pausa, rodada em andamento, `TETO_DIA`), lotes à espera do PC ("Baixado às HHhMM · esperando o PC importar") e as 10 últimas rodadas (código e texto do §5; a mais recente em destaque, no topo) |
+| `GET /visitas/atualizar` | todos os que veem o Farol de Visita | estado (pausa, rodada em andamento, `TETO_DIA`), lotes à espera do PC ("Baixado às HHhMM · esperando o PC importar") e as 10 últimas rodadas (código e texto do §5; a mais recente em destaque, no topo) |
 | `POST /visitas/atualizar` `{de, ate}` | `admin`, `gerente` (D3) | grava o pedido. Padrão: os dias abertos no `indice` até hoje; no máximo 7. Ordem: pedido já na fila (409) → pausa (409) → login barrado hoje (409, `TRAVADO["login"]`) → sem dia a baixar. **Sem dia a baixar** (todos fechados): o pedido não entra na fila; o site registra o pedido no `pedidos.jsonl`, grava a linha `NADA_A_FAZER` (com `de` e `ate`) no `rodadas.jsonl` (§7) e responde `pedido_em_dia(de, ate)` |
 | `POST /visitas/refazer` `{de, ate}` | `admin` | o mesmo, com `refazer: true` (baixa de novo dia fechado) |
 | `POST /visitas/retomar` `{recado?}` | `admin` | tira a pausa (RN-VIS-005). Com `pausado.codigo == "DADO_PESSOAL"` (RN-VIS-007): pede `recado` (`^R-\d{8}-\d{6}-alexandre$`; sem ele, 400), grava no `pedidos.jsonl` e volta o `diagnostico` a `pendente`. O site não confere o recado (ADR 0004, §6) |
 | `POST /visitas/diagnostico` | `admin` | volta o diagnóstico a `pendente`. Com `login_barrado.dia == hoje`, continua aceito, com a mesma resposta |
-| `POST /visitas/agenda` `{ligar}` | `admin` | liga ou desliga a agenda. Ligar só nas condições do §3.1 |
 
+- **`POST /visitas/agenda` removida na v1.3** (RN-VIS-009): a agenda é sempre ligada, sem interruptor. A rota não existe mais.
 - Os outros perfis recebem 403, com teste por perfil.
 - **Login barrado hoje (RN-VIS-005, §3.1):** com `login_barrado.dia == hoje`, o "Retomar" e o "Pedir diagnóstico" continuam aceitos (a pausa e o "Retomar" não mudam). O que trava na tela naquele dia é o botão do pedido (409 acima). Com pausa e login barrado ao mesmo tempo, a tela mostra a pausa; a faixa do login barrado aparece depois do "Retomar". Os textos são constantes de `web/app/visitas.py` (a fonte única; aqui só os nomes):
   - faixa da tela: `LOGIN_BARRADO_TEXTO`;
@@ -301,7 +300,7 @@ O Excel que a Máxima entrega **nunca sai do contêiner**. Para cada Excel, o cr
   - pedido sem dia, com o período: `pedido_em_dia(de, ate)`.
 - **"Situação" da tela e `/saude`:** a linha `NADA_A_FAZER` do pedido sem dia não conta; vale a última rodada real.
 - **Pedido sem dia a baixar:** a regra dos dias é a do cron, `agenda.dias_da_rodada("pedido", ...)` (com `refazer` e `PEDIDO_MAX_DIAS`), espelhada na web como o `juntar_baixado` (§3.1), com teste de paridade na raiz (`tests/`). Além do `POST` acima, **na leitura do estado, sem `rodada_ativa`**, o pedido da fila que ficou sem dia (ex.: o PC fechou os dias depois do pedido) sai do mesmo jeito, com a linha `NADA_A_FAZER` (com `de` e `ate`). Nenhum dos dois gasta login nem conta em `tentativas_hoje`.
-- `/saude` ganha `visitas: {"agenda", "diagnostico", "ultima_rodada", "codigo", "pausado", "rodada_ativa", "fase", "lotes_a_importar", "tentativas_hoje"}` (`tentativas_hoje` = só o `total`), sem dado pessoal. É a única rota de estado: o PC também lê aqui.
+- `/saude` ganha `visitas: {"diagnostico", "ultima_rodada", "codigo", "pausado", "rodada_ativa", "fase", "lotes_a_importar", "tentativas_hoje"}` (`tentativas_hoje` = só o `total`), sem dado pessoal (a chave `agenda` saiu na v1.3). É a única rota de estado: o PC também lê aqui.
 - **Aviso do botão do PC**, quando `/saude.visitas.rodada_ativa`: "O site está baixando agora; baixar aqui também pode derrubar a sessão da Máxima. Continuar?"
 
 ## 5. Códigos de erro (D5: sem print de tela, só o código)
@@ -361,9 +360,9 @@ A nuvem **não tira print** em nenhum caso. O código e a fase bastam; a investi
   - texto de bloqueio ou HTTP 403 → `MAXIMA_BLOQUEIO`;
   - saiu do `/login` → `None` (segue).
 - **Nunca** tenta resolver captcha, nunca repete o login, nunca espera um humano. Fecha o navegador, manda o `fim` e sai. O site grava o `login_barrado` (§3.1): nenhum outro login da nuvem no mesmo dia de Manaus.
-- Se o diagnóstico (§6) der `MAXIMA_CONFIRMACAO`, `MAXIMA_CAPTCHA`, `MAXIMA_BLOQUEIO` ou `DADO_PESSOAL`, a agenda não é ligada (as saídas estão na ADR 0004, §6).
+- Se o diagnóstico (§6) der `MAXIMA_CONFIRMACAO`, `MAXIMA_CAPTCHA`, `MAXIMA_BLOQUEIO` ou `DADO_PESSOAL`, o diagnóstico não fica `ok` e o cron não segue: nem a agenda nem o pedido rodam (§3.1, passo 5; as saídas estão na ADR 0004, §6).
 
-## 6. Diagnóstico (antes de ligar a agenda)
+## 6. Diagnóstico (antes da primeira rodada)
 
 - **Quando:** na primeira volta do cron com as variáveis presentes e `diagnostico.estado == "pendente"`. O admin pode pedir de novo pela tela (teto de `TENTATIVAS_DIA`).
 - **O quê:** login, maxGestão, filtros e **ontem** com **2 vendedores**, até `DIAGNOSTICO_MAX_MIN`, e o filtro do §3.6 nos 2 Excel. **Não manda lote** (nenhum dado sai do contêiner).
@@ -377,14 +376,14 @@ A nuvem **não tira print** em nenhum caso. O código e a fase bastam; a investi
 
   - `fonte_pico`: de onde veio o `pico_mb` do `fim` (`cgroup`, `cgroup_v1` ou `indisponivel`).
   - `espelho`: as `colunas_fora` e os `limpos` do `filtrar_espelho` (§3.6) nos 2 Excel, somados. Os achados vão só no `achados` do `fim` (§3.5), e com eles o `codigo` é `DADO_PESSOAL`.
-- **Resultado:** uma linha `DIAGNOSTICO codigo=... pico_mb=... login_s=... vendedor_s=... colunas_fora=<n> limpos=<n> achados=<n>` no log do Render e o mesmo na tela do admin. Com `OK`, o `diagnostico.estado` vira `ok`; a agenda continua `desligada` até o admin ligar, depois do "ok" do Alexandre.
+- **Resultado:** uma linha `DIAGNOSTICO codigo=... pico_mb=... login_s=... vendedor_s=... colunas_fora=<n> limpos=<n> achados=<n>` no log do Render e o mesmo na tela do admin. Com `OK`, o `diagnostico.estado` vira `ok`, e a agenda e o pedido seguem na volta seguinte (§3.1, passo 5). Com outro código, o diagnóstico não fica `ok` e o cron não segue até um diagnóstico novo dar `OK`.
 - **Antes do "ok":** o Alexandre confere no painel do Render a duração de 3 voltas **sem trabalho** (a conta de custo da ADR 0004, §3.3, supõe 30 s cada).
 
 ## 7. Disco do site (`/var/data/visitas/`)
 
 | Arquivo | Regra |
 |---|---|
-| `estado.json` | `agenda`, `diagnostico`, `pausado`, `login_barrado` (no disco `{"dia", "codigo", "em"}`; o `trabalho` leva só `dia` e `codigo`), `pedido`, `rodada_ativa`, `falhas_seguidas`, `indice`, `tentativas_hoje`, `fechados_pc_em`. Gravação atômica |
+| `estado.json` | `diagnostico`, `pausado`, `login_barrado` (no disco `{"dia", "codigo", "em"}`; o `trabalho` leva só `dia` e `codigo`), `pedido`, `rodada_ativa`, `falhas_seguidas`, `indice`, `tentativas_hoje`, `fechados_pc_em`. Gravação atômica. Um estado antigo com `agenda` é lido ignorando a chave, que some na primeira gravação (v1.3, RN-VIS-009) |
 | `lotes/` | o armazém da `edicoes.Fila` (`epoca`, `seq`, linhas só de acréscimo) e os corpos `<seq>.json.gz` do §3.4. Os corpos saem pela `LOTE_GUARDA_DIAS`; o não confirmado sai com aviso no `/saude` |
 | `pedidos.jsonl` | só acréscimo: `{id, de, ate, refazer, perfil, em}` e os "Retomar" (`{retomar, codigo, recado, perfil, em}`); perfil, nunca o usuário |
 | `rodadas.jsonl` | só acréscimo: o `fim` de cada rodada, mais `RODADA_INTERROMPIDA` e o `NADA_A_FAZER` do pedido sem dia (§4.5: `codigo: "NADA_A_FAZER"`, `motivo: "pedido"`, `dias: []`, `de`, `ate`, o id `P...` do pedido) |
