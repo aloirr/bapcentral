@@ -106,10 +106,10 @@ def cenario(nome):
                        {"fase": "filtros", "n": 1}), [DIAG_ANTIGO, *AGENDAS, novo])
     if nome == "e-fila-sem-rodada":       # diagnóstico pedido, nada rodando: o cron pega em até 10 min
         return estado(PENDENTE, None, None, 1, AGENDA_N), [DIAG_ANTIGO, *AGENDAS]
-    if nome == "f-limite-2-de-2":         # 2 diagnósticos de hoje sem "sem problema" e um 3º pedido: não roda mais hoje
-        falhas = [rodada("R20261130T113000", "diagnostico", "MAXIMA_FORA", em(0, 11, 30), [ymd(-1)], status="erro", fase="maxgestao", duracao=12, pico=410),
-                  rodada("R20261130T115500", "diagnostico", "MAXIMA_FORA", em(0, 11, 58), [ymd(-1)], status="erro", fase="maxgestao", duracao=12, pico=410)]
-        pm = {**AGENDA_N, "diagnostico": {"n": 2, "ultima_em": em(0, 11, 55), "codigo": "MAXIMA_FORA"}}
+    if nome == "f-limite-2-de-2":         # 2 diagnósticos de hoje (ERRO_INTERNO no passo 3: não pausa) sem "sem problema" e um 3º pedido: não roda mais hoje
+        falhas = [rodada("R20261130T113000", "diagnostico", "ERRO_INTERNO", em(0, 11, 30), [ymd(-1)], status="erro", fase="filtros", duracao=21, pico=640),
+                  rodada("R20261130T115500", "diagnostico", "ERRO_INTERNO", em(0, 11, 58), [ymd(-1)], status="erro", fase="filtros", duracao=21, pico=640)]
+        pm = {**AGENDA_N, "diagnostico": {"n": 2, "ultima_em": em(0, 11, 55), "codigo": "ERRO_INTERNO"}}
         return estado(PENDENTE, None, None, 3, pm), [DIAG_ANTIGO, *AGENDAS, *falhas]
     if nome == "g-agenda":                # a agenda de ontem rodando (o diagnóstico de 11h30 deu "sem problema")
         ativa = {"id": "R20261130T114200", "vence_em": FUTURO, "motivo": "agenda", "dias": [ymd(-1)], "fase": "grade",
