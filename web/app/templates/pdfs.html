@@ -14,7 +14,7 @@
 
 <div class="pdfs-grade">{% for i in itens %}<div class="pdf-cartao"><b>{{ i.rotulo }}</b><a href="/farol/vc_meta/pdfs/{{ i.id }}.pdf" title="{{ i.kb }} KB">Baixar PDF</a></div>{% endfor %}</div>
 <div class="bc3-sub"><div class="bc3-acoes bc3-acoes-meta" role="group" aria-label="Gerar">
-  {% if pode_enviar %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente, envio_rotulo) }}{% endif %}
+  {% if pode_enviar %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente, rotulo) }}{% endif %}
   <a class="bc3-bt" href="/farol/vc_meta/pdfs.zip">Baixar todos (.zip)</a>
   <a class="bc3-bt" href="/farol/vc_meta">Voltar ao farol</a>
 </div></div>

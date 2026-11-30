@@ -602,7 +602,7 @@ def criar_app() -> FastAPI:
         return pagina(request, "pdfs.html", farol_nome=render.FAROIS["vc_meta"][0], rid="vc_meta",
                       itens=[{"id": i["id"], "rotulo": i["rotulo"], "kb": max(1, round(i["bytes"] / 1024))} for i in (d or {}).get("itens", [])],
                       rotulo=(d or {}).get("rotulo", ""), envio_texto=texto_envio(an.get("envio")),
-                      envio_pendente=bool(pedido_pendente(mes_do_farol())), envio_n=len(d["itens"]), envio_rotulo=d["rotulo"], pode_enviar="envio" in an)
+                      envio_pendente=bool(pedido_pendente(mes_do_farol())), envio_n=len(d["itens"]), pode_enviar="envio" in an)
 
     @app.get("/farol/vc_meta/pdfs.zip")
     async def pdfs_zip(request: Request):
