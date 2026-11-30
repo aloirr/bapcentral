@@ -636,7 +636,6 @@ def test_UX_pausa_desabilita_o_botao_e_escreve_o_motivo_uma_vez(v, admin, relogi
     assert t.count("A Máxima pediu uma confirmação") == 1                      # a frase fica só na caixa vermelha
     assert "Pausou" in t and "motivo acima" not in t and t.count(">Retomar<") == 1
     assert re.search(r'<button id="bt-atualizar" type="submit" class="bt-neutro" disabled>Atualizar visitas', t)
-    assert '<span class="vz-nota">' + visitas.TRAVADO["pausado"] + "</span>" in t.split('data-vz="periodo-barra"')[1]       # o porquê, à vista
     assert t.count('class="bt-principal"') == 1                                               # só o Retomar é principal
     assert "Código para o suporte: MAXIMA_CONFIRMACAO" in t and "Situação" in t
     assert "Pausado desde" not in t and t.count("Desde ") == 1                                 # a pausa não se repete (RD-0125)
@@ -666,19 +665,6 @@ def test_UX_link_e_item_do_menu_so_para_admin_e_gerente(v, admin):
     assert "Atualizar visitas" in nav("gerente") and "Atualizar visitas" not in nav("vendas")
     ativo = ger.get("/visitas/atualizar").text
     assert re.search(r'<a href="/visitas/atualizar" class="on" aria-current="page">Atualizar visitas', ativo)
-
-
-def test_tela_do_admin_mostra_o_diagnostico_com_contagens_sem_nome_de_coluna(v, admin, relogio):
-    medidas = {"tempos_s": {"login": 21.4, "maxgestao": 9.8, "filtros": 30.2, "vendedor": [44.0, 51.3]}, "fonte_pico": "cgroup",
-               "chromium": "x", "espelho": {"colunas_fora": ["KM DIST", "BONIF", "OBSERVACAO"], "limpos": {"CLIENTE": 3, "JUSTIFICATIVA": 1}}}
-    rodada_e_fim(v, relogio, "diagnostico", "OK", pico_mb=618.0, medidas=medidas, duracao_s=180)
-    t = admin.get("/visitas/atualizar").text
-    for esperado in ("Levou 21 s", "Levou 10 s", "Levou 30 s", "Levou 44 s e 51 s (um por vendedor)", "Nenhum", "Duração 3 min",
-                     "Memória 618 MB", "limite 15 min", "limite 1.600 MB", "sem problema"):
-        assert esperado in t, esperado
-    assert "KM DIST" not in t and "BONIF" not in t and "Colunas retiradas" not in t and "Células limpas" not in t     # só números
-    ger = logar(v, admin, "ger.sete", "gerente")
-    assert "Levou 21 s" not in ger.get("/visitas/atualizar").text           # o diagnóstico é do admin
 
 
 def test_textos_com_acao_e_sem_jargao():
@@ -779,7 +765,7 @@ def test_RN_VIS_005_o_botao_do_pedido_fica_travado_e_a_tela_explica(v, admin, re
     csrf = token_form(admin, "/visitas/atualizar")
     admin.post("/visitas/retomar", data={"csrf": csrf})
     t = visitas.Visitas(v.app_dados).tela(relogio["t"])
-    assert t["pode_apertar"] is False and t["motivo_travado"] == visitas.TRAVADO["login"]
+    assert t["periodo"]["travado"] is True and t["periodo"]["nota"] == visitas.TRAVADO["login"]
     pag = admin.get("/visitas/atualizar").text
     assert visitas.TRAVADO["login"] in pag and visitas.LOGIN_BARRADO_TEXTO in pag and "programa do PC (BAP Tools)" in pag
     assert "recusou" not in pag.split("Últimas rodadas")[0]            # a faixa é neutra (vale também para a rodada parada no login)
@@ -787,7 +773,7 @@ def test_RN_VIS_005_o_botao_do_pedido_fica_travado_e_a_tela_explica(v, admin, re
     x = admin.post("/visitas/atualizar", data={"csrf": csrf, "de": "2026-11-26", "ate": "2026-11-27"}, follow_redirects=True)
     assert visitas.TRAVADO["login"] in x.text and trab(v)["pedido"] is None
     relogio["t"] += timedelta(days=1)
-    assert visitas.Visitas(v.app_dados).tela(relogio["t"])["pode_apertar"] is True
+    assert visitas.Visitas(v.app_dados).tela(relogio["t"])["periodo"]["travado"] is False
 
 
 def test_RN_VIS_005_fim_perdido_na_fase_login_vence_e_nao_ha_novo_login_as_06h30(v, relogio):

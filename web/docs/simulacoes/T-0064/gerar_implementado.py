@@ -25,8 +25,8 @@ def tirar(nome):
     e, linhas = ns["cenario"](nome)
     (ns["PASTA"] / "estado.json").write_text(json.dumps(e), encoding="utf-8")
     (ns["PASTA"] / "rodadas.jsonl").write_text("".join(json.dumps(r) + "\n" for r in linhas), encoding="utf-8")
-    env = {**os.environ, "NODE_PATH": "/opt/node-tools/node_modules", "BASE": ns["U"], "SAIDA": str(AQUI), "NOME": "implementado-" + nome}
-    subprocess.run(["node", str(AQUI / "tirar_real.js")], env=env, check=True)
+    env = {**os.environ, "NODE_PATH": "/opt/node-tools/node_modules", "BASE": ns["U"], "SAIDA": str(AQUI), "NOME": "implementado-" + nome, "REAL": "1"}
+    subprocess.run(["node", str(AQUI / "tirar.js")], env=env, check=True)
 
 
 for n in (sys.argv[1:] or ["a-na-fila", "b-rodando", "c-concluido", "d-com-problema", "e-fila-sem-rodada", "f-limite-2-de-2", "g-agenda"]):

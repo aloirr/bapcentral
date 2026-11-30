@@ -15,7 +15,7 @@
   {"rot": "Acessos à Máxima hoje", "valor": v.logins ~ " de " ~ v.logins_max}]) }}{% endblock %}
 {% block corpo %}
 {% set e = v.e %}{% set a = v.agora %}{% set p = v.periodo %}{% set d = v.diag %}
-<div class="vz{{ ' vz-adm' if admin }}"{% if v.espera %} data-atualiza="{{ v.atualiza_s }}"{% endif %}>
+<div class="vz"{% if v.espera %} data-atualiza="{{ v.atualiza_s }}"{% endif %}>
 {% if msg %}<p class="ok" role="status">{{ msg }}</p>{% endif %}
 {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
 
@@ -61,7 +61,7 @@
     {% for s in d.passos %}
     <li class="{{ {'feito': 'vz-feito', 'andando': 'vz-andando', 'falhou': 'vz-falhou'}.get(s.estado, '') }}"><span class="vz-ic" role="img" aria-label="{{ {'feito': 'feito', 'andando': 'em andamento', 'espera': 'ainda não', 'falhou': 'falhou'}[s.estado] }}">{{ {'feito': '✓', 'falhou': '✗'}.get(s.estado, '') }}</span><div><b>{{ s.n }} · {{ s.nome }}</b><span class="vz-nota">{{ s.desc }}</span>
       {%- for l in s.linhas %}<span class="{{ l.cls }}">{% for x in l.partes %}{{ x.txt }}{% if x.selo == 'ok' %} <span class="selo selo-ok">ok</span>{% elif x.selo == 'alto' %} <span class="selo selo-erro">acima</span>{% endif %}{% if x.limite %} <small>{{ x.limite }}</small>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</span>{% endfor %}
-      {%- if s.erro %}<p class="vz-erro-txt">{% if s.erro.texto %}<b>{{ s.erro.texto }}</b>{% endif %}<span class="vz-nota">{{ s.erro.codigo }}</span></p>{% endif %}</div></li>
+      {%- if s.erro %}<p class="vz-erro-txt">{% if s.erro.texto %}<b>{{ s.erro.texto }}</b>{% endif %}<span class="vz-cod">{{ s.erro.codigo }}</span></p>{% endif %}</div></li>
     {% endfor %}
   </ol>
   <div class="vz-slot" data-vz="diag-recado" data-vz-digitavel>{% if e.pausado and e.pausado.codigo == "DADO_PESSOAL" %}<label class="vz-recado">Número do recado do Alexandre <input name="recado" form="f-retomar" maxlength="40" required></label>{% endif %}</div>
@@ -95,8 +95,8 @@
       <span class="vz-quando">{{ r.quando }}</span>
       {% if r.diag %}<span class="selo selo-cinza">Diagnóstico</span>
       <span class="vz-texto">{{ r.texto }}</span>
-      {% else %}<span class="selo {{ 'selo-ok' if r.status == 'ok' else ('selo-atencao' if r.status == 'parcial' else 'selo-erro') }}">{{ 'Pausou' if pausou else r.situacao }}</span>
-      <span class="vz-texto">{{ '' if (pausou or barrou or ja_dito) else r.texto }}{% if r.status != 'ok' %}<small class="vz-cod">Código para o suporte: {{ r.codigo }}{% if r.fase and r.codigo in ('TELA_MUDOU', 'ERRO_INTERNO') %} · etapa {{ r.fase }}{% endif %}</small>{% endif %}</span>{% endif %}
+      {% else %}<span class="selo {{ r.selo_cls }}">{{ 'Pausou' if pausou else r.situacao }}</span>
+      <span class="vz-texto">{{ '' if (pausou or barrou or ja_dito) else r.texto }}{% if r.cod %}<small class="vz-cod">{{ r.cod }}</small>{% endif %}</span>{% endif %}
     </li>
     {% endfor %}
   </ul>

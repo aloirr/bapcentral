@@ -1,5 +1,5 @@
 // T-0064: entra como admin (troca a senha na 1ª vez) e tira os 2 PNGs (1366 e 390 px, páginas inteiras, escala 1).
-// `antes` = a tela real. Os outros cenários trocam o conteúdo do `.vz` pelo fragmento <template id="NOME"> de proposta.html
+// `antes` e `REAL=1` (a tela implementada, T-0064) = a tela real, sem trocar nada. Os outros cenários trocam o conteúdo do `.vz` pelo fragmento <template id="NOME"> de proposta.html
 // e acrescentam o <style> da proposta (as classes novas). Imprime a largura da rolagem e o que passou da tela (texto cortado).
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -21,10 +21,11 @@ const fs = require('fs');
     if (p.url().includes('/login')) await entrar(NOVA);
   }
   const nome = process.env.NOME, d = process.env.SAIDA;
-  const html = nome === 'antes' ? '' : fs.readFileSync(process.env.PROPOSTA, 'utf8');
+  const real = nome === 'antes' || process.env.REAL === '1';
+  const html = real ? '' : fs.readFileSync(process.env.PROPOSTA, 'utf8');
   const estilo = (html.match(/<style>([\s\S]*?)<\/style>/) || [])[1] || '';
   const frag = (html.match(new RegExp('<template id="' + nome + '">([\\s\\S]*?)</template>')) || [])[1];
-  if (nome !== 'antes' && !frag) throw new Error('sem fragmento para ' + nome);
+  if (!real && !frag) throw new Error('sem fragmento para ' + nome);
   const faixa = frag ? (frag.match(/<!--faixa:(.*?)\|(.*?)-->/) || []) : [];
   for (const [w, h, sufixo] of [[1366, 768, '1366'], [390, 844, '390']]) {
     await p.setViewportSize({ width: w, height: h });

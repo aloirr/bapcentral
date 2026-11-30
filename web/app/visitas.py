@@ -101,14 +101,16 @@ CODIGOS = {
     "ERRO_INTERNO": ("erro", f"Algo deu errado. {_PC} e avise o admin."),
 }
 STATUS_DO_CODIGO = {c: s for c, (s, _) in CODIGOS.items()}
+USE_O_PC = f"{_PC}."
 LOGIN_BARRADO_TEXTO = f"{_PC}; amanhã o site volta sozinho."          # neutro: vale também para a rodada que parou no login e para o teto de 8 logins
 # T-0064 (RN-VIS-010): um motivo, uma redação. O mesmo texto vai na nota do Período (botão apagado) e no erro 409 do servidor.
 # Ordem em `chave_travada` (contrato v1.4, §4.5): pedido na fila, pausa, login barrado, rodada ativa, diagnóstico pendente,
-# diagnóstico com problema; o teto do dia (8 acessos) só apaga o botão (o POST segue aceito).
-TRAVADO = {"pausado": "Pausado: o admin retoma antes.", "pedido": "Já há um pedido na fila.",
+# diagnóstico com problema; o teto do dia (8 acessos) só apaga o botão (o POST segue aceito). `diagnostico_teto` = pendente com os 2 testes do dia gastos.
+TRAVADO = {"pausado": "Pausado.", "pedido": "Já há um pedido na fila.",
            "login": "Sem acesso à Máxima hoje.", "teto": "Limite de hoje atingido.",
            "rodada": "Aguarde a rodada em andamento terminar.", "diagnostico": "O diagnóstico roda primeiro.",
-           "diagnostico_falhou": "Falta um diagnóstico sem problema."}
+           "diagnostico_falhou": "Falta um diagnóstico sem problema.",
+           "diagnostico_teto": "Limite de testes de hoje atingido."}
 DIAG_TESTES = f"{TENTATIVAS_DIA['diagnostico']} de {TENTATIVAS_DIA['diagnostico']} testes hoje"     # o porquê do botão "Rodar diagnóstico" no teto
 DIAG_AVISO = "Trava agenda e pedidos até passar."                                                   # B7: o aviso com o botão ativo
 DIAG_INTRO = (f"Teste de saúde do robô, sem guardar nada. Usa 1 dos {LOGINS_DIA_MAX} acessos de hoje "
@@ -116,7 +118,7 @@ DIAG_INTRO = (f"Teste de saúde do robô, sem guardar nada. Usa 1 dos {LOGINS_DI
 ATUALIZA_S = 20                                   # a tela pede o próprio estado a cada 20 s enquanto há o que esperar
 JANELA_MIN = (6 * 60, 22 * 60)                    # espelho de nuvem/visitas/agenda.JANELA: o cron fala com a Máxima das 06h00 às 21h59
 DIAGNOSTICO_MAX_MIN = 15                          # espelho de nuvem/visitas/rodar.DIAGNOSTICO_MAX_MIN (duração do diagnóstico)
-PICO_MAX_MB = 1600                                # ADR 0004 §3.3: acima disso o plano sobe
+PICO_MAX_MB = 1600                                # ADR 0004 §2.3: acima disso o plano sobe
 DIAGNOSTICO_VENDEDORES = 2                        # espelho de nuvem/visitas/rodar.DIAGNOSTICO_VENDEDORES
 # os 6 passos do diagnóstico (título, o que faz) e a fase do cron -> passo (o 6 só fecha no `fim`)
 PASSOS = (("Entrar na Máxima", "Faz o login de verdade, como uma pessoa."),
@@ -469,14 +471,32 @@ def _n_hoje(e: dict, motivo: str) -> int:
     return int((((e.get("tentativas_hoje") or {}).get("por_motivo") or {}).get(motivo) or {}).get("n") or 0)
 
 
+def _total_hoje(e: dict) -> int:
+    return int((e.get("tentativas_hoje") or {}).get("total") or 0)
+
+
+def _minuto(agora_: datetime) -> int:
+    return agora_.hour * 60 + agora_.minute
+
+
+def proxima_retentativa(n: int, codigo: str | None) -> str:
+    """"06h30" etc.: a próxima tentativa da agenda depois da `n`-ésima (contrato §3.1, item 7); "" se o código não pede nova ou o teto acabou."""
+    return RETENTATIVAS_AGENDA[n - 1] if codigo in NOVA_TENTATIVA and 1 <= n <= len(RETENTATIVAS_AGENDA) else ""
+
+
+def codigo_para_suporte(codigo: str, fase: str | None) -> str:
+    """O código pequeno da tela (D5: no lugar do print); a etapa só nos códigos que pedem fase (`PEDE_FASE`)."""
+    return f"Código para o suporte: {codigo}" + (f" · etapa {fase}" if fase and codigo in PEDE_FASE else "")
+
+
 def nao_roda_hoje(e: dict, agora_: datetime, motivo: str) -> str:
     """Por que o cron NÃO fala com a Máxima mais hoje para este motivo (espelho de `agenda.deve_rodar`, itens 1 a 4):
     "login" (recusado hoje) | "depois" (passou das 21h59) | "teto" (8 logins) | "teto_motivo" (o teto do motivo) | "" (roda)."""
     if barrado_hoje(e, agora_):
         return "login"
-    if agora_.hour * 60 + agora_.minute >= JANELA_MIN[1]:
+    if _minuto(agora_) >= JANELA_MIN[1]:
         return "depois"
-    if int((e.get("tentativas_hoje") or {}).get("total") or 0) >= LOGINS_DIA_MAX:
+    if _total_hoje(e) >= LOGINS_DIA_MAX:
         return "teto"
     return "teto_motivo" if _n_hoje(e, motivo) >= TENTATIVAS_DIA[motivo] else ""
 
@@ -489,9 +509,9 @@ def _estado_diag(e: dict) -> str:
 def chave_travada(e: dict, agora_: datetime, post: bool = False) -> str:
     """A chave de `TRAVADO` que apaga os botões do Período (`post=False`) ou recusa o POST com 409 (`post=True`); "" = livre.
     Ordem do contrato v1.4 (§4.5): pedido na fila, pausa, login barrado, rodada ativa, diagnóstico pendente, diagnóstico com
-    problema. A rodada do próprio pedido não é "pedido na fila": ela cai em "rodada". Só o botão (nunca o POST) também apaga no
-    teto do dia (8 acessos: o pedido entra na fila e roda quando o teto zera) e, com o diagnóstico pendente travado pelo teto
-    dos 2 testes, diz o teto em vez de "o diagnóstico roda primeiro" (simulação `f`)."""
+    problema. A rodada do próprio pedido não é "pedido na fila": ela cai em "rodada". Com o diagnóstico pendente e os 2 testes do dia
+    gastos, a frase é `diagnostico_teto` (botão e 409). Só o botão (nunca o POST) também apaga no teto do dia (8 acessos: o pedido
+    entra na fila e roda quando o teto zera)."""
     ra = e.get("rodada_ativa")
     if e.get("pedido") and not (ra and ra.get("motivo") == "pedido"):
         return "pedido"
@@ -503,12 +523,10 @@ def chave_travada(e: dict, agora_: datetime, post: bool = False) -> str:
         return "rodada"
     est = _estado_diag(e)
     if est == "pendente":
-        return "teto" if (not post and _n_hoje(e, "diagnostico") >= TENTATIVAS_DIA["diagnostico"]) else "diagnostico"
+        return "diagnostico_teto" if _n_hoje(e, "diagnostico") >= TENTATIVAS_DIA["diagnostico"] else "diagnostico"
     if est == "falhou":
         return "diagnostico_falhou"
-    if not post and int((e.get("tentativas_hoje") or {}).get("total") or 0) >= LOGINS_DIA_MAX:
-        return "teto"
-    return ""
+    return "teto" if (not post and _total_hoje(e) >= LOGINS_DIA_MAX) else ""
 
 
 def _hora(v) -> str:
@@ -516,11 +534,11 @@ def _hora(v) -> str:
 
 
 def _quando(v, agora_: datetime) -> str:
-    """"às 11h58" (hoje) ou "em 27/11 às 06h06"."""
+    """"às 11h58" (hoje) ou "27/11 06h06" (outro dia: o formato único da tela, `dia_hora`)."""
     d = _dt(v)
     if d is None:
         return ""
-    return f"às {hhmm_h(d)}" if d.date() == agora_.date() else f"em {dia_br(dia_ymd(d))} às {hhmm_h(d)}"
+    return f"às {hhmm_h(d)}" if d.date() == agora_.date() else dia_hora(d)
 
 
 def _numero(v) -> bool:
@@ -629,17 +647,17 @@ def _proxima_rodada(e: dict, agora_: datetime) -> str:
     """Nada rodando e tudo em dia: quando volta (a agenda baixa ONTEM; espelho de `agenda.deve_rodar`, item 7)."""
     ontem = agora_.date() - timedelta(days=1)
     ag = (((e.get("tentativas_hoje") or {}).get("por_motivo") or {}).get("agenda")) or {}
-    n = int(ag.get("n") or 0)
-    h = agora_.hour * 60 + agora_.minute
+    n, h = _n_hoje(e, "agenda"), _minuto(agora_)
     aberto = (not dia_fechado_no_indice(juntar_baixado(e.get("indice"), e.get("pc")), ontem)
               and n < TENTATIVAS_DIA["agenda"] and h < JANELA_MIN[1])
     if aberto and h < JANELA_MIN[0]:
         return "agenda de ontem, a partir das 06h00"
     if aberto and n == 0:
         return "agenda de ontem, em até 10 min"
-    if aberto and 1 <= n <= len(RETENTATIVAS_AGENDA) and ag.get("codigo") in NOVA_TENTATIVA:
-        hh, mm = RETENTATIVAS_AGENDA[n - 1].split("h")
-        return f"agenda de ontem, às {RETENTATIVAS_AGENDA[n - 1]}" if h < int(hh) * 60 + int(mm) else "agenda de ontem, em até 10 min"
+    prox = proxima_retentativa(n, ag.get("codigo"))
+    if aberto and prox:
+        hh, mm = prox.split("h")
+        return f"agenda de ontem, às {prox}" if h < int(hh) * 60 + int(mm) else "agenda de ontem, em até 10 min"
     return "agenda de amanhã, a partir das 06h00"
 
 
@@ -648,7 +666,7 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
     fechadas do `rodadas.jsonl` (a mais recente primeiro); sai o que a tela mostra, sem regra no template:
     `situacao` (faixa), `agora`, `periodo`, `diag` (selo, passos, botão), `espera` (liga a atualização automática) e
     `no_bloco` (as rodadas de diagnóstico que o bloco já mostra e o histórico não repete). Substitui o `sit` e o
-    `_andamento` antigos. Fase -> passo: login/inicio 1; maxgestao/menu 2; filtros 3; grade/espelho/salvar 4; filtro 5; o 6 só no `fim`."""
+    `_andamento` antigos. Fase -> passo: `PASSO_DA_FASE` (contrato v1.4 §3.3)."""
     agora_ = agora_.astimezone(MANAUS)
     ra = e.get("rodada_ativa") or None
     pausa = e.get("pausado") or None
@@ -658,9 +676,8 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
     novo = diags[0] if diags else None
     ult_ok = next((r for r in diags if r.get("codigo") == "OK"), None)
     novo_falhou = novo is not None and novo.get("codigo") != "OK"
-    min_ = agora_.hour * 60 + agora_.minute
     parado = nao_roda_hoje(e, agora_, "diagnostico")          # o diagnóstico pendente não roda mais hoje
-    antes = min_ < JANELA_MIN[0]
+    antes = _minuto(agora_) < JANELA_MIN[0]
     rodando = bool(ra) and ra.get("motivo") == "diagnostico"
     hora_dg = _quando(dg.get("em"), agora_)
 
@@ -723,9 +740,8 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
             elif i == falha_em:
                 p["estado"] = "falhou"
                 texto = texto_do_codigo(codigo_f, rec_f or {})
-                etapa = f" · etapa {rec_f['fase']}" if rec_f and rec_f.get("fase") and codigo_f in PEDE_FASE else ""
                 p["erro"] = {"texto": "" if (pausa and pausa.get("codigo") == codigo_f) else texto,     # a pausa já diz a frase, uma vez
-                             "codigo": f"Código para o suporte: {codigo_f}{etapa}"}
+                             "codigo": codigo_para_suporte(codigo_f, (rec_f or {}).get("fase"))}
             else:
                 p["estado"] = "espera"
                 p["linhas"].append({"cls": "vz-ult", "partes": [{"txt": "Não chegou"}]})
@@ -736,8 +752,9 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
             p["linhas"].append({"cls": "vz-ult", "partes": ant})
         passos.append(p)
     botao_ativo = not (est == "pendente" or rodando)
+    # o porquê ao lado do botão: o teto dos testes (apagado) ou, só com o diagnóstico em dia, o aviso de que o novo trava agenda e pedidos
     porque = (DIAG_TESTES if (est == "pendente" and not rodando and _n_hoje(e, "diagnostico") >= TENTATIVAS_DIA["diagnostico"])
-              else (DIAG_AVISO if botao_ativo else ""))
+              else (DIAG_AVISO if est == "ok" else ""))
 
     # ---- a faixa Situação
     real = next((r for r in rodadas if not _pedido_sem_dia(r)), None)
@@ -757,11 +774,12 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
 
     # ---- o bloco Agora e o que a tela espera (liga a atualização automática)
     ped = e.get("pedido") or None
-    espera = bool(ra) or est == "pendente"                         # contrato v1.4: rodada ativa ou diagnóstico pendente; sem os dois, para
+    # liga com rodada ativa, pausa ou diagnóstico pendente que ainda pode rodar hoje; quando o estado só muda amanhã, não
+    espera = bool(ra) or bool(pausa) or (est == "pendente" and not parado)
     inicio = ""
     ped_ok = bool(ped) and dia_valido(ped.get("de")) and dia_valido(ped.get("ate"))
     if pausa:
-        texto = TRAVADO["pausado"]
+        texto = "Nada rodando."                                     # a caixa da pausa já diz o motivo e quem retoma
     elif ra:
         texto = "Diagnóstico do robô" if rodando else _rodada_em_texto(e, ra, agora_)
         if _hora(ra.get("inicio")):
@@ -769,7 +787,7 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
     elif est == "falhou":
         texto = "Nada rodando. Agenda e pedidos parados até um diagnóstico sem problema."
     elif est == "pendente":
-        texto = ("Nada rodando. Agenda e pedidos parados." + (f" {LOGIN_BARRADO_TEXTO}" if parado in ("login", "teto") else "")
+        texto = ("Nada rodando. Agenda e pedidos parados." + (f" {USE_O_PC}" if parado in ("login", "teto") else "")
                  if parado else "Nada rodando.")
     elif barrado_hoje(e, agora_) or nao_roda_hoje(e, agora_, "pedido") == "teto":
         texto = f"Nada rodando. {LOGIN_BARRADO_TEXTO}"
@@ -779,8 +797,7 @@ def estado_da_tela(e: dict, rodadas: list[dict], agora_: datetime) -> dict:
     else:
         texto = f"Nada rodando. Próxima rodada: {_proxima_rodada(e, agora_)}."
     atualizada = f"Atualizada às {hhmm_h(agora_)}"
-    agora_bloco = {"texto": texto, "inicio": inicio, "pe": atualizada + (f" · atualiza sozinha a cada {ATUALIZA_S} s" if espera else ""),
-                   "viva": espera}
+    agora_bloco = {"texto": texto, "inicio": inicio, "pe": atualizada + (f" · atualiza sozinha a cada {ATUALIZA_S} s" if espera else "")}
 
     chave = chave_travada(e, agora_)
     return {"situacao": sit[0], "situacao_cor": sit[1], "agora": agora_bloco, "espera": espera,
@@ -849,10 +866,6 @@ class Visitas:
         return e
 
     @staticmethod
-    def _barrado_hoje(e: dict, agora_: datetime) -> dict | None:
-        return barrado_hoje(e, agora_)
-
-    @staticmethod
     def _registro_rodada(rid: str, motivo: str, codigo: str, agora_: datetime, **campos) -> dict:
         """A linha do `rodadas.jsonl`, com os padrões de uma rodada sem nada a contar; `campos` troca ou acrescenta."""
         return {"id": rid, "motivo": motivo, "codigo": codigo, "status": STATUS_DO_CODIGO.get(codigo, "erro"),
@@ -895,10 +908,7 @@ class Visitas:
 
     def _proxima(self, e: dict, motivo: str, codigo: str) -> str:
         """"06h30" etc.: a próxima tentativa da agenda (contrato §3.1, item 7); só a agenda e dentro do teto."""
-        if motivo != "agenda" or codigo not in NOVA_TENTATIVA:
-            return ""
-        n = e["tentativas_hoje"]["por_motivo"].get("agenda", {}).get("n", 0)
-        return RETENTATIVAS_AGENDA[n - 1] if 1 <= n <= len(RETENTATIVAS_AGENDA) else ""
+        return proxima_retentativa(_n_hoje(e, "agenda"), codigo) if motivo == "agenda" else ""
 
     def _encerrar(self, e: dict, rid: str, f: dict, agora_: datetime, interrompida: bool = False) -> bool:
         """Fecha a concessão `rid` com o `fim` `f` (já validado). Devolve se há pausa. Chamar com a trava."""
@@ -949,7 +959,7 @@ class Visitas:
             e = self._ler(agora_)
             self._gravar(e)
         ra = e["rodada_ativa"]
-        lb = self._barrado_hoje(e, agora_)
+        lb = barrado_hoje(e, agora_)
         return {"versao": 1, "agora": iso(agora_), "diagnostico": e["diagnostico"],
                 "login_barrado": lb,
                 "pausado": e["pausado"], "pedido": e["pedido"], "indice": juntar_baixado(e["indice"], e["pc"]),
@@ -978,12 +988,12 @@ class Visitas:
             if e["pausado"]:
                 self._gravar(e)
                 raise ErroVisitas(423, {"erro": "pausado", "codigo": e["pausado"]["codigo"]})
-            lb = self._barrado_hoje(e, agora_)
+            lb = barrado_hoje(e, agora_)
             if lb:                                                  # RN-VIS-005: nenhum 2º login no dia, sem exceção
                 self._gravar(e)
                 raise ErroVisitas(429, {"erro": "login barrado hoje", "motivo": corpo["motivo"]})
             t = e["tentativas_hoje"]
-            if t["total"] >= LOGINS_DIA_MAX or t["por_motivo"].get(motivo, {}).get("n", 0) >= TENTATIVAS_DIA[motivo]:
+            if _total_hoje(e) >= LOGINS_DIA_MAX or _n_hoje(e, motivo) >= TENTATIVAS_DIA[motivo]:
                 self._gravar(e)
                 raise ErroVisitas(429, {"erro": "teto do dia", "motivo": motivo})
             rid = "R" + agora_.strftime("%Y%m%dT%H%M%S")
@@ -1328,8 +1338,11 @@ class Visitas:
     def _linha_do_historico(r: dict) -> dict:
         """Uma linha das Últimas rodadas. O diagnóstico usa o selo neutro e "Sem problema" ou "Falhou no passo N" (o código
         para o suporte fica só no passo do bloco Diagnóstico)."""
-        linha = {**Visitas._com_texto(r), "sem_dia": _pedido_sem_dia(r), "msg_pedido": "", "diag": r.get("motivo") == "diagnostico"}
+        linha = {**Visitas._com_texto(r), "sem_dia": _pedido_sem_dia(r), "msg_pedido": "", "diag": r.get("motivo") == "diagnostico",
+                 "selo_cls": {"ok": "selo-ok", "parcial": "selo-atencao"}.get(r.get("status"), "selo-erro"),
+                 "cod": "" if r.get("status") == "ok" else codigo_para_suporte(r["codigo"], r.get("fase"))}
         if linha["diag"]:
+            linha["cod"] = ""                                       # o código fica só no passo do bloco Diagnóstico
             linha["texto"] = "Sem problema" if r["codigo"] == "OK" else f"Falhou no passo {passo_da_falha(r)}"
         elif linha["sem_dia"] and dia_valido(r.get("de")) and dia_valido(r.get("ate")):
             linha["texto"] = f"Pedido de {periodo_br(r['de'], r['ate'])}: nada a baixar."
@@ -1359,11 +1372,9 @@ class Visitas:
         est = estado_da_tela(e, todas, agora_)
         rod = self.rodadas(todas=todas, fora=est["no_bloco"])
         primeira_real = next((i for i, r in enumerate(rod) if not r["sem_dia"] and not r["diag"]), None)   # a que a pausa/barra marca
-        total = e["tentativas_hoje"]["total"]
         de, ate = periodo_padrao(juntar_baixado(e["indice"], e["pc"]), agora_.date())
-        return {"e": e, "rodadas": rod, "login_barrado": self._barrado_hoje(e, agora_), "primeira_real": primeira_real,
-                "logins": total, "logins_max": LOGINS_DIA_MAX, **est,
-                "pode_apertar": not est["periodo"]["travado"], "motivo_travado": est["periodo"]["nota"],
+        return {"e": e, "rodadas": rod, "login_barrado": barrado_hoje(e, agora_), "primeira_real": primeira_real,
+                "logins": _total_hoje(e), "logins_max": LOGINS_DIA_MAX, **est,
                 "a_importar": [{"hora": hhmm_h(_dt(x.get("baixado_em"))), "dia": x["dia"]} for x in self._pendentes()],
                 "pausa_texto": self._texto_pausa(e, todas),
                 "padrao": {"de": de, "ate": ate}, "de_iso": dia_iso(de), "ate_iso": dia_iso(ate), "hoje_iso": agora_.strftime("%Y-%m-%d"),

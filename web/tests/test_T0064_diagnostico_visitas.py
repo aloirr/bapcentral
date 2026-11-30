@@ -123,6 +123,9 @@ def test_RN_VIS_010_concluido_sem_problema_mostra_os_numeros_deste_diagnostico_c
     novo = rodada(quando=em(0, 11, 58), dur=47, pico=912)
     t = tela(estado("ok"), [novo, DIAG_ANTIGO])
     assert t["situacao"] == "Em dia" and t["diag"]["selo"] == {"texto": "Concluído às 11h58 · sem problema", "cls": "selo-ok"}
+    antigo = tela(estado("ok", diag_em=em(-3, 6, 6)), [DIAG_ANTIGO])                     # outro dia: o formato único `dia_hora`
+    assert antigo["diag"]["selo"]["texto"] == "Concluído 27/11 06h06 · sem problema"
+    assert tela(estado("falhou", diag_em=em(-1, 9, 5)), [rodada(codigo="TELA_MUDOU", fase="filtros")])["diag"]["selo"]["texto"] == "Falhou 29/11 09h05"
     assert t["diag"]["ultimo"] == "" and t["espera"] is False and "atualiza sozinha" not in t["agora"]["pe"]
     p = passos(t)
     assert all(p[i]["estado"] == "feito" for i in range(1, 7))
@@ -131,7 +134,7 @@ def test_RN_VIS_010_concluido_sem_problema_mostra_os_numeros_deste_diagnostico_c
     assert p[5]["linhas"][0]["partes"] == [{"txt": "Nenhum", "selo": "ok"}]
     assert p[6]["linhas"][0]["partes"] == [{"txt": "Duração 47 s", "selo": "ok", "limite": "limite 15 min"},
                                            {"txt": "Memória 912 MB", "selo": "ok", "limite": "limite 1.600 MB"}]
-    assert t["diag"]["botao_ativo"] is True and t["diag"]["porque"] == visitas.DIAG_AVISO       # B7: avisa que trava agenda e pedidos
+    assert t["diag"]["botao_ativo"] is True and t["diag"]["porque"] == visitas.DIAG_AVISO       # B7: avisa que trava agenda e pedidos (só com o diagnóstico em dia)
 
 
 def test_RN_VIS_010_limites_so_onde_ha_fonte_duracao_15_min_memoria_1600_mb_dados_pessoais():
@@ -142,6 +145,7 @@ def test_RN_VIS_010_limites_so_onde_ha_fonte_duracao_15_min_memoria_1600_mb_dado
     for n in (1, 2, 3, 4):                                                       # login, maxGestão, filtros e vendedor: só "Levou N s"
         for parte in visitas.numeros_do_passo(rodada(), n, True):
             assert "selo" not in parte and "limite" not in parte
+    assert visitas.numeros_do_passo(rodada(dur=180, pico=618), 6, True)[0]["txt"] == "Duração 3 min"     # acima de 2 min: "N min"
     achado = rodada(achados=[{"coluna": "CELULA", "tipo": "cpf", "n": 2}])
     assert visitas.numeros_do_passo(achado, 5, True) == [{"txt": "Levou 2 achados"}]
     assert visitas.numeros_do_passo(None, 1, True) is None and visitas.numeros_do_passo(rodada(medidas=None), 3, False) is None
@@ -155,6 +159,7 @@ def test_RN_VIS_010_com_problema_no_passo_3_fica_ate_pedir_de_novo_sem_ultimo_no
     assert t["diag"]["selo"] == {"texto": "Falhou às 11h58", "cls": "selo-erro"} and t["diag"]["ultimo"] == "Último sem problema: 27/11 06h06"
     assert t["agora"]["texto"] == "Nada rodando. Agenda e pedidos parados até um diagnóstico sem problema." and t["espera"] is False
     assert t["periodo"]["nota"] == visitas.TRAVADO["diagnostico_falhou"] and t["diag"]["botao_ativo"] is True
+    assert t["diag"]["porque"] == ""                                                   # a trava já vale e o Agora já diz (D3)
     p = passos(t)
     assert [p[i]["estado"] for i in range(1, 7)] == ["feito", "feito", "falhou", "espera", "espera", "espera"]
     assert p[1]["linhas"][0]["partes"][0]["txt"] == "Levou 8 s"
@@ -173,7 +178,7 @@ def test_RN_VIS_010_dado_pessoal_no_passo_5_e_a_pausa_diz_a_frase_uma_vez():
     p = passos(t)
     assert [p[i]["estado"] for i in range(1, 7)] == ["feito"] * 4 + ["falhou", "espera"]
     assert p[5]["erro"]["texto"] == "" and p[5]["erro"]["codigo"] == "Código para o suporte: DADO_PESSOAL"      # a caixa da pausa já diz a frase
-    assert t["situacao"] == "Pausado" and t["agora"]["texto"] == visitas.TRAVADO["pausado"] and t["periodo"]["nota"] == visitas.TRAVADO["pausado"]
+    assert t["situacao"] == "Pausado" and t["agora"]["texto"] == "Nada rodando." and t["periodo"]["nota"] == "Pausado." == visitas.TRAVADO["pausado"]
     sem_pausa = tela(estado("falhou", diag_codigo="DADO_PESSOAL"), [falha])
     assert "uma célula que parecia CPF" in passos(sem_pausa)[5]["erro"]["texto"]
 
@@ -192,15 +197,24 @@ def test_RN_VIS_010_na_fila_mas_nao_roda_agora_ou_hoje(nome, e, quando, esperado
     if esperado.startswith("Não roda hoje"):
         assert t["diag"]["selo"]["cls"] == "selo-erro" and t["situacao"] == "Parado até amanhã" and t["situacao_cor"] == "alerta"
         assert t["agora"]["texto"].startswith("Nada rodando. Agenda e pedidos parados.")
+        assert t["espera"] is False and "atualiza sozinha" not in t["agora"]["pe"]         # D5: o estado só muda amanhã, a tela não pede
+        assert ("Use o Atualizar visitas do programa do PC (BAP Tools)." in t["agora"]["texto"]) is (nome in ("login barrado", "teto de 8 logins"))
+        assert "amanhã" not in t["agora"]["texto"]                                          # o "amanhã" fica na faixa e no selo
+    else:
+        assert t["espera"] is True and t["agora"]["pe"].endswith("atualiza sozinha a cada 20 s")        # pausa e na fila: ainda pode mudar hoje
+    if nome == "pausa":
+        assert t["agora"]["texto"] == "Nada rodando."
 
 
 def test_RN_VIS_010_teto_de_2_testes_porque_do_botao_e_a_nota_do_periodo():
     falhas = [rodada(codigo="ERRO_INTERNO", quando=em(0, 11, 30), fase="filtros"), rodada(codigo="ERRO_INTERNO", fase="filtros")]
     t = tela(estado("pendente", total=3, por_motivo={"diagnostico": {"n": 2}}), falhas + [DIAG_ANTIGO])
     assert t["diag"]["botao_ativo"] is False and t["diag"]["porque"] == "2 de 2 testes hoje"
-    assert t["periodo"]["nota"] == visitas.TRAVADO["teto"] and t["agora"]["texto"] == "Nada rodando. Agenda e pedidos parados."
+    assert t["periodo"]["nota"] == visitas.TRAVADO["diagnostico_teto"] == "Limite de testes de hoje atingido."
+    assert t["agora"]["texto"] == "Nada rodando. Agenda e pedidos parados."
     assert passos(t)[3]["estado"] == "falhou" and t["diag"]["ultimo"] == "Último sem problema: 27/11 06h06"
-    assert visitas.chave_travada(estado("pendente", por_motivo={"diagnostico": {"n": 2}}), AGORA, post=True) == "diagnostico"
+    for post in (False, True):                                                          # o botão e o 409 dizem a mesma frase
+        assert visitas.chave_travada(estado("pendente", por_motivo={"diagnostico": {"n": 2}}), AGORA, post=post) == "diagnostico_teto"
 
 
 # ---------------------------------------------------------------- Agora: pedido, agenda, "dia N (Xº de Y a baixar)"
@@ -235,6 +249,7 @@ def test_RN_VIS_010_nada_rodando_em_dia_diz_a_proxima_rodada_e_nao_se_atualiza_s
     (estado("ok", ra=ativa("agenda")), "rodada"),
     (estado("ok", ra=ativa("pedido"), pedido={"id": "P1", "de": ymd(-1), "ate": ymd(0)}), "rodada"),    # a rodada do próprio pedido não é "pedido na fila"
     (estado("pendente"), "diagnostico"),
+    (estado("pendente", total=3, por_motivo={"diagnostico": {"n": 2}}), "diagnostico_teto"),
     (estado("pendente", ra=ativa("diagnostico")), "rodada"),
     (estado("falhou"), "diagnostico_falhou"),
     (estado("ok", total=8), "teto"),
@@ -270,6 +285,7 @@ def pedido_do_cron(v):
 
 @pytest.mark.parametrize("e,chave", [
     (estado("pendente"), "diagnostico"), (estado("falhou"), "diagnostico_falhou"), (estado("ok", ra=ativa("agenda")), "rodada"),
+    (estado("pendente", total=3, por_motivo={"diagnostico": {"n": 2}}), "diagnostico_teto"),
     (estado("ok", pausado={"codigo": "MAXIMA_SENHA", "desde": em(0, 11, 0)}), "pausado"),
     (estado("ok", barrado={"dia": ymd(), "codigo": "MAXIMA_BLOQUEIO"}), "login"),
     (estado("ok", pedido={"id": "P1", "de": ymd(-2), "ate": ymd(-1), "refazer": False, "perfil": "admin", "pedido_em": em(0, 11, 0), "rodadas": 0}), "pedido"),
@@ -288,14 +304,25 @@ def test_RN_VIS_010_o_servidor_recusa_com_a_mesma_frase_do_botao_apagado(v, admi
     assert pedido_do_cron(v) == antes                                                    # e nada entrou na fila
 
 
-def test_RN_VIS_010_a_ordem_dos_motivos_no_post_e_o_do_contrato(v, admin):
-    e = estado("pendente", ra=ativa("agenda"), pausado={"codigo": "MAXIMA_SENHA", "desde": em(0, 11, 0)},
+def test_RN_VIS_010_a_ordem_dos_motivos_no_post_e_o_do_contrato():
+    ped = {"id": "P1", "de": ymd(-2), "ate": ymd(-1)}
+    e = estado("pendente", ra=ativa("agenda"), pedido=ped, pausado={"codigo": "MAXIMA_SENHA", "desde": em(0, 11, 0)},
                barrado={"dia": ymd(), "codigo": "MAXIMA_SENHA"})
-    gravar(v, e)
-    assert visitas.chave_travada(json.loads((v.app_dados / "visitas" / "estado.json").read_text()), AGORA, post=True) == "pausado"
-    for tirar, esperado in (("pausado", "login"), ("login_barrado", "rodada"), ("rodada_ativa", "diagnostico")):
-        e[tirar] = None
+    for tirar, esperado in ((None, "pedido"), ("pedido", "pausado"), ("pausado", "login"), ("login_barrado", "rodada"),
+                            ("rodada_ativa", "diagnostico")):
+        if tirar:
+            e[tirar] = None
         assert visitas.chave_travada(e, AGORA, post=True) == esperado
+    e["diagnostico"]["estado"] = "falhou"
+    assert visitas.chave_travada(e, AGORA, post=True) == "diagnostico_falhou"
+
+
+def test_RN_VIS_010_codigo_para_suporte_e_proxima_retentativa_sao_funcoes_puras():
+    assert visitas.codigo_para_suporte("TELA_MUDOU", "filtros") == "Código para o suporte: TELA_MUDOU · etapa filtros"
+    assert visitas.codigo_para_suporte("MAXIMA_FORA", "login") == "Código para o suporte: MAXIMA_FORA"      # só PEDE_FASE leva a etapa
+    assert visitas.codigo_para_suporte("ERRO_INTERNO", None) == "Código para o suporte: ERRO_INTERNO"
+    assert [visitas.proxima_retentativa(n, "MAXIMA_FORA") for n in (0, 1, 2, 3, 4)] == ["", "06h30", "07h00", "07h30", ""]
+    assert visitas.proxima_retentativa(1, "OK") == "" and visitas.proxima_retentativa(1, None) == ""
 
 
 def test_RN_VIS_010_diagnostico_livre_aceita_o_pedido_e_o_post_do_diagnostico_nao_mostra_flash(v, admin):
@@ -331,6 +358,8 @@ def test_RN_VIS_010_o_historico_nao_repete_o_diagnostico_que_o_bloco_ja_mostra(v
     assert hist.count('class="selo selo-cinza">Diagnóstico<') == 1 and "ERRO_INTERNO" not in hist     # sem código no histórico
     assert pag.count("Código para o suporte: ERRO_INTERNO") == 1                        # o código fica só no passo
     assert "Atualizado às 06h01." in hist
+    linhas = visitas.Visitas(v.app_dados).tela(AGORA)["rodadas"]
+    assert [(r["diag"], r["cod"], r["selo_cls"]) for r in linhas[:2]] == [(True, "", "selo-erro"), (False, "", "selo-ok")]
     gravar(v, estado("ok"), [DIAG_ANTIGO, rodada(quando=em(0, 11, 58))])
     ok = admin.get("/visitas/atualizar").text.split('data-vz="historico"')[1]
     assert "Sem problema" in ok and "30/11 11h58" not in ok and "27/11 06h06" in ok     # o antigo não está no bloco: continua na lista

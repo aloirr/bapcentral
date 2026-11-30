@@ -8,7 +8,7 @@
   'use strict';
   var raiz = document.querySelector('.vz[data-atualiza]');
   if (!raiz || !window.fetch || !window.DOMParser) return;
-  var seg = parseInt(raiz.getAttribute('data-atualiza'), 10) || 20;
+  var seg = parseInt(raiz.getAttribute('data-atualiza'), 10);
   var timer = null, ocupado = false, parou = false;
 
   function agenda() {
