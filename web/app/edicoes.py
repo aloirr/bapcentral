@@ -513,10 +513,11 @@ class Fila:
     """Só acréscimo, fsync. Linha `edicao` (seq novo) ou `status` (ref = seq da edição).
     `estado.json` (gravação atômica): {epoca, ultimo_seq}. O seq nunca é reaproveitado."""
 
-    def __init__(self, dados: Path, subpasta: str = "edicoes", prefixo: str = "EDICOES_WEB"):
+    def __init__(self, dados: Path, subpasta: str = "edicoes", prefixo: str = "EDICOES_WEB", tipo: str = "edicao"):
         # T-0045: a mesma fila serve às edições e aos lotes de visitas (pasta e prefixo do arquivo mudam)
         self.pasta = Path(dados) / subpasta
         self.prefixo = prefixo
+        self.tipo = tipo                                 # T-0038: o pedido de envio tem tipo próprio na mesma fila
         self._trinco = threading.Lock()
 
     def _tranca(self):
@@ -537,7 +538,7 @@ class Fila:
                     continue                             # linha truncada por queda: ignora
                 if not isinstance(r, dict):
                     continue
-                if r.get("tipo") == "edicao" and _int(r.get("seq")):
+                if r.get("tipo") == self.tipo and _int(r.get("seq")):
                     eds.append(r)
                 elif r.get("tipo") == "status" and _int(r.get("ref")):
                     st[r["ref"]] = r
@@ -579,7 +580,7 @@ class Fila:
             gravar_json(self.pasta / "estado.json", e)   # o seq é gasto antes da linha
             if antes_de_gravar:
                 antes_de_gravar(e["ultimo_seq"])
-            reg = {"tipo": "edicao", "seq": e["ultimo_seq"], "quando": quando, **campos}
+            reg = {"tipo": self.tipo, "seq": e["ultimo_seq"], "quando": quando, **campos}
             self._acrescentar(reg, quando)
             return reg
 

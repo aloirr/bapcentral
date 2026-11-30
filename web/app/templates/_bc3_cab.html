@@ -30,7 +30,7 @@
   {{ numeros(ks, curto=rid in analista) }}
   {% if not ks and aviso_kpis is defined and aviso_kpis %}<p class="bc3-aviso-k">{{ aviso_kpis }}</p>{% endif %}
 </header>
-{% if abas or e_tab or (parcial is defined and parcial) %}<div class="bc3-sub">
+{% if abas or e_tab or (parcial is defined and parcial) or (enviar_parcial is defined and enviar_parcial) %}<div class="bc3-sub">
   {% if abas %}
   {# celular: 3 abas (as duas primeiras e a aberta) + "Mais ▾" com as outras; no PC, todas na linha #}
   {% set nomes_abas = abas|map('first')|list %}
@@ -59,6 +59,13 @@
     {# T-0032: os botões do PC que as assistentes usam para mandar o farol no WhatsApp #}
     {% set rot_parcial = {"pv_pedidos": "Parcial Pedidos", "vc_visitas": "Parcial Visitas e Conversão", "pl_entregas": "Parcial Entregas"} %}
     {% if parcial is defined and parcial %}<a class="bc3-bt bc3-bt-verde" href="/farol/{{ rid }}/parcial" title="Parcial para o WhatsApp">{{ rot_parcial.get(rid, "Parcial").split(" e ")[0] }}{% if " e " in rot_parcial.get(rid, "") %}<span class="rot-long"> e {{ rot_parcial[rid].split(" e ")[1] }}</span>{% endif %}</a>{% endif %}
+    {# T-0038: admin e gerente (o corte é no servidor): [Enviar parcial] [Gerar PDF] [Exportar para o RH] #}
+    {% if enviar_parcial is defined and enviar_parcial %}
+    <form method="post" action="/farol/vc_meta/envio" class="bc3-bt-form" data-confirma="Enviar a parcial para {{ envio_n }} pessoas com e-mail cadastrado?"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="bc3-bt bc3-bt-verde" title="Pede ao robô o e-mail com o PDF da parcial para cada colaborador com e-mail cadastrado">Enviar parcial</button></form>
+    {% if tem_pdfs %}<a class="bc3-bt" href="/farol/vc_meta/pdfs" title="PDF de cada pessoa">Gerar PDF</a>{% endif %}
+    {% endif %}
+    {% if exportar_rh is defined and exportar_rh %}<a class="bc3-bt" href="/farol/vc_meta/rh.xlsx" title="Excel com a meta RH, para o RH">Exportar para o RH</a>{% endif %}
+    {% if enviar_parcial is defined and enviar_parcial %}{% if envio_msg %}<span class="como" role="status">{{ envio_msg }}</span>{% endif %}{% if envio_pendente %}<span class="como">Já há um envio pedido para este mês, aguardando o PC.</span>{% endif %}{% endif %}
     {# T-0045: o Atualizar visitas fica no Farol de Visita (contrato visitas-nuvem §4.5; o perfil é conferido na rota) #}
     {% if rid == "vc_visitas" and pode_visitas %}<a class="bc3-bt" href="/visitas/atualizar" title="Baixar as visitas da Máxima">Atualizar visitas</a>{% endif %}
     {# 26/11 (decisão 7 A do Alexandre): sem o botão "Cobrar no WhatsApp" aqui; a aba de mesmo nome fica #}
