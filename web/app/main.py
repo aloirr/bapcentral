@@ -1,7 +1,6 @@
 """Rotas da BAP Central web. Uso: uvicorn app.main:criar_app --factory"""
 from __future__ import annotations
 
-import base64
 import hmac
 import io
 import json
@@ -9,7 +8,6 @@ import logging
 import os
 import secrets
 import time
-import uuid
 import zipfile
 from datetime import date, datetime
 from pathlib import Path
@@ -534,8 +532,9 @@ def criar_app() -> FastAPI:
     def pedido_pendente(mes: str):
         return next((r for r in fila_envios.itens() if r.get("mes") == mes and r.get("status") == "pendente"), None)
 
-    def texto_envio(u: dict) -> str:
+    def texto_envio(e: dict) -> str:
         """Estado do último envio vindo do pacote (anexo `envio_parcial`), só em números e datas."""
+        u = (e or {}).get("ultimo")
         if not u:
             return ""
         def dh(s):
@@ -546,16 +545,23 @@ def criar_app() -> FastAPI:
                 return s
         rot = {"enviado": "", "parcial": " · envio parcial", "falha": " · falhou", "sem_outlook": " · Outlook indisponível",
                "em_andamento": " · em andamento"}
-        return (f"Último envio: {dh(u['feito_em'])} · {u['enviados']} enviados · {u['sem_email']} sem e-mail · "
-                f"{u['falhas']} falhas{rot.get(u['status'], '')}")
+        if not u.get("feito_em"):
+            return "envio em andamento"
+        falhas = f" · {u['falhas']} falhas" if u["falhas"] else ""
+        return (f"último envio {dh(u['feito_em'])} · {u['enviados']} enviados · {u['sem_email']} sem e-mail"
+                f"{falhas}{rot.get(u['status'], '')}")
+
+    def anexos_de(rid):
+        return (ind.entrada(rid) or {}).get("anexos") or {}
 
     def meta_ctx(request, rid, perfil):
         """T-0038: o que o rodapé do Farol de Metas mostra a admin e gerente (o corte é no servidor)."""
         if rid != "vc_meta" or perfil not in PERFIS_RH:
             return {}
-        an = (ind.entrada(rid) or {}).get("anexos") or {}
-        return dict(enviar_parcial=True, tem_pdfs=bool(an.get("pdfs")), envio_msg=request.session.pop("envio_msg", ""),
-                    envio_n=len((an.get("pdfs") or {}).get("itens", [])), envio_pendente=bool(pedido_pendente(mes_do_farol())))
+        an = anexos_de(rid)
+        pdfs = an.get("pdfs")
+        return dict(barra_meta=True, enviar_parcial="envio" in an, tem_pdfs=bool(pdfs), envio_n=len((pdfs or {}).get("itens", [])),
+                    envio_pendente=bool(pedido_pendente(mes_do_farol())))
 
     @app.post("/farol/vc_meta/envio")
     async def enviar_parcial(request: Request):
@@ -565,14 +571,11 @@ def criar_app() -> FastAPI:
         exige(u, "vc_meta")
         await formulario(request)
         mes = mes_do_farol()
-        if pedido_pendente(mes):
-            request.session["envio_msg"] = "Já há um envio pedido para este mês, aguardando o PC."
-            return JSONResponse({"erro": "pedido pendente"}, status_code=409) if request.headers.get("accept", "").startswith("application/json") \
-                else RedirectResponse(request.headers.get("referer") or "/farol/vc_meta", status_code=303)
+        if "envio" not in anexos_de("vc_meta") or pedido_pendente(mes):
+            return JSONResponse({"erro": "sem envio_parcial no lote vigente ou envio já pedido"}, status_code=409)
         fila_envios.registrar_item({"id": secrets.token_hex(8), "login": u["login"], "mes": mes,
                                     "quando": datetime.now(MANAUS).isoformat(timespec="seconds")})
         cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "envio", "pedir")
-        request.session["envio_msg"] = "Pedido registrado; o robô envia na próxima rodada."
         return RedirectResponse("/farol/vc_meta", status_code=303)
 
     def pdfs_de(u):
@@ -585,19 +588,19 @@ def criar_app() -> FastAPI:
     @app.get("/farol/vc_meta/pdfs", response_class=HTMLResponse)
     async def pdfs_pagina(request: Request):
         u = usuario(request, PERFIS_RH)
-        exige(u, "vc_meta")
         d = pdfs_de(u)
+        if not d:
+            return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
         cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "pdfs", "ver")
-        an = (ind.entrada("vc_meta") or {}).get("anexos") or {}
+        an = anexos_de("vc_meta")
         return pagina(request, "pdfs.html", farol_nome=render.FAROIS["vc_meta"][0], rid="vc_meta",
                       itens=[{"id": i["id"], "rotulo": i["rotulo"], "kb": max(1, round(i["bytes"] / 1024))} for i in (d or {}).get("itens", [])],
                       rotulo=(d or {}).get("rotulo", ""), envio_texto=texto_envio(an.get("envio")),
-                      envio_pendente=bool(pedido_pendente(mes_do_farol())), envio_msg=request.session.pop("envio_msg", ""))
+                      envio_pendente=bool(pedido_pendente(mes_do_farol())), envio_n=len(d["itens"]), pode_enviar="envio" in an)
 
     @app.get("/farol/vc_meta/pdfs.zip")
     async def pdfs_zip(request: Request):
         u = usuario(request, PERFIS_RH)
-        exige(u, "vc_meta")
         d = pdfs_de(u)
         if not d:
             return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
@@ -611,12 +614,11 @@ def criar_app() -> FastAPI:
     @app.get("/farol/vc_meta/pdfs/{pid}.pdf")
     async def pdf_pessoa(request: Request, pid: str):
         u = usuario(request, PERFIS_RH)
-        exige(u, "vc_meta")
         d = pdfs_de(u)
         it = next((i for i in (d or {}).get("itens", []) if i["id"] == pid), None)
         if not it:
             return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
-        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "pdfs", "baixar")
+        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", f"pdfs-{pid}", "baixar")
         return baixar(it["arquivo"].read_bytes(), "application/pdf", f"parcial_{aaaamm()}_{pid}.pdf")
 
     @app.get("/farol/vc_meta/rh.xlsx")
@@ -1251,60 +1253,37 @@ def criar_app() -> FastAPI:
         except cobranca.ErroCobranca as e:
             return JSONResponse({"erro": e.msg}, status_code=e.status)
 
-    @app.get("/api/edicoes")
-    async def api_edicoes(request: Request):
-        """T-0021: o robô lista as edições desde um seq (cada uma com o status de agora)."""
-        negado = sem_token(request)
-        if negado:
-            return negado
-        bruto = request.query_params.get("desde", "0")
-        if not (bruto.isascii() and bruto.isdigit()) or len(bruto) > 15:
-            return JSONResponse({"erro": "desde precisa ser inteiro >= 0"}, status_code=400)
-        return fila.desde(int(bruto))
+    def rotas_fila(prefixo: str, fila_):
+        """O robô do PC lista (GET <prefixo>?desde=<seq>) e confirma (POST <prefixo>/confirmar) uma fila só de acréscimo:
+        a mesma autenticação (BAP_WEB_TOKEN) e as mesmas respostas para as edições (T-0021) e os envios (T-0038)."""
+        @app.get(prefixo, name=f"api_{fila_.prefixo}")
+        async def listar(request: Request):
+            negado = sem_token(request)
+            if negado:
+                return negado
+            bruto = request.query_params.get("desde", "0")
+            if not (bruto.isascii() and bruto.isdigit()) or len(bruto) > 15:
+                return JSONResponse({"erro": "desde precisa ser inteiro >= 0"}, status_code=400)
+            return fila_.desde(int(bruto))
 
-    @app.post("/api/edicoes/confirmar")
-    async def api_edicoes_confirmar(request: Request):
-        """T-0021: o robô confirma o que gravou no PC (aplicada) ou recusou (erro, motivo sem dado pessoal)."""
-        negado = sem_token(request)
-        if negado:
-            return negado
-        try:
-            corpo = json.loads((await request.body())[:262144])
-        except ValueError:
-            corpo = None
-        if not isinstance(corpo, dict):
-            return JSONResponse({"erro": "corpo precisa ser objeto JSON"}, status_code=400)
-        try:
-            return fila.confirmar(corpo.get("epoca"), corpo.get("resultados"))
-        except edicoes.ErroEdicao as e:
-            return JSONResponse({"erro": e.msg}, status_code=e.status)
+        @app.post(prefixo + "/confirmar", name=f"api_{fila_.prefixo}_confirmar")
+        async def confirmar(request: Request):
+            negado = sem_token(request)
+            if negado:
+                return negado
+            try:
+                corpo = json.loads((await request.body())[:262144])
+            except ValueError:
+                corpo = None
+            if not isinstance(corpo, dict):
+                return JSONResponse({"erro": "corpo precisa ser objeto JSON"}, status_code=400)
+            try:
+                return fila_.confirmar(corpo.get("epoca"), corpo.get("resultados"))
+            except edicoes.ErroEdicao as e:
+                return JSONResponse({"erro": e.msg}, status_code=e.status)
 
-    @app.get("/api/envios")
-    async def api_envios(request: Request):
-        """T-0038: o robô lista os pedidos de envio da parcial desde um seq (mesma autenticação de /api/edicoes)."""
-        negado = sem_token(request)
-        if negado:
-            return negado
-        bruto = request.query_params.get("desde", "0")
-        if not (bruto.isascii() and bruto.isdigit()) or len(bruto) > 15:
-            return JSONResponse({"erro": "desde precisa ser inteiro >= 0"}, status_code=400)
-        return fila_envios.desde(int(bruto))
-
-    @app.post("/api/envios/confirmar")
-    async def api_envios_confirmar(request: Request):
-        negado = sem_token(request)
-        if negado:
-            return negado
-        try:
-            corpo = json.loads((await request.body())[:262144])
-        except ValueError:
-            corpo = None
-        if not isinstance(corpo, dict):
-            return JSONResponse({"erro": "corpo precisa ser objeto JSON"}, status_code=400)
-        try:
-            return fila_envios.confirmar(corpo.get("epoca"), corpo.get("resultados"))
-        except edicoes.ErroEdicao as e:
-            return JSONResponse({"erro": e.msg}, status_code=e.status)
+    rotas_fila("/api/edicoes", fila)
+    rotas_fila("/api/envios", fila_envios)
 
     # ------------------------------------------------------------ visitas da Máxima (T-0045, contrato visitas-nuvem)
     def sem_token_cron(request: Request):

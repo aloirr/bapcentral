@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_faixa.html" import faixa_simples %}
+{% from "_envio.html" import bt_enviar_parcial, aviso_envio %}
 {% block titulo %}PDF de cada pessoa · {{ farol_nome }}{% endblock %}
 {% block cabeca %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {# T-0038: só admin e gerente (o corte é na rota); a meta RH vai dentro dos PDFs, nunca na tela (regra 8) #}
@@ -8,13 +9,12 @@
 {% if not itens %}
 <p class="aviso atencao">Os PDFs ainda não chegaram do PC.</p>
 {% else %}
-{% if rotulo %}<p class="como">{{ rotulo }}</p>{% endif %}
-{% if envio_texto %}<p class="como">{{ envio_texto }}</p>{% endif %}
-{% if envio_pendente %}<p class="como">Já há um envio pedido para este mês, aguardando o PC.</p>{% endif %}
-{% if envio_msg %}<p class="como" role="status">{{ envio_msg }}</p>{% endif %}
-<div class="pdfs-grade">{% for i in itens %}<div class="pdf-cartao"><b>{{ i.rotulo }}</b><small>{{ i.kb }} KB</small><a href="/farol/vc_meta/pdfs/{{ i.id }}.pdf">Baixar PDF</a></div>{% endfor %}</div>
+<p class="como">{{ rotulo }}{% if envio_texto %} · {{ envio_texto }}{% endif %}</p>
+{{ aviso_envio(envio_pendente) }}
+
+<div class="pdfs-grade">{% for i in itens %}<div class="pdf-cartao"><b>{{ i.rotulo }}</b><a href="/farol/vc_meta/pdfs/{{ i.id }}.pdf" title="{{ i.kb }} KB">Baixar PDF</a></div>{% endfor %}</div>
 <div class="bc3-sub"><div class="bc3-acoes" role="group" aria-label="Gerar">
-  <form method="post" action="/farol/vc_meta/envio" class="bc3-bt-form" data-confirma="Enviar a parcial para {{ itens|length }} pessoas com e-mail cadastrado?"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="bc3-bt bc3-bt-verde">Enviar parcial</button></form>
+  {% if pode_enviar %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente) }}{% endif %}
   <a class="bc3-bt" href="/farol/vc_meta/pdfs.zip">Baixar todos (.zip)</a>
   <a class="bc3-bt" href="/farol/vc_meta">Voltar ao farol</a>
 </div></div>
