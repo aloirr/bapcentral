@@ -1416,7 +1416,7 @@ def criar_app() -> FastAPI:
             return negado
         if not pacotes.RE_LOTE.fullmatch(lote):
             return JSONResponse({"erro": "lote inválido"}, status_code=400)
-        if rid not in pacotes.ACEITOS:
+        if not pacotes.aceito(rid):
             return JSONResponse({"erro": "relatório não aceito"}, status_code=404)
         h = request.headers
         if h.get("content-type", "").split(";")[0].strip().lower() != "application/json":

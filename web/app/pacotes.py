@@ -8,10 +8,12 @@ import shutil
 import time
 from collections import OrderedDict
 import hashlib
+import calendar
 import json
 import logging
+import math
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,6 +22,13 @@ from .arquivos import GzipGrande, GzipInvalido, descomprimir_com_teto, gravar_by
 
 FAROIS = tuple(render.FAROIS)                   # T-0017: forma "farol"
 ACEITOS = ("vc_painel",) + FAROIS
+RID_SERIE = "vc_painel_serie"                  # T-0069 (contrato §10.14.10/11): faróis auxiliares do Painel, fora do menu
+RE_MES_RID = re.compile(r"^vc_painel_mes_(\d{4})_(\d{2})$")
+
+
+def aceito(rid) -> bool:
+    """`ACEITOS` mais os faróis auxiliares do Painel (a série e os meses do histórico)."""
+    return rid in ACEITOS or rid == RID_SERIE or (isinstance(rid, str) and RE_MES_RID.fullmatch(rid) is not None)
 PROIBIDAS = ("tabelas", "juntas", "edicao", "editar", "abrir",
              "garantia", "campanha_export", "detalhe_pedido")   # a web é só leitura; as 3 últimas: contrato §10.10.3
 ABAS = render.CHAVES_ABAS                      # fonte única
@@ -399,8 +408,14 @@ def _abas_erros(k: str, abas) -> list[str]:
 
 def validar_relatorio(k, r) -> list[str]:
     """T-0035: a regra de um relatório do pacote (o corpo do laço do formato 1), farol a farol."""
-    if k not in ACEITOS:
+    if not aceito(k):
         return [f"relatório não aceito: {str(k)[:40]}"]
+    if k == RID_SERIE:
+        erro = validar_serie(r)
+        return [f"{k}: {erro}"] if erro else []
+    if RE_MES_RID.fullmatch(k):
+        erro = validar_mes_historico(r, int(k[-7:-3]), int(k[-2:]))
+        return [f"{k}: {erro}"] if erro else []
     if k in FAROIS:
         return validar_farol(k, r)
     erros: list[str] = []
@@ -523,6 +538,290 @@ def _mes_anterior_erro(ma, esperado: tuple[int, int] | None) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------------------------------------
+# T-0069 (contrato §10.14.8 a §10.14.14, ADR 0006): filtro de tempo, realizado nos cartões, histórico e série
+# Erro numa chave nova tira SÓ ela (ou só o `tempo` daquele corpo), com o aviso dela. Pacote antigo segue válido.
+# ---------------------------------------------------------------------------------------------
+VERSAO_TEMPO = 1
+AVISO_TEMPO_RECUSADO = "Filtro de tempo incompleto nesta atualização (dados inválidos). Veja no PC."
+AVISO_SERIE_RECUSADA = "Intervalo de datas fora desta atualização (dados inválidos). Veja no PC."
+AVISO_HISTORICO_RECUSADO = "Histórico de {lista} fora desta atualização (dados inválidos). Veja no PC."
+AVISO_SEM_NOTA_NO_MES = "Ainda sem nota em {mes_atual}: o painel abriu em {mes_anterior} (fechado)."
+RE_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+RE_MES_CAL = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+RE_IND = re.compile(r"^(res|prod|du)\.[a-z0-9_]{1,30}$")
+SERIE_INDICADORES_MAX, SERIE_LINHAS_MAX, SERIE_DIAS_MAX, ID_MAX = 60, 400_000, 450, 10_000_000
+FORMATOS_SERIE = ("moeda_compacta", "moeda", "inteiro", "decimal1", "decimal2", "pct0", "pct1", "horas", "minutos")
+_LARG_LINHA = {"soma": 3, "razao": 4, "distintos_positivos": 4, "distintos": 3}
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _data(v):
+    try:
+        return date.fromisoformat(v) if isinstance(v, str) and RE_ISO.fullmatch(v) else None
+    except ValueError:
+        return None
+
+
+def _montado_ok(v) -> bool:
+    try:
+        return datetime.fromisoformat(str(v)).utcoffset() == timedelta(hours=-4)
+    except (TypeError, ValueError):
+        return False
+
+
+def _valor_ok(v, nulo_ok=False) -> bool:
+    if v is None:
+        return nulo_ok
+    return isinstance(v, dict) and (v.get("valor") is None or _num(v["valor"])) and isinstance(v.get("texto"), str) \
+        and len(v["texto"]) <= 40
+
+
+def validar_tempo_cartao(t, fechado: bool) -> str | None:
+    """§10.14.8 + §10.14.14. Devolve o motivo do erro (sem dado pessoal) ou None."""
+    if not isinstance(t, dict):
+        return "inválido"
+    if not isinstance(t.get("titulo"), str) or not _valor_ok(t.get("realizado")):
+        return "sem realizado"
+    if not _valor_ok(t.get("projecao"), True) or not _valor_ok(t.get("meta"), True):
+        return "valor inválido"
+    if fechado and t.get("projecao") is not None:
+        return "projeção em mês fechado"
+    a = t.get("ating")
+    if a is not None and not (_num(a) and 0 <= a <= 1000):
+        return "ating fora de 0 a 1000"
+    if t.get("grupo") not in ("A", "B") or not _int(t.get("du"), 0, 31) or not isinstance(t.get("periodo", ""), str):
+        return "grupo, du ou período"
+    comp = t.get("comparativo", [])
+    if not isinstance(comp, list) or len(comp) > 3:
+        return "comparativo"
+    for c in comp:
+        if not (isinstance(c, dict) and isinstance(c.get("rotulo"), str) and _int(c.get("ano"), 2000, 2100)
+                and _int(c.get("mes"), 1, 12) and isinstance(c.get("texto"), str) and isinstance(c.get("var"), str)
+                and c.get("tom", "") in ("ok", "atencao", "alerta", "") and (c.get("valor") is None or _num(c["valor"]))):
+            return "item do comparativo"
+        ate_du, ate_data = c.get("ate_du"), c.get("ate_data")
+        if ate_du is not None and not _int(ate_du, 0, 31):
+            return "ate_du"
+        if ate_data is not None:
+            d = _data(ate_data)
+            if d is None or (d.year, d.month) != (c["ano"], c["mes"]):
+                return "ate_data fora do mês"
+    return None
+
+
+def _listas_de_cartoes(corpo: dict):
+    """As listas de cartões RRM de um corpo (as 3 abas e os recortes por estado)."""
+    for chave, visao in ABAS:
+        a = (corpo.get("abas") or {}).get(chave)
+        if not isinstance(a, dict):
+            continue
+        try:
+            d = a["painel"]["blocos"][0]["dados"]
+        except (KeyError, IndexError, TypeError):
+            continue
+        if isinstance(d, dict) and isinstance(d.get(visao), list):
+            yield d[visao]
+        for r in ((a.get("recortes") or {}).get("uf") or {}).values() if isinstance(a.get("recortes"), dict) else []:
+            if isinstance(r, dict) and isinstance(r.get("cartoes"), list):
+                yield r["cartoes"]
+
+
+def _tempo_cartoes_limpos(corpo: dict, fechado: bool) -> bool:
+    """Um `tempo` de cartão inválido: o corpo inteiro volta ao jeito da T-0039 (tira o `tempo` de TODOS os cartões dele).
+    True se tirou."""
+    listas = list(_listas_de_cartoes(corpo))
+    if not any(isinstance(c, dict) and "tempo" in c for ls in listas for c in ls):
+        return False
+    if any(isinstance(c, dict) and "tempo" in c and validar_tempo_cartao(c["tempo"], fechado) for ls in listas for c in ls):
+        for ls in listas:
+            for c in ls:
+                if isinstance(c, dict):
+                    c.pop("tempo", None)
+        return True
+    return False
+
+
+def _tirar_tempo_cartoes(corpo: dict) -> None:
+    for ls in _listas_de_cartoes(corpo):
+        for c in ls:
+            if isinstance(c, dict):
+                c.pop("tempo", None)
+
+
+def validar_tempo_topo(t) -> str | None:
+    """§10.14.9 + §10.14.14. A conta de DU do calendário tem de bater (seg a sex menos os feriados)."""
+    if not isinstance(t, dict) or not _int(t.get("versao_tempo"), 1, 1000):
+        return "inválido"
+    if t["versao_tempo"] > VERSAO_TEMPO:
+        return "versão"
+    if _data(t.get("hoje")) is None or _data(t.get("dados_ate_a")) is None or _data(t.get("dados_ate_b")) is None:
+        return "datas"
+    du = t.get("du")
+    if not (isinstance(du, dict) and all(_int(du.get(k), 0, 31) for k in ("mes", "passados_a", "fechados_b"))):
+        return "du"
+    pn = t.get("primeira_nota_do_mes")
+    if pn is not None and _data(pn) is None:
+        return "primeira nota"
+    cal = t.get("calendario")
+    if not isinstance(cal, dict) or not cal or len(cal) > 16:
+        return "calendário"
+    for k, item in cal.items():
+        if not (isinstance(k, str) and RE_MES_CAL.fullmatch(k) and isinstance(item, dict) and _int(item.get("du"), 0, 31)
+                and isinstance(item.get("feriados"), list)):
+            return "calendário"
+        ano, mes = int(k[:4]), int(k[5:])
+        fer = [_data(x) for x in item["feriados"]]
+        if any(d is None or (d.year, d.month) != (ano, mes) for d in fer):
+            return "feriado fora do mês"
+        uteis = sum(1 for n in range(1, calendar.monthrange(ano, mes)[1] + 1) if date(ano, mes, n).weekday() < 5)
+        if uteis - sum(1 for d in set(fer) if d.weekday() < 5) != item["du"]:
+            return "DU não bate com o Planner"
+    iv = t.get("intervalo")
+    if iv is not None and not (isinstance(iv, dict) and _int(iv.get("meses_max"), 1, 12) and _data(iv.get("de")) is not None
+                               and _data(iv.get("ate")) is not None and _data(iv["de"]) <= _data(iv["ate"])):
+        return "intervalo"
+    return None
+
+
+def validar_historico_meses(h, ano: int, mes: int) -> str | None:
+    """§10.14.11: do mais novo ao mais velho, sem repetir, todos antes do mês do pacote, no máximo 13; o `rid` só é nulo no M−1."""
+    if not isinstance(h, list) or len(h) > 13:
+        return "lista"
+    ultimo, m1 = ano * 12 + mes - 1, mes_anterior_de(ano, mes)
+    for it in h:
+        if not (isinstance(it, dict) and _int(it.get("ano"), 2000, 2100) and _int(it.get("mes"), 1, 12) and it.get("fechado") is True
+                and _int(it.get("du"), 0, 31) and _montado_ok(it.get("montado_em"))):
+            return "item"
+        pos = it["ano"] * 12 + it["mes"] - 1
+        if pos >= ultimo or pos < 0:
+            return "mês fora do intervalo"
+        ultimo = pos
+        if it.get("rotulo") != f"{MESES_CURTOS[it['mes'] - 1]}/{it['ano']}":
+            return "rótulo"
+        rid = it.get("rid")
+        if (it["ano"], it["mes"]) == m1 and rid is not None:
+            return "o M−1 não leva rid"
+        if rid is None:
+            if (it["ano"], it["mes"]) != m1:
+                return "rid nulo fora do M−1"
+        elif rid != f"vc_painel_mes_{it['ano']}_{it['mes']:02d}":
+            return "rid"
+    return None
+
+
+def _limpar_tempo(rel: dict, log_: list[str]) -> list[str]:
+    """As chaves novas do `vc_painel` (§10.14.14): cada erro tira só a chave dele. Devolve os avisos."""
+    avisos: list[str] = []
+    if "tempo" in rel:
+        erro = validar_tempo_topo(rel["tempo"])
+        if erro == "versão":                       # web mais velha que o PC: ignora o tempo inteiro, sem aviso
+            del rel["tempo"]
+            _tirar_tempo_cartoes(rel)
+            rel.pop("historico_meses", None)
+        elif erro:
+            del rel["tempo"]
+            avisos.append(AVISO_TEMPO_RECUSADO)
+            log_.append(f"vc_painel: tempo do topo fora ({erro})")
+    if _tempo_cartoes_limpos(rel, False):
+        avisos.append(AVISO_TEMPO_RECUSADO)
+        log_.append("vc_painel: tempo dos cartões tirado")
+    if "historico_meses" in rel:
+        pac = mes_do_pacote(rel)
+        erro = validar_historico_meses(rel["historico_meses"], *pac) if pac else "sem mês"
+        if erro or "tempo" not in rel:
+            del rel["historico_meses"]
+            if erro:
+                avisos.append(AVISO_HISTORICO_RECUSADO.format(lista="meses anteriores"))
+                log_.append(f"vc_painel: historico_meses fora ({erro})")
+    return avisos
+
+
+def limpar_mes(corpo: dict) -> list[str]:
+    """Corpo de um `vc_painel_mes_*` (já validado): supervisor e `tempo` com erro saem sozinhos; só as chaves do mês ficam."""
+    log_: list[str] = []
+    for k in [k for k in corpo if k not in _MA_CHAVES and k != "titulo"]:
+        del corpo[k]
+    avisos: list[str] = []
+    if _supervisores_limpos(corpo):
+        avisos.append(AVISO_SUPERVISOR_RECUSADO)
+        log_.append("mes do histórico: supervisor tirado")
+    if _tempo_cartoes_limpos(corpo, True):
+        avisos.append(AVISO_TEMPO_RECUSADO)
+        log_.append("mes do histórico: tempo dos cartões tirado")
+    if avisos:
+        corpo["avisos"] = [*(corpo.get("avisos") or []), *dict.fromkeys(avisos)]
+    return log_
+
+
+def validar_mes_historico(corpo, ano: int, mes: int) -> str | None:
+    """§10.14.11: o `rid` casa o `ano`/`mes` do corpo; o resto é o do `mes_anterior` (`_mes_anterior_erro`)."""
+    if not isinstance(corpo, dict) or not isinstance(corpo.get("titulo"), str):
+        return "titulo ausente"
+    if "historico_meses" in corpo or "tempo" in corpo:
+        return "chave aninhada"
+    sem_titulo = {k: v for k, v in corpo.items() if k != "titulo"}
+    return _mes_anterior_erro(sem_titulo, (ano, mes))
+
+
+def validar_serie(s) -> str | None:
+    """§10.14.10: a série diária. Qualquer erro recusa a série inteira. Só números nas `linhas`; nunca texto."""
+    if not isinstance(s, dict) or not isinstance(s.get("titulo"), str):
+        return "titulo ausente"
+    if not _int(s.get("versao_serie"), 1, 1000) or s["versao_serie"] > 1:
+        return "versão da série"
+    de, ate, ate_b = _data(s.get("de")), _data(s.get("ate")), _data(s.get("ate_b"))
+    if None in (de, ate, ate_b) or not _int(s.get("ano"), 2000, 2100) or not _int(s.get("mes"), 1, 12):
+        return "datas"
+    if not 0 <= (ate - de).days <= SERIE_DIAS_MAX:
+        return "período"
+    ufs = s.get("ufs")
+    if not (isinstance(ufs, list) and len(ufs) <= 10 and all(isinstance(u, str) and (u == "" or RE_UF.match(u)) for u in ufs)):
+        return "ufs"
+    inds = s.get("indicadores")
+    if not isinstance(inds, dict) or not inds or len(inds) > SERIE_INDICADORES_MAX:
+        return "indicadores"
+    dias, total = (ate - de).days, 0
+    for k, ind in inds.items():
+        if not (isinstance(k, str) and RE_IND.fullmatch(k) and isinstance(ind, dict) and isinstance(ind.get("titulo"), str)):
+            return "indicador"
+        tipo = ind.get("tipo")
+        if tipo == "sem_intervalo":
+            continue
+        if tipo not in ("soma", "razao", "distintos_positivos", "distintos", "divisao", "por_du") \
+                or ind.get("grupo") not in ("A", "B") or ind.get("formato") not in FORMATOS_SERIE:
+            return "tipo, grupo ou formato"
+        if ind.get("de") is not None and _data(ind["de"]) is None:
+            return "de do indicador"
+        if tipo in ("divisao", "por_du"):
+            for ref in ((ind.get("num"), ind.get("den")) if tipo == "divisao" else (ind.get("base"),)):
+                if ref not in inds:
+                    return "referência"
+            continue
+        if tipo == "razao" and ind.get("escala") is not None and not _num(ind["escala"]):
+            return "escala"
+        linhas, larg = ind.get("linhas"), _LARG_LINHA[tipo]
+        if not isinstance(linhas, list):
+            return "linhas"
+        total += len(linhas)
+        if total > SERIE_LINHAS_MAX:
+            return "linhas demais"
+        for ln in linhas:
+            if not (isinstance(ln, list) and len(ln) == larg and all(_num(x) for x in ln)):
+                return "linha"
+            if not (_int(ln[0], 0, dias) and _int(ln[1], 0, len(ufs) - 1)):
+                return "dia ou uf"
+            if tipo in ("distintos_positivos", "distintos") and not _int(ln[2], 1, ID_MAX):
+                return "id"
+    return None
+
+
+
+
+
 def limpar_painel(rel: dict) -> list[str]:
     """Contrato §10.14: confere as chaves novas do `vc_painel` (`rotulo`, `supervisores`, `por_supervisor`, `mes_anterior`) e
     tira SÓ a que estiver errada, com aviso na tela (`avisos` do vc_painel). Pacote sem elas segue como antes. Devolve as
@@ -535,6 +834,7 @@ def limpar_painel(rel: dict) -> list[str]:
     if _supervisores_limpos(rel):
         avisos.append(AVISO_SUPERVISOR_RECUSADO)
         log_.append("vc_painel: supervisor tirado")
+    avisos += _limpar_tempo(rel, log_)                            # T-0069: tempo do topo e dos cartões, historico_meses
     if "mes_anterior" in rel:
         ma = rel["mes_anterior"]
         pac = mes_do_pacote(rel)
@@ -548,6 +848,9 @@ def limpar_painel(rel: dict) -> list[str]:
             if _supervisores_limpos(ma):
                 avisos.append(AVISO_SUPERVISOR_RECUSADO)
                 log_.append("mes_anterior: supervisor tirado")
+            if _tempo_cartoes_limpos(ma, True):
+                avisos.append(AVISO_TEMPO_RECUSADO)
+                log_.append("mes_anterior: tempo dos cartões tirado")
     if avisos:
         rel["avisos"] = [*(rel.get("avisos") or []), *dict.fromkeys(avisos)]
     return log_
@@ -660,8 +963,8 @@ def _enxugar_abas(abas: dict) -> None:
 def _enxuto(corpo: dict) -> dict:
     """Guarda só o que a tela lê: por aba, os cartões da visão, `sub`, `como_ler`, avisos (T-0039: também no `mes_anterior`)."""
     for rel in corpo["relatorios"].values():
-        if rel.get("forma") == "farol":
-            continue                                   # farol já vem enxuto do PC
+        if rel.get("forma") == "farol" or not isinstance(rel.get("abas"), dict):
+            continue                                   # farol já vem enxuto do PC (a série do Painel não tem abas)
         _enxugar_abas(rel["abas"])
         if isinstance(rel.get("mes_anterior"), dict):
             _enxugar_abas(rel["mes_anterior"]["abas"])
@@ -721,6 +1024,9 @@ def preparar_farol(rid: str, farol) -> dict:
     corpo = {"relatorios": {rid: farol}}
     if rid == "vc_painel" and isinstance(farol, dict):   # T-0039 (§10.14): chave nova com erro sai sozinha, com aviso na tela
         for linha in limpar_painel(farol):
+            log.warning("%s", linha)
+    elif RE_MES_RID.fullmatch(rid) and isinstance(farol, dict):    # T-0069: mês do histórico = corpo do mes_anterior
+        for linha in limpar_mes(farol):
             log.warning("%s", linha)
     if tabelas.limpar_textos_livres(corpo):              # T-0036: antes da regra da aba, a OBSERVAÇÃO limpa não derruba a Pesquisa
         log.warning("texto livre limpo na web (documento, telefone ou e-mail)")
@@ -823,7 +1129,7 @@ def fechar(dados: Path, lote: str, topo, farois, manter, recebido_em: str,
     if (not isinstance(farois, dict) or not (1 <= len(farois) <= LOTE_FAROIS_MAX)
             or not (manter is None or (isinstance(manter, list) and all(isinstance(m, str) for m in manter)))
             or not all(isinstance(v, str) and RE_SHA.fullmatch(v) for v in farois.values())
-            or any(r not in ACEITOS for r in list(farois) + list(manter or []))):
+            or any(not aceito(r) for r in list(farois) + list(manter or []))):
         raise ErroPacote(400, {"erro": "corpo fora do formato"})
     pasta = _recebendo(dados) / lote
     metas, faltam = {}, []
