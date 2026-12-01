@@ -43,7 +43,9 @@ def _tom(p: float) -> str:
 
 
 def _var(p: float) -> str:
-    return f"{'+' if p >= 0 else '-'}{abs(p):.0f}%"
+    if round(p) == 0:
+        return "0%"
+    return f"{'+' if p > 0 else '-'}{abs(p):.0f}%"
 
 
 # histórico fictício por mês (totais da BAP): usado nos comparativos, para os números baterem entre as telas
@@ -53,13 +55,17 @@ HIST = {"jun": dict(fat=1540, pos=163, ped=170, vis=452, du=22, cli=222, km=13.8
         "out": dict(fat=1480, pos=158, ped=171, vis=437, du=22, cli=220, km=14.3), "nov": dict(fat=1520, pos=160, ped=170, vis=440, du=21, cli=214, km=14.2)}
 
 
-def _comp(ind: str, cur: float, meses) -> list:
+def _comp(ind: str, cur: float, meses, ate_du: int = 0) -> list:
     """Comparativos: variação do valor do cartão (REALIZADO) sobre o fechamento de cada mês. [(rótulo, var %, valor anterior)]"""
     out = []
     for m in meses:
         h = HIST[m]
         ant = {"vdu": h["vis"] / h["du"], "fdu": h["fat"] / h["du"]}.get(ind, h.get(ind))
-        out.append((m + (" (bench.)" if m == "jul" and ind != "x" and meses[-1] == "jul" else ""), (cur / ant - 1) * 100, ant))
+        rot = m + (" (bench.)" if m == "jul" and meses[-1] == "jul" else "")
+        if ate_du:                                   # mês atual: o realizado do mês de comparação até o mesmo DU (MTD × MTD)
+            ant = ant * ate_du / h["du"]
+            rot = f"{m} até {ate_du}º DU"
+        out.append((rot, (cur / ant - 1) * 100, ant))
     return out
 
 
@@ -101,7 +107,8 @@ def _abas(modo: str) -> tuple[dict, str]:
         M = dict(fat=(1150, 920, 530), pos=(100, 80, 51), ped=(130, 104, 62), vis=(235, 170, 123), dv=32, cli=(140, 105, 77), km=(12.0, 15.9, 16.9),
                  du=32, ate="2026-11-27", meses=(), como="Número principal = realizado do intervalo. Barras: participação no total da BAP. Sem meta: ela é mensal.")
     ult = lambda t: sum(t)
-    mes = lambda ind, cur: _comp(ind, cur, M["meses"]) if M["meses"] else ()
+    DU_IND = {"fat": 20, "pos": 20, "ped": 20, "vis": 19, "cli": 19} if modo == "atual" else {}      # hoje conta (20º DU) x hoje fora (19º DU), RN-GER-007
+    mes = lambda ind, cur: _comp(ind, cur, M["meses"], DU_IND.get(ind, 0)) if M["meses"] else ()
     if modo == "intervalo":
         per = {"fat": 2520, "pos": 227, "ped": 285, "vis": 525, "vdu": 16.6, "cli": 316, "km": 14.1, "fdu": 79}
         leg_per = lambda ind, cur, f: f"per. ant.{SEP2}{_var((cur / per[ind] - 1) * 100)}{SEP2}{f(per[ind])}"
@@ -153,8 +160,8 @@ MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "A
 CENAS = {   # modo: (opção marcada, carimbo do dado, DU no mês atual, selo do período fechado, rótulo do botão)
     "atual": ("atual", "27/11/2026 06:40", "20 de 21 DU", "", "Nov/26"),
     "dia1": ("atual", "01/12/2026 06:40", "1 de 22 DU", "", "Dez/26"),
-    "fechado": ("ant", "30/11/2026 06:12", "", "Fechado · 22 DU", "Out/26"),
-    "escolhido": ("mes", "30/11/2026 06:12", "", "Fechado · 23 DU", "Jul/26"),
+    "fechado": ("ant", "27/11/2026 06:12", "", "Fechado · 22 DU", "Out/26"),
+    "escolhido": ("mes", "27/11/2026 06:12", "", "Fechado · 23 DU", "Jul/26"),
     "intervalo": ("int", "27/11/2026 06:40", "", "32 DU", "15/10/26 a 27/11/26"),
 }
 
@@ -197,6 +204,8 @@ CSS = """
 .rc-leg .rc-proj{display:block}
 .rc-leg .fr{color:var(--suave)}
 .rc-leg .fr+b{margin:0 .3em}
+.rc-faixa .fr{font-size:12px;white-space:nowrap}.rc-faixa b{font-size:12px}
+.rc-leg b.t-ok{color:var(--ok)}.rc-leg b.t-alerta{color:var(--al)}
 @media(max-width:700px){
   .per-sel summary{min-height:var(--alvo);width:100%;box-sizing:border-box}
   .bc3-filtros{position:relative}
@@ -208,9 +217,10 @@ CSS = """
 CSS_DIA1 = """
 body.uma-tela .painel-corpo .rrm{flex:none;grid-auto-rows:auto;align-content:start;align-items:start}
 .rrm .rc-faixa,.rrm .rc-filete,.rrm .rc-barras,.rrm .rc-legb,.rrm .rc-aneis,.rrm .rc-leg{display:none}
-.rrm .rc{min-height:0}
+.rrm .rc{min-height:0}.rrm:not(.rrm-recorte) .rc-topo{height:auto;padding-bottom:14px}
 """
-CSS_INT = ".rrm .rc-faixa{display:none}\n"
+CSS_ATUAL = ".rrm .rc-faixa b{display:block;margin:.1rem 0 0}.rrm .rc-faixa .fv{margin-top:.1rem}\n"
+CSS_INT = ".rrm .rc-faixa{display:none}.rrm .rc-leg{height:auto}.rrm:not(.rrm-recorte) .rc-topo{height:auto;padding-bottom:14px}\n"
 
 
 def _aplicar(html: str, modo: str, aberto: bool) -> str:
@@ -239,7 +249,7 @@ def _aplicar(html: str, modo: str, aberto: bool) -> str:
     html = re.sub(r'<div class="rc-legb">.*?</div>', "", html, flags=re.S)           # a legenda das barras vai uma vez só para o ⓘ do título
     if modo == "dia1":
         html = html.replace('<section class="rrm', '<p class="aviso atencao">Ainda sem faturamento em dezembro. <a href="/painel?aba=resultado&amp;mes=ant">Ver novembro (fechado)</a></p>\n<section class="rrm', 1)
-    css = CSS + (CSS_DIA1 if modo == "dia1" else "") + (CSS_INT if modo == "intervalo" else "")
+    css = CSS + (CSS_DIA1 if modo == "dia1" else "") + (CSS_INT if modo == "intervalo" else "") + (CSS_ATUAL if modo == "atual" else "")
     return html.replace("</style>", css + "</style>", 1)
 
 
