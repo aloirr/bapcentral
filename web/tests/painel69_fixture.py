@@ -243,11 +243,27 @@ def mes_historico(ano: int, mes: int) -> dict:
     return c
 
 
+def _com_projecao(paineis: dict) -> None:
+    """Mês atual: as tabelas de Faturamento e Volume têm a coluna PROJEÇÃO depois de REAL (o mês fechado não tem)."""
+    for k in ("faturamento", "volume"):
+        for b in (paineis.get(k, {}).get("painel") or {}).get("blocos") or []:
+            nomes = [c["nome"] for c in b.get("colunas") or []]
+            if b.get("tipo") != "tabela" or "REAL" not in nomes:
+                continue
+            i = nomes.index("REAL") + 1
+            b["colunas"].insert(i, {"nome": "PROJEÇÃO", "tipo": "moeda"})
+            for ln in b["linhas"]:
+                ln.insert(i, round(ln[i - 1] * 21 / 20, 1))
+            if b.get("total"):
+                b["total"].insert(i, round(b["total"][i - 1] * 21 / 20, 1))
+
+
 def pacote69(primeira_nota="2026-11-03", historico_ok=True) -> dict:
     p = pacote39()
     p["gerado_em"] = "2026-11-27T06:40:00-04:00"                 # o carimbo da tela: 27/11/2026 06:40, 20 de 21 DU
     rel = p["relatorios"]["vc_painel"]
     rel["abas"] = abas_do_mes(2026, 11, True)
+    _com_projecao(rel["paineis"])
     rel["mes_anterior"].update(abas=abas_do_mes(2026, 10, False), montado_em="2026-11-27T06:12:00-04:00")
     rel["tempo"] = tempo_topo(primeira_nota)
     if historico_ok:

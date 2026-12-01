@@ -82,19 +82,21 @@ ROTULO_PROJECAO_CURTO = "Proj. do mês"
 ROTULO_PER_ANT = "per. ant."
 # FT5: a regra do comparativo do mês atual aparece UMA vez, no ⓘ do título da página (RN-GER-007)
 REGRA_COMPARATIVO = "Mês atual: comparativo até o mesmo DU (com hoje; visitas e clientes sem hoje)."
-# FT6 (a antiga decisão 5 da simulação; recomendação "sim", ainda sem a confirmação final): os cabeçalhos das tabelas de
-# Faturamento e Volume, só no mês atual. Para voltar ao que o PC manda, basta esvaziar a constante: ROTULOS_TABELA_MES_ATUAL = {}
+# FT6 (RN-GER-021, item 7a): os cabeçalhos das tabelas de Faturamento e Volume. Mês atual: "REALIZADO" e "PROJEÇÃO DO MÊS";
+# nos outros períodos (mês anterior, mês escolhido): só "REALIZADO", nunca "REAL". Voltar ao que o PC manda = esvaziar as constantes.
 ROTULOS_TABELA_MES_ATUAL = {"REAL": "REALIZADO", "PROJEÇÃO": "PROJEÇÃO DO MÊS"}
+ROTULOS_TABELA_OUTROS = {"REAL": "REALIZADO"}
 PAINEIS_ROTULOS_TABELA = ("faturamento", "volume")
 
 
-def rotular_tabelas(tela_f: dict | None) -> None:
-    """FT6: troca o cabeçalho "REAL"/"PROJEÇÃO" das tabelas do painel pelo do mês atual. Só a palavra inteira, só o rótulo."""
+def rotular_tabelas(tela_f: dict | None, mes_atual: bool = True) -> None:
+    """FT6: troca o cabeçalho "REAL"/"PROJEÇÃO" das tabelas do painel. Só a palavra inteira, só o rótulo."""
+    troca = ROTULOS_TABELA_MES_ATUAL if mes_atual else ROTULOS_TABELA_OUTROS
     for b in (tela_f or {}).get("blocos") or []:
         if b.get("tipo") != "tabela":
             continue
         for c in b.get("cols") or []:
-            c["nome"] = ROTULOS_TABELA_MES_ATUAL.get(c["nome"], c["nome"])
+            c["nome"] = troca.get(c["nome"], c["nome"])
 
 
 def _faixa_tempo(comp) -> list[dict]:

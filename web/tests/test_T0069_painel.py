@@ -320,12 +320,22 @@ def test_T0069_dia_1_abre_no_mes_anterior_so_sem_periodo_escolhido(admin):
     assert "R$ 1,34 mi" not in _corpo(esc)
 
 
-def test_T0069_rotulos_das_tabelas_faturamento_e_volume_so_no_mes_atual(com_tempo, monkeypatch):
+@pytest.mark.parametrize("aba", ["faturamento", "volume"])
+def test_RN_GER_021_T0069_cabecalhos_realizado_e_projecao_do_mes_so_no_mes_atual(com_tempo, aba):
+    """FT6 (7a): mês atual = REALIZADO + PROJEÇÃO DO MÊS; outros períodos = só REALIZADO, nunca REAL."""
+    real = lambda h: re.search(r"(?<![A-Za-z.] )\bREAL\b(?!IZADO)", re.sub(r"<[^>]+>", " ", _corpo(h).split("<table")[1])) if "<table" in h else None
+    atual = com_tempo.get(f"/painel?aba={aba}").text
+    assert "REALIZADO" in atual and "PROJEÇÃO DO MÊS" in atual and not real(atual)
+    for url in (f"/painel?aba={aba}&mes=ant", f"/painel?aba={aba}&periodo=mes&m=2026-09"):
+        h = com_tempo.get(url).text
+        assert "REALIZADO" in h and "PROJEÇÃO" not in h.split("<table")[1] and not real(h)
+
+
+def test_T0069_constantes_do_ft6_voltam_ao_pc_se_esvaziadas(com_tempo, monkeypatch):
     from app import render
-    h = _corpo(com_tempo.get("/painel?aba=faturamento").text)
-    assert "REALIZADO" in h or "REAL" not in h.split("<thead")[1].split("</thead>")[0] if "<thead" in h else True
-    monkeypatch.setattr(render, "ROTULOS_TABELA_MES_ATUAL", {})                       # FT6 "não": basta esvaziar a constante
-    assert render.ROTULOS_TABELA_MES_ATUAL == {}
+    monkeypatch.setattr(render, "ROTULOS_TABELA_MES_ATUAL", {})
+    monkeypatch.setattr(render, "ROTULOS_TABELA_OUTROS", {})
+    assert "REALIZADO" not in com_tempo.get("/painel?aba=faturamento").text.split("<table")[1]
 
 
 def test_T0069_excel_do_intervalo_e_do_mes_escolhido(com_tempo):
