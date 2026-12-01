@@ -6,7 +6,8 @@ const require = createRequire('/opt/node-tools/node_modules/');
 const { chromium } = require('playwright');
 const [de, para] = process.argv.slice(2);
 const fotos = [['a1', '01-mes-atual-dia-comum'], ['b1', '02-dia-1-abre-no-mes-anterior'], ['b2', '02b-dia-1-mes-atual-escolhido'], ['c1', '03-mes-anterior-fechado'],
-               ['d1', '04-mes-escolhido-set26'], ['e1', '05-intervalo-seletor-aberto'], ['a2', '06-produtividade-mes-atual'], ['e2', '07-produtividade-intervalo']];
+               ['d1', '04-mes-escolhido-set26'], ['e1', '05-intervalo-seletor-aberto'], ['a2', '06-produtividade-mes-atual'], ['e2', '07-produtividade-intervalo'],
+               ['f1', '08-faturamento-mes-atual'], ['f2', '09-faturamento-mes-fechado'], ['f3', '10-volume-mes-atual'], ['f4', '11-volume-mes-fechado']];
 const tams = [['pc', 1366, 900], ['cel', 390, 844]];
 const b = await chromium.launch({ channel: 'chromium', args: ['--lang=pt-BR'], env: { ...process.env, LANG: 'pt_BR.UTF-8' } });
 for (const [html, nome] of fotos) {

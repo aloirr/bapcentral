@@ -409,8 +409,7 @@ def criar_app() -> FastAPI:
         if not pedido:
             if tempo and ma and tempo.get("primeira_nota_do_mes") is None:          # FT1: até a 1ª nota, abre no mês anterior
                 pedido = "ant"
-                p["sem_nota"] = pacotes.AVISO_SEM_NOTA_NO_MES.format(
-                    mes_atual=rot_curto(rel.get("rotulo"), True) or "este mês", mes_anterior=rot_curto(ma.get("rotulo"), True) or "o mês anterior")
+                p["sem_nota"] = True
             else:
                 pedido = "atual"
         if pedido == "mes":
@@ -507,7 +506,7 @@ def criar_app() -> FastAPI:
         if aviso_sup:
             p["avisos"].append(aviso_sup)
         rel, vi = visao_painel(rel0, sup, "ant" if p["modo"] in ("ant", "mes") else "", p["hist"])
-        vi.update(origem=("ant" if p["modo"] == "ant" else f"mes:{p['pq']['m']}" if p["modo"] == "mes" else "atual"), pq=p["pq"], sel=p["seletor"], modo=p["modo"], sem_nota=p["sem_nota"], link_mes={}, so_rrm_txt=intervalo.AVISO_INTERVALO_SO_RRM)
+        vi.update(sem_nota_txt=pacotes.AVISO_SEM_NOTA_NO_MES.format(mes_atual=p["seletor"]["atual_rot"]), origem=("ant" if p["modo"] == "ant" else f"mes:{p['pq']['m']}" if p["modo"] == "mes" else "atual"), pq=p["pq"], sel=p["seletor"], modo=p["modo"], sem_nota=bool(p["sem_nota"]), link_mes={}, so_rrm_txt=intervalo.AVISO_INTERVALO_SO_RRM)
         vi["avisos"] = [*p["avisos"], *vi["avisos"]]
         uf = "" if vi["sup"] else uf_da_url(uf)             # supervisor e estado são exclusivos: com supervisor, a tela e o Excel ignoram o estado
 
@@ -564,9 +563,11 @@ def criar_app() -> FastAPI:
         elif any(isinstance(c.get("tempo"), dict) for c in tela["brutos"]):
             tela["como_ler"] = (tela["como_ler"] + " " + render.REGRA_COMPARATIVO).strip() if p["modo"] == "atual" else tela["como_ler"]
         tela["sem_nota"] = bool(p["modo"] == "atual" and p["tempo"] and p["tempo"].get("primeira_nota_do_mes") is None)
+        todas = sorted({u for a in abas for u in render.filtros(a)["ufs"]})
         return pg(abas=nav, aba=atual["chave"], tela=tela, tela_f=None,
                   faixa_ks=[], sub_painel=tela["sub"], du=du,
-                  filtros=render.filtros(atual), uf=escolhido or "")
+                  filtros=render.filtros(atual), uf=escolhido or "",
+                  ufs_off=[] if render.filtros(atual)["ufs"] else todas)      # as filiais ficam sempre à vista (desligadas na aba sem recorte)
 
     @app.get("/painel/exportar")
     async def painel_exportar(request: Request, aba: str = "resultado", uf: str = "", sup: str = ""):

@@ -312,11 +312,11 @@ def test_T0069_dia_1_abre_no_mes_anterior_so_sem_periodo_escolhido(admin):
     r, _ = por_farol(admin, pacote69_dia1())
     assert r.status_code == 200, r.text
     h = admin.get("/painel").text
-    assert "<b>Nov/26</b>" in h and "Ainda sem nota em dez/26: o painel abriu em nov/26 (fechado)." in h and "periodo=atual" in h
+    assert "<b>Nov/26</b>" in h and "Ainda sem faturamento em Dez/26." in h and "periodo=atual" in h
     assert "Fechado" in h and "rrm-vazio" not in h
     esc = admin.get("/painel?periodo=atual").text                                    # escolha à mão: só "R$ 0" e o aviso (simulação 02)
-    assert "<b>Dez/26</b>" in esc and "rrm-vazio" in esc and "Ainda sem nota em" not in esc
-    assert "Ainda sem faturamento em Dez/26." in esc and 'class="anel ' not in _corpo(esc) and "R$ 0" in _corpo(esc)
+    assert "<b>Dez/26</b>" in esc and "rrm-vazio" in esc and "mes=ant" in esc
+    assert esc.count("Ainda sem faturamento em Dez/26.") == 1 and 'class="anel ' not in _corpo(esc) and "R$ 0" in _corpo(esc)
     assert "R$ 1,34 mi" not in _corpo(esc)
 
 
@@ -359,3 +359,63 @@ def test_T0069_indicador_sem_intervalo_mostra_traco_com_o_aviso_no_title(admin):
     assert por_farol(admin, p)[0].status_code == 200
     c = _corpo(admin.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
     assert re.search(r'<div class="rc-valor" title="Este indicador não se soma em intervalo de datas. Veja por mês.">—</div>', c)
+
+
+def _rotulos_da_faixa(c):
+    return [m for m in re.findall(r'<span class="fr">([^<]*)</span> <b class="t-', c)]
+
+
+def test_RN_GER_007_T0069_produtividade_do_mes_atual_tem_os_4_cartoes_e_anel_de_projecao(com_tempo):
+    c = _corpo(com_tempo.get("/painel?aba=produtividade").text)
+    for t in ("VISITAS", "VISITAS POR DIA ÚTIL", "CLIENTES VISITADOS", "KM POR CLIENTE"):
+        assert f">{t}<" in c
+    assert "Proj. do mês (até 26/11)" in c and "<b>405</b>" in c           # 366 ÷ 19 DU fechados × 21 (grupo B, hoje fora)
+    assert "92%" in c and "440" in c                                          # anel = projeção ÷ meta (405 ÷ 440), não real ÷ meta
+    assert "83%" not in c                                                     # 366 ÷ 440 seria o real ÷ meta
+    assert not re.search(r'class="rot-b[^"]*">[^<]+<', c)                                                   # as barras de Produtividade não levam %
+
+
+def test_RN_GER_007_T0069_projecao_do_grupo_a_usa_os_du_com_hoje(com_tempo):
+    c = _corpo(com_tempo.get("/painel").text)
+    assert "R$ 1,34 mi" in c and "R$ 1,41 mi" in c                          # 1,34 mi ÷ 20 × 21
+    assert "<b>156</b>" in c and "<b>171</b>" in c                           # 149 ÷ 20 × 21 e 163 ÷ 20 × 21
+
+
+@pytest.mark.parametrize("url,esperado", [
+    ("/painel?aba=resultado", ["out", "set", "jul (bench.)"]),
+    ("/painel?aba=resultado&mes=ant", ["set", "ago", "jul (bench.)"]),
+    ("/painel?aba=resultado&periodo=mes&m=2026-09", ["ago", "jul (bench.)", "jun"]),
+    ("/painel?aba=resultado&periodo=mes&m=2026-08", ["jul (bench.)", "jun", "mai"]),
+])
+def test_T0069_rotulos_do_comparativo_acompanham_o_mes_mostrado(com_tempo, url, esperado):
+    c = _corpo(com_tempo.get(url).text)
+    assert _rotulos_da_faixa(c)[:3] == esperado
+
+
+def test_T0069_cada_mes_tem_numeros_proprios(com_tempo):
+    def fat(url):
+        return re.search(r'<div class="rc-valor"[^>]*>(R\$ [^<]*)</div>', _corpo(com_tempo.get(url).text)).group(1)
+    assert len({fat("/painel?aba=resultado&mes=ant"), fat("/painel?aba=resultado&periodo=mes&m=2026-09"),
+                fat("/painel?aba=resultado&periodo=mes&m=2026-08")}) == 3
+
+
+@pytest.mark.parametrize("url", ["/painel?aba=resultado", "/painel?aba=produtividade", "/painel?aba=por_dia_util", "/painel?mes=ant",
+                                 "/painel?periodo=mes&m=2026-09", "/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27"])
+def test_T0069_periodo_supervisor_e_filiais_aparecem_sempre(com_tempo, url):
+    h = com_tempo.get(url).text
+    assert 'aria-label="Período"' in h and 'aria-label="Supervisor"' in h
+    nav = re.search(r'<nav class="bc3-uf"[^>]*aria-label="Filtro por estado".*?</nav>', h, re.S).group(0)
+    assert all(u in nav for u in ("BAP", "AM", "MA", "PA"))
+
+
+def test_T0069_aba_rrm_sem_recortes_mostra_as_filiais_desligadas(admin):
+    p = pacote69_completo()
+    p["relatorios"]["vc_painel"]["abas"]["produtividade"]["recortes"] = {}
+    assert por_farol(admin, p)[0].status_code == 200
+    h = admin.get("/painel?aba=produtividade").text
+    assert 'class="bc3-uf bc3-uf-off"' in h and ">MA<" in h
+
+
+def test_T0069_faixa_vazia_so_quando_algum_cartao_tem_comparativo(com_tempo):
+    c = _corpo(com_tempo.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
+    assert 'class="rc-faixa vazia"' not in c and 'class="rc-faixa"' not in c

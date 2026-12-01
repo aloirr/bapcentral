@@ -9,6 +9,8 @@ from __future__ import annotations
 import calendar
 from datetime import date, timedelta
 
+from .render import br as _br
+
 VERSAO_SERIE = 1
 TIPOS = ("soma", "razao", "distintos_positivos", "distintos", "divisao", "por_du", "sem_intervalo")
 FORMATOS = ("moeda_compacta", "moeda", "inteiro", "decimal1", "decimal2", "pct0", "pct1", "horas", "minutos")
@@ -25,10 +27,6 @@ AVISO_INTERVALO_SO_RRM = "No intervalo de datas, só Resultado, Produtividade e 
 
 
 # ------------------------------------------------------------------ formatos (o mesmo texto do PC)
-def _br(v: float, c: int = 0) -> str:
-    return f"{v:,.{c}f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
 def formatar(valor, formato: str) -> str:
     """Igual a `painel_cartoes.reais`/`br`, `painel_rrm.pc`/`hm`/`mins` (teste de paridade de formato)."""
     if valor is None:

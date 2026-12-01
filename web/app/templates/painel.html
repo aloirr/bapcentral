@@ -13,8 +13,8 @@
 {% if aviso_sup %}<p class="aviso atencao">{{ aviso_sup }}</p>{% endif %}
 {% for a in (vi.avisos if vi else []) %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
 {# T-0069: o painel abriu no mês anterior porque o mês atual ainda não tem nota (FT1); uma vez só, com a saída para o mês atual #}
-{% if vi and vi.sem_nota %}<p class="aviso atencao">{{ vi.sem_nota }} <a href="{{ purl(periodo='atual', mes='') }}">Ver {{ vi.sel.atual_rot }}</a></p>{% endif %}
-{% if tela and tela.sem_nota and vi and vi.sel.tem_ant %}<p class="aviso atencao">Ainda sem faturamento em {{ vi.sel.atual_rot }}. <a href="{{ purl(mes='ant', periodo='') }}">Ver {{ vi.sel.ant_rot }} (fechado)</a></p>{% endif %}
+{% if vi and vi.sem_nota %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(periodo='atual', mes='') }}">Ver {{ vi.sel.atual_rot }}</a></p>{% endif %}
+{% if tela and tela.sem_nota and vi and vi.sel.tem_ant %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(mes='ant', periodo='') }}">Ver {{ vi.sel.ant_rot }} (fechado)</a></p>{% endif %}
 {% if so_rrm %}<p class="aviso atencao">{{ vi.so_rrm_txt }} <a href="{{ purl(**vi.link_mes) }}">Ver o mês</a></p>
 {% elif not tela and not tela_f %}
 {# sem pacote, o aviso é o da casca (base.html); com pacote que veio sem o painel, este #}
@@ -57,7 +57,7 @@
     <div><span class="fr">{{ f.rot }}</span> <b class="t-{{ f.tom or 'neutro' }}">{{ f.var }}</b><div class="fv">{{ f.real }}</div></div>
     {% endfor %}
   </div>
-  {% elif not tela.uf %}<div class="rc-faixa vazia" aria-hidden="true"></div>
+  {% elif not tela.uf and vi.modo != 'intervalo' and tela.cartoes|selectattr('faixa')|first %}<div class="rc-faixa vazia" aria-hidden="true"></div>
   {% endif %}
   {% if not tela.uf %}<div class="rc-filete"></div>{% endif %}
   {{ barras_estados(c.estados) }}

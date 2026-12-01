@@ -131,7 +131,7 @@ button{background:var(--verde-escuro);color:var(--branco);border-color:var(--ver
 .anel-pct{position:absolute;left:0;right:0;top:34px;font-weight:700;font-size:.95rem}
 .anel-sub{position:absolute;left:0;right:0;top:52px;font-size:.62rem;color:var(--suave)}
 .anel.t-ok .anel-pct{color:var(--ok)}.anel.t-atencao .anel-pct{color:var(--atencao-texto)}.anel.t-alerta .anel-pct{color:var(--al)}
-.rc-faixa{background:var(--ok-claro);display:grid;grid-template-columns:3fr 3fr 4fr;gap:6px;padding:8px 16px 12px;border-top:1px solid var(--c-cfdccb);font-size:.8rem;color:var(--suave)}
+.rc-faixa{background:var(--ok-claro);display:grid;grid-template-columns:repeat(3,max-content);justify-content:space-between;gap:6px;padding:8px 16px 12px;border-top:1px solid var(--c-cfdccb);font-size:.8rem;color:var(--suave)}
 .rc-faixa .fv{font-weight:700;font-size:1.05rem;color:var(--texto);margin-top:.2rem}.rc-faixa b{font-weight:600;white-space:nowrap}.rc-faixa .fr{margin-right:.2em}
 .t-ok{color:var(--ok)}.t-atencao{color:var(--atencao-texto)}.t-alerta{color:var(--al)}
 .rc-filete{height:4px;background:var(--verde-marca)}
@@ -847,7 +847,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .bc3-sel select{background-color:var(--c-00000026);color:var(--branco);border:0;border-radius:8px;min-height:30px;padding:3px 10px;font-family:inherit;font-size:12px;font-weight:600;line-height:1.2;max-width:230px;cursor:pointer}
 .bc3-sel select option{color:var(--texto);background:var(--cartao)}
 .bc3-sel select:disabled{opacity:.8;cursor:default}
-.bc3-faixa .bc3-selo.ok{color:var(--faixa-ok);background:var(--c-00000026);border-color:transparent;margin:0;font-size:12px}
+.bc3-faixa .bc3-selo.ok{color:var(--faixa-texto);background:var(--c-00000026);border-color:transparent;margin:0;font-size:12px}
 .bc3-rodape{position:fixed;inset:auto 0 0 var(--lateral);z-index:20;display:flex;gap:8px;align-items:center;padding:.6rem 24px calc(.6rem + env(safe-area-inset-bottom));border-top:1px solid var(--borda);background:var(--cartao)}
 .bc3-rodape .bc3-bt{min-height:var(--alvo);text-decoration:none}
 main.bc3-corpo.painel-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 1.4rem + env(safe-area-inset-bottom))}
@@ -907,3 +907,4 @@ body.uma-tela .painel-corpo .rrm.rrm-vazio{flex:none;grid-auto-rows:auto;align-c
   .per-pop{left:0;right:0;width:auto;top:calc(100% + 4px)}
   .per-bar .bc3-bt{flex:1;justify-content:center}
 }
+.rc-barras .barra .rot-b:empty{display:none}

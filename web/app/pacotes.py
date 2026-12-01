@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import cobranca, render, tabelas
+from . import cobranca, intervalo, render, tabelas
 from .arquivos import GzipGrande, GzipInvalido, descomprimir_com_teto, gravar_bytes, gravar_json
 
 FAROIS = tuple(render.FAROIS)                   # T-0017: forma "farol"
@@ -546,7 +546,7 @@ VERSAO_TEMPO = 1
 AVISO_TEMPO_RECUSADO = "Filtro de tempo incompleto nesta atualização (dados inválidos). Veja no PC."
 AVISO_SERIE_RECUSADA = "Intervalo de datas fora desta atualização (dados inválidos). Veja no PC."
 AVISO_HISTORICO_RECUSADO = "Histórico de {lista} fora desta atualização (dados inválidos). Veja no PC."
-AVISO_SEM_NOTA_NO_MES = "Ainda sem nota em {mes_atual}: o painel abriu em {mes_anterior} (fechado)."
+AVISO_SEM_NOTA_NO_MES = "Ainda sem faturamento em {mes_atual}."          # uma constante só: abertura em Mês anterior e Mês atual à mão
 RE_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 RE_MES_CAL = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 RE_IND = re.compile(r"^(res|prod|du)\.[a-z0-9_]{1,30}$")
@@ -677,8 +677,8 @@ def validar_tempo_topo(t) -> str | None:
         fer = [_data(x) for x in item["feriados"]]
         if any(d is None or (d.year, d.month) != (ano, mes) for d in fer):
             return "feriado fora do mês"
-        uteis = sum(1 for n in range(1, calendar.monthrange(ano, mes)[1] + 1) if date(ano, mes, n).weekday() < 5)
-        if uteis - sum(1 for d in set(fer) if d.weekday() < 5) != item["du"]:
+        fim = date(ano, mes, calendar.monthrange(ano, mes)[1])
+        if intervalo.du_intervalo(date(ano, mes, 1), fim, {k: {"feriados": [d.isoformat() for d in fer]}}) != item["du"]:
             return "DU não bate com o Planner"
     iv = t.get("intervalo")
     if iv is not None and not (isinstance(iv, dict) and _int(iv.get("meses_max"), 1, 12) and _data(iv.get("de")) is not None

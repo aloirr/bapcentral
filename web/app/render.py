@@ -11,7 +11,7 @@ import math
 import re
 import unicodedata
 
-from . import intervalo, marca, visitas
+from . import marca, visitas
 
 R_ANEL = 34
 CIRC = 2 * math.pi * R_ANEL
@@ -141,6 +141,8 @@ def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, 
     projeção (FT4); o comparativo é um só, "per. ant." (os N DU imediatamente antes). A web não decide regra: tipo, grupo
     e formato vêm da série."""
     from datetime import date
+
+    from . import intervalo                       # aqui dentro: o `intervalo` importa o `br` deste módulo
     cal = tempo["calendario"]
     ate_b = date.fromisoformat(serie["ate_b"]) if serie.get("ate_b") else None
     de_serie = date.fromisoformat(serie["de"])
