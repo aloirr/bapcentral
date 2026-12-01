@@ -307,12 +307,17 @@ def test_T0069_intervalo_nas_abas_de_painel_so_o_aviso_com_link_para_o_mes(com_t
 
 
 def test_T0069_dia_1_abre_no_mes_anterior_so_sem_periodo_escolhido(admin):
-    r, _ = por_farol(admin, pacote69_completo(primeira_nota=None))
-    assert r.status_code == 200
+    """FT1 com o estado real do dia 1º: sem nota no mês, `primeira_nota_do_mes` vazio, cartões zerados."""
+    from painel69_fixture import pacote69_dia1
+    r, _ = por_farol(admin, pacote69_dia1())
+    assert r.status_code == 200, r.text
     h = admin.get("/painel").text
-    assert "<b>Out/26</b>" in h and "Ainda sem nota em nov/26: o painel abriu em out/26 (fechado)." in h and "periodo=atual" in h
-    esc = admin.get("/painel?periodo=atual").text                                    # escolha explícita: o mês com R$ 0 (simulação 02)
-    assert "<b>Nov/26</b>" in esc and "rrm-vazio" in esc and "Ainda sem nota em" not in esc
+    assert "<b>Nov/26</b>" in h and "Ainda sem nota em dez/26: o painel abriu em nov/26 (fechado)." in h and "periodo=atual" in h
+    assert "Fechado" in h and "rrm-vazio" not in h
+    esc = admin.get("/painel?periodo=atual").text                                    # escolha à mão: só "R$ 0" e o aviso (simulação 02)
+    assert "<b>Dez/26</b>" in esc and "rrm-vazio" in esc and "Ainda sem nota em" not in esc
+    assert "Ainda sem faturamento em Dez/26." in esc and 'class="anel ' not in _corpo(esc) and "R$ 0" in _corpo(esc)
+    assert "R$ 1,34 mi" not in _corpo(esc)
 
 
 def test_T0069_rotulos_das_tabelas_faturamento_e_volume_so_no_mes_atual(com_tempo, monkeypatch):

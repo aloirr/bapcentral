@@ -18,10 +18,10 @@ UFS = ["AM", "MA", "PA", ""]
 CHAVES = {"res": ["fat", "pos", "ped"], "prod": ["vis"], "du": ["fat"]}
 
 
-def calendario(feriados: dict | None = None) -> dict:
+def calendario(feriados: dict | None = None, ate: date = HOJE) -> dict:
     """14 meses (out/25 a nov/26), seg a sex menos os feriados dados ({"AAAA-MM": [iso]})."""
     out, d = {}, DE
-    while d <= HOJE:
+    while d <= ate:
         k = f"{d.year:04d}-{d.month:02d}"
         fer = (feriados or {}).get(k, [])
         uteis = sum(1 for n in range(1, calendar.monthrange(d.year, d.month)[1] + 1) if date(d.year, d.month, n).weekday() < 5)
@@ -155,4 +155,41 @@ def pacote69_completo(**kw) -> dict:
     p["relatorios"]["vc_painel_serie"] = serie()
     for a, m in ((2026, 9), (2026, 8)):
         p["relatorios"][f"vc_painel_mes_{a}_{m:02d}"] = mes_historico(a, m)
+    return p
+
+
+def pacote69_dia1() -> dict:
+    """O estado real do dia 1º (FT1): mês novo sem nota (`primeira_nota_do_mes` vazio), cartões do mês atual zerados, sem
+    anel, projeção, comparativo nem barras; o mês anterior segue fechado. Hoje = 01/12/2026 (terça)."""
+    p = pacote69_completo(primeira_nota=None)
+    rel = p["relatorios"]["vc_painel"]
+    p["gerado_em"] = "2026-12-01T06:40:00-04:00"
+    rel["rotulo"] = "DEZ/2026"
+    for ch, vis in (("resultado", "res"), ("produtividade", "prod"), ("por_dia_util", "du")):
+        a = rel["abas"][ch]
+        d = a["painel"]["blocos"][0]["dados"]
+        d.update(ano=2026, mes=12)
+        for c in d[vis]:
+            moeda = c["valor"].startswith("R$")
+            c.update(valor="R$ 0" if moeda else "0", legenda="", aneis=[], faixa=[], estados=None)
+            c["tempo"].update(realizado=_val(0.0, c["valor"]), projecao=None, meta=None, ating=None, comparativo=[], du=1)
+        a["recortes"] = {}
+    rel["tempo"]["calendario"] = calendario(ate=date(2026, 12, 1))
+    ma = rel["mes_anterior"]                                    # em dezembro, o mês anterior é novembro
+    ma.update(ano=2026, mes=11, rotulo="NOV/2026", montado_em="2026-12-01T06:12:00-04:00")
+    for a in ma["abas"].values():
+        a["painel"]["blocos"][0]["dados"].update(ano=2026, mes=11)
+    cal = rel["tempo"]["calendario"]
+    rot = ("JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ")
+    rel["historico_meses"] = [{"ano": 2026, "mes": m, "rotulo": f"{rot[m - 1]}/2026", "du": cal[f"2026-{m:02d}"]["du"], "fechado": True,
+                               "montado_em": "2026-12-01T06:12:00-04:00", "rid": None if m == 11 else f"vc_painel_mes_2026_{m:02d}"}
+                              for m in (11, 10, 9)]
+    for k in [k for k in p["relatorios"] if k.startswith("vc_painel_mes_")]:
+        del p["relatorios"][k]
+    for m in (10, 9):
+        p["relatorios"][f"vc_painel_mes_2026_{m:02d}"] = mes_historico(2026, m)
+    p["relatorios"]["vc_painel_serie"].update(mes=12, ate="2026-12-01", ate_b="2026-11-30")
+    rel["tempo"].update(hoje="2026-12-01", dados_ate_a="2026-12-01", dados_ate_b="2026-11-30",
+                        du={"mes": 22, "passados_a": 1, "fechados_b": 0},
+                        intervalo={"meses_max": 12, "de": DE.isoformat(), "ate": "2026-12-01"})
     return p
