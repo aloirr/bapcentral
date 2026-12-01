@@ -28,7 +28,8 @@ def _csrf(c, url):
     return re.search(r'name="csrf" value="([^"]+)"', c.get(url).text).group(1)
 
 
-def paginas(pacote: dict, pedidos: list[tuple[str, str]], fila: list[dict] | None = None) -> list[tuple[int, str]]:
+def paginas(pacote: dict, pedidos: list[tuple[str, str]], fila: list[dict] | None = None,
+            envios: list[dict] | None = None) -> list[tuple[int, str]]:
     """Cada pedido é (perfil, caminho). O HTML sai com o CSS embutido (para tirar o PNG sem servidor)."""
     css = (AQUI / "app" / "static" / "estilo.css").read_text(encoding="utf-8")
     js = (AQUI / "app" / "static" / "bc3.js").read_text(encoding="utf-8")           # RD-0006: lidos uma vez
@@ -46,6 +47,10 @@ def paginas(pacote: dict, pedidos: list[tuple[str, str]], fila: list[dict] | Non
             from app import edicoes
             for e in fila:
                 edicoes.Fila(Path(d)).registrar(usuario="admin.sim", antes={}, **e)
+        if envios:                                       # T-0038: pedidos de envio da parcial já esperando o robô
+            from app import edicoes
+            for e in envios:
+                edicoes.Fila(Path(d), "envios", "ENVIOS_WEB", "envio_parcial_meta").registrar_item(e)
         app = criar_app()
         with TestClient(app, base_url="https://testserver") as adm:
             r = adm.post("/api/pacote", json=pacote, headers={"Authorization": "Bearer " + TOKEN})

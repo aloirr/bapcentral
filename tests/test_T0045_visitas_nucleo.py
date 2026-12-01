@@ -288,3 +288,73 @@ def test_RN_VIS_007_ord_prev_de_ate_6_digitos_e_atend_negativo_sem_achado_no_esp
     rel = vn.filtrar_espelho(org, dst, limpar_cliente=str, limpar_texto=str)
     assert [a for a in rel["achados"] if a["tipo"] == "formato"] == []
     assert len(vn.ler_espelho(dst)["clientes"]) == 1
+
+
+# ------------------------------------------------------------------ fração decimal não é CPF/CNPJ (T-0065)
+# RN-VIS-007: data e hora do Excel viram serial (46352.46072916667 = 26/11/2026
+# 11:03:27) e os 11 dígitos depois do ponto casavam com o CPF cru (a nuvem
+# pausou em 30/11/2026 sem dado pessoal). Só dados fictícios.
+_SERIAL = 46352.46072916667
+_HORA = 0.45833333333
+
+
+def test_RN_VIS_007_fracao_decimal_nao_e_cpf_nem_cnpj_em_texto_ou_numero():
+    f = vn.achar_dado_pessoal
+    for v in (_SERIAL, _HORA, 0.45833333333333, 3.14159265358979):
+        assert f(v, "texto") is None, v
+        assert f(v, "numero") is None, v
+        assert f(str(v), "texto") is None, v
+    for s in ("46352.46072916667", "0.45833333333", "0,45833333333",
+              "0,45833333333333", "3.14159265358979"):
+        assert f(s) is None, s
+
+
+def test_RN_VIS_007_cpf_e_cnpj_crus_continuam_achados():
+    f = vn.achar_dado_pessoal
+    assert f(12345678909, "texto") == "cpf"
+    assert f(12345678000195, "texto") == "cnpj"
+    assert f(12345678909.0, "texto") == "cpf"            # inteiro vindo como float
+    assert f("123.456.789-09") == "cpf"
+    assert f("12.345.678/0001-95") == "cnpj"
+    assert f("12345678909") == "cpf"
+    assert f("CPF 12345678909.") == "cpf"                # ponto final de frase
+    assert f("CPF 12345678909, fim") == "cpf"            # vírgula seguida de espaço
+    assert f("a12345678909") == "cpf"                    # colado a letra
+    assert f("123456789090") is None                     # 12 dígitos: nem CPF nem CNPJ
+
+
+def _espelho_datas_horas(tmp_path, endereco="RUA FICTICIA 10"):
+    """Espelho fictício com datetime/time nas colunas de data e hora, número
+    nos rótulos numéricos e `endereco` na coluna ENDERECO (texto livre que o
+    filtro só confere: não passa pelo limpar_texto)."""
+    from datetime import time                             # noqa: PLC0415
+    from openpyxl import Workbook                         # noqa: PLC0415
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["RCA:", "000123 FULANO"])
+    ws.append(["Tempo deslocamento:", time(1, 23, 45)])
+    ws.append(["Valor vendido:", 1234.56])
+    ws.append(["KM total:", _HORA])
+    ws.append(["DATA", "INICIO", "FIM", "ATEND", "CODIGO", "CLIENTE", "ENDERECO", "PEDIDO"])
+    ws.append([datetime(2026, 11, 26, 11, 3, 27), time(11, 0), time(11, 3, 27), time(0, 3, 27),
+               "123456", "LOJA A", endereco, _SERIAL])
+    ws.append([datetime(2026, 11, 26), datetime(2026, 11, 26, 11, 3, 27),
+               datetime(2026, 11, 26, 11, 30), time(0, 26, 33), "654321", "LOJA B",
+               "RUA FICTICIA 20", 3.14159265358979])
+    org, dst = tmp_path / "o.xlsx", tmp_path / "d.xlsx"
+    wb.save(org)
+    return org, dst
+
+
+def test_RN_VIS_007_espelho_so_com_datas_horas_e_numeros_sem_achado(tmp_path):
+    org, dst = _espelho_datas_horas(tmp_path)
+    rel = vn.filtrar_espelho(org, dst, limpar_cliente=str, limpar_texto=str)
+    assert rel["achados"] == []
+    assert [c["codigo"] for c in vn.ler_espelho(dst)["clientes"]] == ["123456", "654321"]
+
+
+def test_RN_VIS_007_espelho_com_cpf_cru_em_texto_livre_ainda_acha(tmp_path):
+    org, dst = _espelho_datas_horas(tmp_path, endereco="RUA FICTICIA 10 CPF 12345678909")
+    rel = vn.filtrar_espelho(org, dst, limpar_cliente=str, limpar_texto=str)
+    assert {(a["coluna"], a["tipo"]) for a in rel["achados"]} == {("ENDERECO", "cpf")}
+    assert "12345678909" not in str(rel)                  # o valor nunca sai

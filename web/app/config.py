@@ -28,7 +28,8 @@ class Config:
     farol_max: int = 10 * 1024 * 1024      # T-0035: JSON do farol sem anexos (BAP_WEB_FAROL_MAX_MB)
     visitas_token: str = ""                # T-0045: Bearer do cron de visitas (BAP_VISITAS_TOKEN; só as rotas do §3)
     leitura_token: str = ""                # T-0055: Bearer da porta de leitura (BAP_WEB_LEITURA_TOKEN; separado do BAP_WEB_TOKEN)
-    cache_mb: float = 96.0                 # T-0035: orçamento estimado do cache de faróis (BAP_WEB_CACHE_MB)
+    recados_token: str = ""                # T-0066: leitura dos recados do Alexandre (BAP_RECADOS_LEITURA_TOKEN; fine-grained, só leitura; só no header)
+    cache_mb: float = 96.0                # T-0035: orçamento estimado do cache de faróis (BAP_WEB_CACHE_MB)
 
 
 def carregar() -> Config:
@@ -72,4 +73,5 @@ def carregar() -> Config:
         cache_mb=cache_mb,
         visitas_token=os.environ.get("BAP_VISITAS_TOKEN", ""),
         leitura_token=leitura,
+        recados_token=os.environ.get("BAP_RECADOS_LEITURA_TOKEN", "").strip(),
     )

@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import hmac
+import io
 import json
 import logging
 import os
 import secrets
 import time
+import zipfile
 from datetime import date, datetime
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Request
@@ -19,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import VERSAO, acesso, cobranca, config, edicoes, exportar, leitura, marca, pacotes, render, tabelas, visitas
+from . import VERSAO, acesso, cobranca, config, edicoes, exportar, leitura, marca, pacotes, recados, render, tabelas, visitas
 from .usuarios import PERFIS, Erro, ErroGravacao, Usuarios, MAX_ERROS, MSG_LISTA_MUDOU
 
 log = logging.getLogger("bap_web")
@@ -29,7 +31,7 @@ PAINEL_RID = render.PAINEL_RID        # T-0050: quem vê o Painel Executivo e ca
 FORM_MAX = 32 * 1024                               # §10.9.1: o Editar da Garantia leva 4 textos de até 600 caracteres
 FECHAR_MAX = 256 * 1024
 PODEM_PEDIR, SO_ADMIN = visitas.PODEM_PEDIR, visitas.SO_ADMIN      # uma constante só (visitas.py), a mesma da lateral
-ISENTAS_FUSO = ("/saude", "/static", "/api/pacote", "/api/cobranca", "/api/edicoes", "/api/visitas")   # saúde e robô seguem; as telas param
+ISENTAS_FUSO = ("/saude", "/static", "/api/pacote", "/api/cobranca", "/api/edicoes", "/api/envios", "/api/visitas")   # saúde e robô seguem; as telas param
 
 
 def hoje_local() -> date:
@@ -113,8 +115,9 @@ def criar_app() -> FastAPI:
     modelos.env.globals["datas_proximas"] = render.datas_proximas  # T-0020: uma data só
     diario = cobranca.Diario(cfg.dados)
     diario.limpar()                                   # §10.6.5: também quando o app sobe
+    fila_envios = edicoes.Fila(cfg.dados, "envios", "ENVIOS_WEB", "envio_parcial_meta")   # T-0038: pedidos de envio da parcial
     fila = edicoes.Fila(cfg.dados)                    # T-0021: edições da web, só acréscimo
-    vis = visitas.Visitas(cfg.dados, cfg.visitas_token)   # T-0045: visitas da Máxima no Render (ADR 0004)
+    vis = visitas.Visitas(cfg.dados, cfg.visitas_token, recados.Leitor(cfg.recados_token))   # T-0045: visitas da Máxima no Render (ADR 0004); T-0066: lê o recado de retomada
     try:
         vis.retencao()
     except Exception as e:                            # retenção atrasada não derruba a web
@@ -142,7 +145,7 @@ def criar_app() -> FastAPI:
         if request.url.path.startswith("/static/fontes/"):
             r.headers["Cache-Control"] = "public, max-age=31536000, immutable"      # a Inter hospedada (MC-0020) não muda
         r.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+            "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
         return r
 
     @app.exception_handler(Redireciona)
@@ -416,7 +419,11 @@ def criar_app() -> FastAPI:
                    parcial=tem_parcial(u, rid),
                    csvs=csvs_de(rel, rid, perfil) if aba in ("pedidos", "solicitacao") else [],
                    correcao=(rid == "an_divergencias" and perfil == "admin"
-                             and bool(((ind.entrada(rid) or {}).get("anexos") or {}).get("correcao"))))
+                             and bool(((ind.entrada(rid) or {}).get("anexos") or {}).get("correcao"))),
+                   # T-0038 (decisão 4 A): a meta RH no site só no Exportar para o RH, admin e gerente
+                   exportar_rh=(rid == "vc_meta" and perfil in PERFIS_RH
+                                and bool(((ind.entrada(rid) or {}).get("anexos") or {}).get("rh"))),
+                   **meta_ctx(request, rid, perfil))
         topo = render.farol_para_tela(rel, (uf[:4] if aba == "resumo" else uf_ok) or None, rid)   # uma vez só
         if aba == "resumo":
             return pagina(request, "farol.html", tela=topo, **ctx)
@@ -425,7 +432,7 @@ def criar_app() -> FastAPI:
             return pagina(request, "farol.html", tela=None, **ctx)
         consulta = consulta_de(request)
         solicitacao = bool(t.get("subabas"))
-        subnomes, sub, juntas = [], None, []
+        subnomes, sub, juntas, fora_ligado = [], None, [], False
         if solicitacao:                                 # Solicitação BAP: sem estado, sem cartões do Resumo (D5)
             ufs, uf_ok = [], ""
             topo = render.farol_para_tela(rel, None, rid)   # sem estado, os cartões de cima são os da BAP inteira (D5)
@@ -441,6 +448,7 @@ def criar_app() -> FastAPI:
             tab = tabelas.tabela_para_tela(t, consulta, uf=uf_ok or None,
                                            excluir=frozenset() if mostrar_fora else fora_base, rid=rid)
             tab["fora_base"] = {"qtd": len(fora_base), "mostrar": mostrar_fora} if fora_base else None
+            fora_ligado = bool(fora_base and mostrar_fora)        # RN-GER-013: com os internos na tabela, os cartões não batem
             # T-0024 (R4): a dica da busca dos faróis do lote 2 (GRADE, contrato tela-bc3 §6.2)
             tabelas.aplicar_rotulos(tab, rid)                  # T-0036: sem unidade repetida no título da coluna
             tab["dica_busca"] = tabelas.dica_busca(rid, t["titulo"], len(t["linhas"]))
@@ -468,7 +476,7 @@ def criar_app() -> FastAPI:
             else:
                 kpis = topo["kpis"]
         elif t.get("kpis_padrao") is not None and not solicitacao:
-            if tab["filtrado"] or (uf_ok and rid != "vc_meta"):
+            if tab["filtrado"] or fora_ligado or (uf_ok and rid != "vc_meta"):
                 kpis, aviso_kpis = [], tabelas.AVISO_CARTOES
             else:
                 kpis = render.kpis_para_tela(t["kpis_padrao"])
@@ -476,7 +484,7 @@ def criar_app() -> FastAPI:
         else:
             kpis = topo["kpis"]
         uf = uf_ok
-        urls = urls_tabela(request, rid, aba, tab, sub, uf, bool(tab.get("fora_base") and tab["fora_base"]["mostrar"]))
+        urls = urls_tabela(request, rid, aba, tab, sub, uf, fora_ligado)
         if linhas:                                      # "carregar mais": só as linhas da página pedida (mesmo corte de perfil)
             return pagina(request, "_linhas.html", tabela=tab, **urls, **ctx)
         return pagina(request, "farol.html", tela=None, tabela=tab, juntas=juntas, kpis=kpis, **urls,
@@ -486,6 +494,7 @@ def criar_app() -> FastAPI:
 
     # ------------------------------------------------------------ T-0026: parcial em imagem e exportação
     QUANDOS = (("acum", "Acumulado"), ("d1", "D-1"), ("hoje", "Hoje"))
+    QUANDOS_ENTREGAS = tuple(reversed(QUANDOS))     # T-0062: o PC abre a parcial de Entregas em "Hoje"
     PARCIAIS = ("pv_pedidos", "vc_visitas", "pl_entregas")
 
     def tem_parcial(u, rid):
@@ -516,6 +525,122 @@ def criar_app() -> FastAPI:
         cobranca.registrar_acesso(cfg.dados, u["login"], "pv_pedidos", "csv-protheus", "baixar")
         return baixar(c["conteudo"].encode("utf-8"), "text/csv; charset=utf-8", c["nome"])
 
+    PERFIS_RH = ("admin", "gerente")
+
+    def mes_do_farol() -> str:
+        i = ind.indice() or {}
+        return f"{i.get('ano')}-{int(i.get('mes') or 0):02d}"
+
+    def pedido_pendente(mes: str):
+        return next((r for r in fila_envios.itens() if r.get("mes") == mes and r.get("status") == "pendente"), None)
+
+    def texto_envio(e: dict) -> str:
+        """Estado do último envio vindo do pacote (anexo `envio_parcial`), só em números e datas."""
+        u = (e or {}).get("ultimo")
+        if not u:
+            return ""
+        def dh(s):
+            try:
+                d = datetime.fromisoformat(s)
+                return d.strftime("%d/%m %Hh%M")
+            except (TypeError, ValueError):
+                return s
+        rot = {"enviado": "", "parcial": " · envio parcial", "falha": " · falhou", "sem_outlook": " · Outlook indisponível",
+               "em_andamento": " · em andamento"}
+        if not u.get("feito_em"):
+            return "envio em andamento"
+        falhas = f" · {u['falhas']} falhas" if u["falhas"] else ""
+        return (f"último envio {dh(u['feito_em'])} · {u['enviados']} enviados · {u['sem_email']} sem e-mail"
+                f"{falhas}{rot.get(u['status'], '')}")
+
+    def anexos_de(rid):
+        return (ind.entrada(rid) or {}).get("anexos") or {}
+
+    def meta_ctx(request, rid, perfil):
+        """T-0038: o que o rodapé do Farol de Metas mostra a admin e gerente (o corte é no servidor)."""
+        if rid != "vc_meta" or perfil not in PERFIS_RH:
+            return {}
+        an = anexos_de(rid)
+        pdfs = an.get("pdfs")
+        return dict(barra_meta=True, enviar_parcial="envio" in an, tem_pdfs=bool(pdfs), envio_n=len((pdfs or {}).get("itens", [])), envio_rotulo=(pdfs or {}).get("rotulo", ""),
+                    envio_pendente=bool(pedido_pendente(mes_do_farol())))
+
+    @app.post("/farol/vc_meta/envio")
+    async def enviar_parcial(request: Request):
+        """§10.15.2: grava o pedido de envio da parcial (um e-mail com o PDF de cada pessoa); quem envia é o robô no PC.
+        Pedido do mesmo mês ainda sem confirmação do robô = 409."""
+        u = usuario(request, PERFIS_RH)
+        exige(u, "vc_meta")
+        await formulario(request)
+        mes = mes_do_farol()
+        if "envio" not in anexos_de("vc_meta"):
+            return JSONResponse({"erro": "sem envio_parcial no lote vigente"}, status_code=409)
+        if pedido_pendente(mes):                      # já pedido: o navegador volta à página, que traz o aviso; o robô/JSON recebe 409
+            if request.headers.get("accept", "").startswith("application/json"):
+                return JSONResponse({"erro": "envio já pedido"}, status_code=409)
+            ref = urlparse(request.headers.get("referer") or "")
+            ok = ref.netloc in ("", request.url.netloc) and ref.path.startswith("/farol/vc_meta") and not ref.path.startswith("//")
+            return RedirectResponse(ref.path if ok else "/farol/vc_meta", status_code=303)   # nunca para fora do site
+        fila_envios.registrar_item({"id": secrets.token_hex(8), "login": u["login"], "mes": mes,
+                                    "quando": datetime.now(MANAUS).isoformat(timespec="seconds")})
+        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "envio", "pedir")
+        return RedirectResponse("/farol/vc_meta", status_code=303)
+
+    def pdfs_de(u):
+        exige(u, "vc_meta")
+        return ind.pdfs("vc_meta")
+
+    def aaaamm() -> str:
+        return mes_do_farol().replace("-", "")
+
+    @app.get("/farol/vc_meta/pdfs", response_class=HTMLResponse)
+    async def pdfs_pagina(request: Request):
+        u = usuario(request, PERFIS_RH)
+        d = pdfs_de(u)
+        if not d:
+            return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "pdfs", "ver")
+        an = anexos_de("vc_meta")
+        return pagina(request, "pdfs.html", farol_nome=render.FAROIS["vc_meta"][0], rid="vc_meta",
+                      itens=[{"id": i["id"], "rotulo": i["rotulo"], "kb": max(1, round(i["bytes"] / 1024))} for i in (d or {}).get("itens", [])],
+                      rotulo=(d or {}).get("rotulo", ""), envio_texto=texto_envio(an.get("envio")),
+                      envio_pendente=bool(pedido_pendente(mes_do_farol())), envio_n=len(d["itens"]), pode_enviar="envio" in an)
+
+    @app.get("/farol/vc_meta/pdfs.zip")
+    async def pdfs_zip(request: Request):
+        u = usuario(request, PERFIS_RH)
+        d = pdfs_de(u)
+        if not d:
+            return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:
+            for i in d["itens"]:
+                z.writestr(f"parcial_{aaaamm()}_{i['id']}.pdf", i["arquivo"].read_bytes())
+        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "pdfs", "zip")
+        return baixar(b.getvalue(), "application/zip", f"parciais_{aaaamm()}_{datetime.now(MANAUS):%Y%m%d_%H%M}.zip")
+
+    @app.get("/farol/vc_meta/pdfs/{pid}.pdf")
+    async def pdf_pessoa(request: Request, pid: str):
+        u = usuario(request, PERFIS_RH)
+        d = pdfs_de(u)
+        it = next((i for i in (d or {}).get("itens", []) if i["id"] == pid), None)
+        if not it:
+            return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "pdfs", f"baixar {pid}")
+        return baixar(it["arquivo"].read_bytes(), "application/pdf", f"parcial_{aaaamm()}_{pid}.pdf")
+
+    @app.get("/farol/vc_meta/rh.xlsx")
+    async def rh_xlsx(request: Request):
+        """T-0038 (RN-GER-001, decisão 4 A): o Exportar para o RH (leva a meta RH), só admin e gerente."""
+        u = usuario(request, PERFIS_RH)
+        exige(u, "vc_meta")
+        p = ind.anexo("vc_meta", (((ind.entrada("vc_meta") or {}).get("anexos") or {}).get("rh")) or "")
+        if p is None:
+            return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "rh", "baixar")
+        return baixar(p.read_bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                      f"resultado_rh_{aaaamm()}_{datetime.now(MANAUS):%Y%m%d_%H%M}.xlsx")
+
     @app.get("/farol/an_divergencias/correcao.xlsx")
     async def correcao_xlsx(request: Request):
         """T-0036 (contrato §10.11.4): o Excel de correção do A1_VEND, só para o admin; sem cliente (RN-GER-011)."""
@@ -538,10 +663,10 @@ def criar_app() -> FastAPI:
         return f"parcial_{rid.split('_', 1)[1]}_{q}_{datetime.now(MANAUS):%Y%m%d_%H%M}"
 
     @app.get("/farol/{rid}/parcial", response_class=HTMLResponse)
-    async def parcial(request: Request, rid: str, q: str = "acum"):
+    async def parcial(request: Request, rid: str, q: str = ""):
         u = usuario(request)
         pars = parciais_de(rid, u)
-        opcoes = [(k, nome) for k, nome in QUANDOS if k in pars]
+        opcoes = [(k, nome) for k, nome in (QUANDOS_ENTREGAS if rid == "pl_entregas" else QUANDOS) if k in pars]
         if not opcoes:
             return pagina(request, "parcial.html", farol_nome=render.FAROIS[rid][0], rid=rid, opcoes=[], q="")
         q = q if q in pars else opcoes[0][0]
@@ -570,7 +695,7 @@ def criar_app() -> FastAPI:
         cobranca.registrar_acesso(cfg.dados, u["login"], rid, "parcial-" + q, "pdf")
         return baixar(pdf, "application/pdf", nome_do(rid, q) + ".pdf")
 
-    def tabelas_para_exportar(request, u, rid, aba, todas):
+    def tabelas_para_exportar(request, u, rid, aba, todas, ocultas=False):
         """[(tabela plana)] do que a pessoa vê (o que a tela mostra, todas as páginas). PermissionError fora do perfil."""
         perfil, rel, consulta = u["perfil"], rel_do(rid), consulta_de(request)
         exige_farol(u, rid)
@@ -615,7 +740,7 @@ def criar_app() -> FastAPI:
                                                 centavos=True, total_sempre=True, vazios_no_fim=False, titulo=t["titulo"])
             else:
                 tela = tabelas.tabela_para_tela(t, q, uf=uf or None, pagina_tam=10 ** 9)
-            saida.append(exportar.tabela_plana(tela, t, centavos=rid == cobranca.RID))
+            saida.append(exportar.tabela_plana(tela, t, centavos=rid == cobranca.RID, ocultas=ocultas and rid in PARCIAIS))
         return saida
 
     @app.get("/farol/{rid}/exportar")
@@ -623,7 +748,7 @@ def criar_app() -> FastAPI:
         u = usuario(request)
         if formato not in ("xlsx", "pdf") or (formato == "pdf" and todas):
             return JSONResponse({"erro": "formato inválido"}, status_code=400)
-        tabs = tabelas_para_exportar(request, u, rid, aba, bool(todas))
+        tabs = tabelas_para_exportar(request, u, rid, aba, bool(todas), ocultas=formato == "xlsx")
         cobranca.registrar_acesso(cfg.dados, u["login"], rid, aba or "todas", formato)
         nome = f"{rid}_{'todas' if todas else aba}_{datetime.now(MANAUS):%Y%m%d_%H%M}"
         if formato == "xlsx":
@@ -1136,33 +1261,37 @@ def criar_app() -> FastAPI:
         except cobranca.ErroCobranca as e:
             return JSONResponse({"erro": e.msg}, status_code=e.status)
 
-    @app.get("/api/edicoes")
-    async def api_edicoes(request: Request):
-        """T-0021: o robô lista as edições desde um seq (cada uma com o status de agora)."""
-        negado = sem_token(request)
-        if negado:
-            return negado
-        bruto = request.query_params.get("desde", "0")
-        if not (bruto.isascii() and bruto.isdigit()) or len(bruto) > 15:
-            return JSONResponse({"erro": "desde precisa ser inteiro >= 0"}, status_code=400)
-        return fila.desde(int(bruto))
+    def rotas_fila(prefixo: str, fila_):
+        """O robô do PC lista (GET <prefixo>?desde=<seq>) e confirma (POST <prefixo>/confirmar) uma fila só de acréscimo:
+        a mesma autenticação (BAP_WEB_TOKEN) e as mesmas respostas para as edições (T-0021) e os envios (T-0038)."""
+        @app.get(prefixo, name=f"api_{fila_.prefixo}")
+        async def listar(request: Request):
+            negado = sem_token(request)
+            if negado:
+                return negado
+            bruto = request.query_params.get("desde", "0")
+            if not (bruto.isascii() and bruto.isdigit()) or len(bruto) > 15:
+                return JSONResponse({"erro": "desde precisa ser inteiro >= 0"}, status_code=400)
+            return fila_.desde(int(bruto))
 
-    @app.post("/api/edicoes/confirmar")
-    async def api_edicoes_confirmar(request: Request):
-        """T-0021: o robô confirma o que gravou no PC (aplicada) ou recusou (erro, motivo sem dado pessoal)."""
-        negado = sem_token(request)
-        if negado:
-            return negado
-        try:
-            corpo = json.loads((await request.body())[:262144])
-        except ValueError:
-            corpo = None
-        if not isinstance(corpo, dict):
-            return JSONResponse({"erro": "corpo precisa ser objeto JSON"}, status_code=400)
-        try:
-            return fila.confirmar(corpo.get("epoca"), corpo.get("resultados"))
-        except edicoes.ErroEdicao as e:
-            return JSONResponse({"erro": e.msg}, status_code=e.status)
+        @app.post(prefixo + "/confirmar", name=f"api_{fila_.prefixo}_confirmar")
+        async def confirmar(request: Request):
+            negado = sem_token(request)
+            if negado:
+                return negado
+            try:
+                corpo = json.loads((await request.body())[:262144])
+            except ValueError:
+                corpo = None
+            if not isinstance(corpo, dict):
+                return JSONResponse({"erro": "corpo precisa ser objeto JSON"}, status_code=400)
+            try:
+                return fila_.confirmar(corpo.get("epoca"), corpo.get("resultados"))
+            except edicoes.ErroEdicao as e:
+                return JSONResponse({"erro": e.msg}, status_code=e.status)
+
+    rotas_fila("/api/edicoes", fila)
+    rotas_fila("/api/envios", fila_envios)
 
     # ------------------------------------------------------------ visitas da Máxima (T-0045, contrato visitas-nuvem)
     def sem_token_cron(request: Request):
@@ -1248,9 +1377,13 @@ def criar_app() -> FastAPI:
         exige(u, "vc_visitas")
         if not acesso.perfil_ve(u["perfil"], "vc_visitas"):
             raise PermissionError                       # o liberado vê só o Resumo: a tela de atualizar é de quem tem o farol pelo perfil (P4 A)
-        flash = request.session.pop("visitas_msg", None) or {}
-        return pagina(request, "visitas.html", v=vis.tela(),
-                      pode_pedir=u["perfil"] in PODEM_PEDIR, admin=u["perfil"] in SO_ADMIN,
+        # a atualização automática (visitas.js) pede a própria página com este cabeçalho e não consome a mensagem da ação
+        sozinha = request.headers.get("x-requested-with") == "fetch"
+        flash = ({} if sozinha else request.session.pop("visitas_msg", None)) or {}
+        admin = u["perfil"] in SO_ADMIN
+        # T-0066: o admin com a pausa DADO_PESSOAL faz o site ler os recados (rede, no máximo 1 vez por minuto): fora do laço de eventos
+        return pagina(request, "visitas.html", v=await run_in_threadpool(vis.tela, None, admin),
+                      pode_pedir=u["perfil"] in PODEM_PEDIR, admin=admin,
                       msg=flash.get("msg", ""), erro=flash.get("erro", ""))
 
     async def acao_visitas(request: Request, perfis, fn):
@@ -1258,7 +1391,7 @@ def criar_app() -> FastAPI:
         exige(u, "vc_visitas")
         f = await formulario(request)
         try:
-            request.session["visitas_msg"] = {"msg": fn(f, u)}
+            request.session["visitas_msg"] = {"msg": await run_in_threadpool(fn, f, u)}     # o Retomar confere o recado no GitHub (rede)
         except visitas.ErroVisitas as e:
             request.session["visitas_msg"] = {"erro": e.corpo.get("erro", "Não foi possível.")}
         return RedirectResponse("/visitas/atualizar", status_code=303)
@@ -1280,10 +1413,6 @@ def criar_app() -> FastAPI:
     @app.post("/visitas/diagnostico")
     async def visitas_diagnostico(request: Request):
         return await acao_visitas(request, SO_ADMIN, lambda f, u: vis.diagnostico())
-
-    @app.post("/visitas/agenda")
-    async def visitas_agenda(request: Request):
-        return await acao_visitas(request, SO_ADMIN, lambda f, u: vis.agenda(f.get("ligar") == "1"))
 
     @app.post("/api/pacote")
     async def api_pacote(request: Request):

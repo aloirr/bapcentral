@@ -1539,8 +1539,10 @@ _FORMATO_CABECALHO = {
 }
 
 _RX_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
-_RX_CNPJ = re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)\d{14}(?!\d)")
-_RX_CPF = re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)\d{11}(?!\d)")
+_RX_CNPJ = re.compile(
+    r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)(?<!\d[.,])\d{14}(?!\d)(?![.,]\d)")
+_RX_CPF = re.compile(
+    r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)")
 _RX_FONE = re.compile(r"\(?\d{2}\)?\s?9?\d{4}-\d{4}|\(\d{2}\)\s?\d{8,9}")
 _RX_FORMATO = {
     "ord": re.compile(r"^\d{1,6}$"),
@@ -1555,6 +1557,11 @@ _RX_FORMATO = {
 }
 
 
+# RN-VIS-007: nos ramos CRUS de CPF/CNPJ, fracao decimal (digito, ponto ou
+# virgula, digitos) nao e documento: data e hora do Excel vira serial
+# (46352.46072916667) e a parte depois do ponto tem 11 ou 14 digitos. O resto
+# da protecao fica igual (formatado, cru no meio de texto, com ponto final).
+# O site espelha o mesmo padrao (RE_PESSOAL); o teste de paridade exige igual.
 _REDE = (("email", _RX_EMAIL), ("cnpj", _RX_CNPJ), ("cpf", _RX_CPF),
          ("telefone", _RX_FONE))
 # os tipos de achado (o site espelha); "formato" vem da conferencia da coluna
@@ -1571,7 +1578,8 @@ def _na_rede(s: str, tipos=None) -> str | None:
 def achar_dado_pessoal(valor, formato: str = "texto") -> str | None:
     """RN-VIS-007: a rede da varredura. Devolve o TIPO achado ("email",
     "cnpj", "cpf", "telefone" ou "formato") ou None. Nunca devolve o
-    valor. formato: texto, hora, numero, data, ord, codigo, n_pedido, sn."""
+    valor. Fracao decimal (ex.: serial de data e hora do Excel) nao e
+    CPF/CNPJ. formato: texto, hora, numero, data, ord, codigo, n_pedido, sn."""
     if valor is None or isinstance(valor, bool):
         return None
     if isinstance(valor, (datetime, date, time)):

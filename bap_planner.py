@@ -149,7 +149,6 @@ COR_TITULO = "#2F7D32"       # texto de titulo
 COR_TEXTO = "#1E2722"        # texto normal
 COR_SUAVE = "#5E6B63"        # texto secundario
 COR_ACENTO = "#4FA236"       # o verde BAP do programa
-COR_ACENTO_ESC = "#3F8C2E"   # o mesmo verde, apertado
 COR_LINHA = "#E3E8E4"        # divisorias
 COR_ALERTA = "#B42318"
 COR_OK = "#1E7A46"
@@ -472,32 +471,236 @@ def escrever_total(t, valores):
     pe._sincronizar()
 
 
-def lista_multipla(pai, titulo, altura=14, largura=26):
-    """Listbox de selecao multipla com 'marcar todos' e contador."""
-    quadro = ttk.Frame(pai)
-    topo = ttk.Frame(quadro)
-    topo.pack(fill="x")
-    ttk.Label(topo, text=titulo, font=("Segoe UI", 9, "bold")).pack(side="left")
-    corpo = ttk.Frame(quadro)
-    corpo.pack(fill="both", expand=True, pady=(2, 0))
-    lb = tk.Listbox(corpo, selectmode="extended", exportselection=False,
-                    height=altura, width=largura, font=("Segoe UI", 9),
-                    activestyle="none", relief="flat", borderwidth=0,
-                    highlightthickness=1, highlightbackground=COR_LINHA,
-                    highlightcolor=COR_ACENTO, background=COR_PAPEL,
-                    foreground=COR_TEXTO, selectbackground=COR_ACENTO,
-                    selectforeground="white")
-    sv = ttk.Scrollbar(corpo, orient="vertical", command=lb.yview)
-    lb.configure(yscrollcommand=sv.set)
-    lb.pack(side="left", fill="both", expand=True)
-    sv.pack(side="left", fill="y")
-    rodape = ttk.Frame(quadro)
-    rodape.pack(fill="x", pady=(2, 0))
-    contador = ttk.Label(rodape, text="", style="Sub.TLabel")
-    contador.pack(side="right")
-    botoes = ttk.Frame(rodape)
-    botoes.pack(side="left")
-    return quadro, lb, botoes, contador
+# ---- pecas das abas 2 e 3 (T-0067) ------------------------------------------
+COR_BOTAO = COR_TITULO       # o verde escuro do manual da marca
+COR_PONTO = "#59BA61"        # a bolinha de "ativo / com vendedor"
+COR_AMBAR = "#B7791F"        # a bolinha de "sem vendedor"
+COR_CINZA = "#A7B0AA"        # inativo e texto-guia
+COR_CONTORNO = "#C9CFC8"
+FONTE_UI = "Segoe UI"        # trocada pelo _estilo se a fonte nao existir
+SEG_CURTO = {"AUTOPEÇAS": "Autopeças", "MOTOPEÇAS": "Motopeças",
+             "DISTRIBUIDOR DE BATERIAS": "Baterias", "AUTOCENTER": "Autocenter",
+             "OFICINA MECÂNICA": "Oficina", "POSTO E TROCA DE ÓLEO": "Posto e óleo",
+             "FROTISTA/REVENDEDOR": "Frotista", "INDÚSTRIA": "Indústria"}
+
+
+def seg_curto(s):
+    """O nome curto do segmento para as listas e combos."""
+    return SEG_CURTO.get(s, s.title())
+
+
+def rotulos_de_pessoas(pessoas) -> dict:
+    """{rotulo: cod_protheus} para um combo: o nome em Title e, quando dois
+    tem o mesmo nome, o codigo entre parenteses. Mantem a ordem recebida."""
+    nomes = Counter(p["nome"].title() for p in pessoas)
+    saida = {}
+    for p in pessoas:
+        rot = p["nome"].title()
+        if nomes[rot] > 1:
+            rot += f" ({p['cod_protheus']})"
+        saida[rot] = p["cod_protheus"]
+    return saida
+
+
+def rotulo_de(mapa, cod, padrao="—") -> str:
+    """O rotulo de um codigo no mapa {rotulo: cod} (ou o padrao)."""
+    return next((r for r, c in mapa.items() if c == cod), padrao)
+
+
+def bolinha(mestre, cor, d=10, lado=16):
+    """Imagem de uma bolinha colorida (a situacao na primeira coluna)."""
+    img = tk.PhotoImage(master=mestre, width=lado, height=lado)
+    c, r = lado / 2 - .5, d / 2
+    for y in range(lado):
+        for x in range(lado):
+            if (x - c) ** 2 + (y - c) ** 2 <= r * r:
+                img.put(cor, (x, y))
+    return img
+
+
+def rotulo_pequeno(pai, txt):
+    return tk.Label(pai, text=txt, bg=COR_PAPEL, fg=COR_SUAVE,
+                    font=(FONTE_UI, 8))
+
+
+def pintar_chip(w, estado):
+    """on = verde da marca; off = contorno; ocupado = cinza (nao clica)."""
+    fundo, letra, borda = {
+        "on": (COR_BOTAO, "white", COR_BOTAO),
+        "off": (COR_PAPEL, COR_TEXTO, COR_CONTORNO),
+        "ocupado": (COR_FUNDO, COR_SUAVE, COR_FUNDO)}[estado]
+    w.configure(bg=fundo, fg=letra, highlightbackground=borda,
+                cursor="arrow" if estado == "ocupado" else "hand2")
+    w._estado = estado
+
+
+def chip(pai, txt, estado="off", cmd=None):
+    """Botao de alternar. O comando so roda se o chip nao esta ocupado."""
+    w = tk.Label(pai, text=txt, font=(FONTE_UI, 9), padx=12, pady=5,
+                 highlightthickness=1)
+    pintar_chip(w, estado)
+    if cmd:
+        w.bind("<Button-1>", lambda _e: cmd()
+               if w._estado != "ocupado" else None)
+    return w
+
+
+def grupo_de_chips(pai, opcoes, var, ao_mudar=None, expandir=True):
+    """Chips de uma escolha so: opcoes = [(rotulo, valor)]; o ligado e o que
+    tem o valor da variavel. `.travar(True)` deixa todos cinza."""
+    quadro = tk.Frame(pai, bg=COR_PAPEL)
+    quadro._travado = False
+    chips = []
+
+    def pintar(*_):
+        for w, v in chips:
+            pintar_chip(w, "ocupado" if quadro._travado
+                        else ("on" if var.get() == v else "off"))
+
+    def escolher(v):
+        if quadro._travado:
+            return
+        var.set(v)
+        if ao_mudar:
+            ao_mudar()
+
+    for i, (txt, v) in enumerate(opcoes):
+        w = chip(quadro, txt, "off", lambda v=v: escolher(v))
+        if expandir:
+            w.pack(side="left", fill="x", expand=True,
+                   padx=(0 if i == 0 else 6, 0))
+        else:
+            w.pack(side="left", fill="y", padx=(0 if i == 0 else 6, 0))
+        chips.append((w, v))
+
+    def travar(sim):
+        quadro._travado = bool(sim)
+        pintar()
+    quadro.travar = travar
+    var.trace_add("write", pintar)
+    pintar()
+    return quadro
+
+
+def barra_rodape(pai):
+    """A barra de botoes do rodape: uma so, tudo junto, presa embaixo."""
+    b = tk.Frame(pai, bg=COR_PAPEL, highlightthickness=0)
+    tk.Frame(b, bg=COR_LINHA, height=1).pack(fill="x", side="top")
+    dentro = tk.Frame(b, bg=COR_PAPEL)
+    dentro.pack(fill="x", pady=(10, 0))
+    b.pack(side="bottom", fill="x")
+    return dentro
+
+
+def mais_menu(pai, itens):
+    """O botao "Mais": itens = [(rotulo ou funcao que devolve o rotulo, comando)]."""
+    mb = ttk.Menubutton(pai, text="Mais  ▾", style="TButton")
+    m = tk.Menu(mb, tearoff=0, font=(FONTE_UI, 9))
+    for rot, cmd in itens:
+        m.add_command(label=rot() if callable(rot) else rot, command=cmd)
+
+    def atualizar():
+        for i, (rot, _c) in enumerate(itens):
+            if callable(rot):
+                m.entryconfigure(i, label=rot())
+    m.configure(postcommand=atualizar)
+    mb["menu"] = m
+    return mb
+
+
+def campo_busca(pai, guia, largura, ao_mudar):
+    """Caixa de busca com o texto-guia cinza. Devolve (entry, funcao que
+    devolve o texto digitado - vazio enquanto mostra o guia)."""
+    var = tk.StringVar(value=guia)
+    e = ttk.Entry(pai, textvariable=var, width=largura, foreground=COR_CINZA)
+    st = {"guia": True, "mudo": False, "id": None}
+
+    def texto_():
+        return "" if st["guia"] else var.get().strip()
+
+    def disparar():
+        st["id"] = None
+        ao_mudar()
+
+    def digitou(*_):
+        if st["mudo"]:
+            return
+        if st["id"]:
+            e.after_cancel(st["id"])
+        st["id"] = e.after(250, disparar)       # a busca espera 250 ms
+
+    def entrou(_e):
+        if st["guia"]:
+            st["mudo"] = True
+            var.set("")
+            st["mudo"] = False
+            st["guia"] = False
+            e.configure(foreground=COR_TEXTO)
+
+    def saiu(_e):
+        if not var.get().strip():
+            st["mudo"] = True
+            var.set(guia)
+            st["mudo"] = False
+            st["guia"] = True
+            e.configure(foreground=COR_CINZA)
+
+    var.trace_add("write", digitou)
+    e.bind("<FocusIn>", entrou)
+    e.bind("<FocusOut>", saiu)
+    return e, texto_
+
+
+def lista_com_rolagem(pai, colunas, selecao="browse"):
+    """Treeview com barra fina e altura em linhas inteiras (a ultima linha
+    nunca aparece pela metade). colunas = (chave, titulo, largura,
+    ancora, estica)."""
+    q = tk.Frame(pai, bg=COR_PAPEL, highlightthickness=1,
+                 highlightbackground=COR_LINHA)
+    t = ttk.Treeview(q, columns=[c[0] for c in colunas],
+                     show="tree headings", selectmode=selecao)
+    sb = ttk.Scrollbar(q, orient="vertical", command=t.yview)
+    visivel = {"sim": False}
+
+    def rolagem(a, b):
+        # a barra so aparece quando a lista nao cabe
+        precisa = float(a) > 0 or float(b) < 1
+        if precisa != visivel["sim"]:
+            visivel["sim"] = precisa
+            if precisa:
+                sb.pack(side="right", fill="y", before=t)
+            else:
+                sb.pack_forget()
+        sb.set(a, b)
+    t.configure(yscrollcommand=rolagem)
+    t.pack(side="top", fill="x", anchor="n")
+    for k, h, w, al, st in colunas:
+        t.heading(k, text=h, anchor=al)
+        t.column(k, width=w, minwidth=w, stretch=st, anchor=al)
+    t.column("#0", width=0, minwidth=0, stretch=False)
+    t.tag_configure("zebra", background=COR_ZEBRA)
+
+    def linhas_inteiras(ev):
+        try:
+            rh = int(ttk.Style(t).lookup("Treeview", "rowheight") or 26)
+        except (tk.TclError, ValueError):
+            rh = 26
+        h = max(3, (ev.height - 2 - 28) // rh)
+        t.configure(height=h)
+    q.bind("<Configure>", linhas_inteiras)
+    return q, t
+
+
+def tirar_do_x(arvore, evento):
+    """A linha em que clicaram no "✕" (ultima coluna) ou None."""
+    if arvore.identify_region(evento.x, evento.y) != "cell":
+        return None
+    if arvore.identify_column(evento.x) != f"#{len(arvore['columns'])}":
+        return None
+    return arvore.identify_row(evento.y) or None
+
+
+ORDEM_CARGO = {"GERENTE": 0, "SUPERVISOR": 1, "VENDEDOR": 2}
 
 
 # ==========================================================================
@@ -541,8 +744,6 @@ class App(pb.base_da_janela()):
         self.editor = Editor()
         self._editando = None                # pessoa em edicao
         self._zona_editando = None           # zona em edicao
-        self._rota_sem = {}                  # (a SEMANA DA ROTA saiu)
-        self._sel_sem = None
         self._historico = ""
 
         # O FILTRO DO RESUMO GERENCIAL, um por recorte. "texto" e o que
@@ -617,9 +818,7 @@ class App(pb.base_da_janela()):
     def _atualizar_botoes_mes(self):
         mes = self.cfg.get("mes", "")
         if getattr(self, "bt_mes", None) is not None and mes:
-            self.bt_mes.configure(text=f"Mês: {self._rotulo_mes()}  ▾")
-            self.bt_duplicar.configure(
-                text=f"Duplicar para {nu.rotulo_do_mes(nu.mes_seguinte(mes))}")
+            self.bt_mes.configure(text=f"{self._rotulo_mes()}  ▾")
 
     def perguntar_mes(self):
         """A janelinha do comeco: qual mes do Planner abrir."""
@@ -770,6 +969,8 @@ class App(pb.base_da_janela()):
             except Exception:                          # noqa: BLE001
                 break
         self.FONTE = familia
+        global FONTE_UI
+        FONTE_UI = familia
 
         # o conteudo mora dentro das abas, que sao brancas: o branco e o
         # fundo padrao, e o cinza fica so na moldura da janela
@@ -803,17 +1004,6 @@ class App(pb.base_da_janela()):
                     font=(familia, 9),
                     background=COR_PAPEL, fieldbackground=COR_PAPEL,
                     foreground=COR_TEXTO, borderwidth=0, relief="flat")
-        # as caixas da SEMANA DA ROTA sao quatro (ou cinco) numa coluna
-        # so: com a linha de 26px elas nao caberiam na mesma altura das
-        # listas de UF, CIDADE e BAIRRO
-        s.configure("Semana.Treeview", rowheight=max(21, _lin + 5),
-                    font=(familia, 9),
-                    background=COR_PAPEL, fieldbackground=COR_PAPEL,
-                    foreground=COR_TEXTO, borderwidth=0, relief="flat")
-        s.map("Semana.Treeview",
-              background=[("selected", COR_SELECAO)],
-              foreground=[("selected", COR_TITULO)])
-        s.layout("Semana.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         s.configure("Treeview.Heading", font=(familia, 8, "bold"),
                     background="#EEF0ED", foreground=COR_SUAVE,
                     padding=(6, 7), relief="flat", borderwidth=0)
@@ -834,9 +1024,9 @@ class App(pb.base_da_janela()):
                           ("disabled", "#F0F1EF")],
               foreground=[("disabled", "#A7B0AA")])
         s.configure("Big.TButton", font=(familia, 9, "bold"), padding=(18, 9),
-                    background=COR_ACENTO, foreground="white")
+                    background=COR_BOTAO, foreground="white")
         s.map("Big.TButton",
-              background=[("pressed", "#2B6B22"), ("active", COR_ACENTO_ESC),
+              background=[("pressed", "#1B4D1F"), ("active", "#276A2A"),
                           ("disabled", "#B9D9AE")])
 
         # ---- campos ------------------------------------------------------
@@ -850,6 +1040,12 @@ class App(pb.base_da_janela()):
                   bordercolor=[("focus", COR_ACENTO), ("hover", "#C9CFC8")],
                   lightcolor=[("focus", COR_ACENTO)],
                   darkcolor=[("focus", COR_ACENTO)])
+        # combobox somente-leitura com fundo branco (nao cinza)
+        s.map("TCombobox",
+              fieldbackground=[("readonly", COR_PAPEL), ("disabled", COR_FUNDO)],
+              foreground=[("disabled", COR_SUAVE)],
+              selectbackground=[("readonly", COR_PAPEL)],
+              selectforeground=[("readonly", COR_TEXTO)])
         self.option_add("*TCombobox*Listbox.background", COR_PAPEL)
         self.option_add("*TCombobox*Listbox.foreground", COR_TEXTO)
         self.option_add("*TCombobox*Listbox.selectBackground", COR_ACENTO)
@@ -1027,9 +1223,6 @@ class App(pb.base_da_janela()):
         self.lbl_topo = tk.Label(dentro, text="", background=COR_CABECALHO,
                                  foreground=COR_SUAVE, font=(self.FONTE, 9))
         self.lbl_topo.pack(side="left", padx=18, pady=14)
-        self.bt_duplicar = ttk.Button(dentro, text="Duplicar",
-                                      command=self.duplicar_para_o_seguinte)
-        self.bt_duplicar.pack(side="right", pady=10)
         self.bt_mes = ttk.Button(dentro, text="Mês", style="Big.TButton",
                                  command=self.perguntar_mes)
         self.bt_mes.pack(side="right", padx=8, pady=10)
@@ -1088,6 +1281,7 @@ class App(pb.base_da_janela()):
             self.desenhar_pessoas()
         elif aba is self.aba_zonas:
             self.desenhar_zonas()
+            self._recarregar_zona()
         elif aba is self.aba_rota:
             self.recarregar_rota_cidade()
         elif aba is self.aba_analitico:
@@ -1513,8 +1707,6 @@ class App(pb.base_da_janela()):
         self.salvar()
         self.marcar_pendente()
         self._mostrar_calendario()
-        # o mes mudou: o numero de caixas da SEMANA DA ROTA vai junto
-        self._desenhar_semanas()
         self.atualizar_resumo(True)
 
     def _mostrar_calendario(self):
@@ -2437,233 +2629,148 @@ class App(pb.base_da_janela()):
                      "Importando o PLANNER...")
 
     # =================================================================== 2
+    # (T-0067) A aba 2 cuida SO da pessoa. A zona, os vendedores dela e os
+    # segmentos de cada um se cadastram na aba 3 (RN-ROT-004).
+    def _rotulo_duplicar(self) -> str:
+        mes = self.cfg.get("mes", "")
+        return (f"Duplicar para {nu.rotulo_do_mes(nu.mes_seguinte(mes))}"
+                if mes else "Duplicar para o mês seguinte")
+
     def _montar_pessoas(self):
         f = self.aba_pessoas
-        self._faixa_recalcular(f)
-        corpo_p = ttk.Frame(f)
-        corpo_p.pack(fill="both", expand=True)
-        f = corpo_p
-        # o PAINEL DA DIREITA reserva a largura dele primeiro; a tabela
-        # fica com o que sobra (ela tem rolagem lateral)
-        dir_ = ttk.Frame(f, width=480)
-        dir_.pack(side="right", fill="y", padx=(16, 0))
+        self._img_p = {"ATIVO": bolinha(self, COR_PONTO),
+                       "INATIVO": bolinha(self, COR_CINZA),
+                       "PROV": bolinha(self, COR_AMBAR)}
+        pe = barra_rodape(f)
+        self.bt_salvar_pessoa = ttk.Button(pe, text="Salvar",
+                                           style="Big.TButton",
+                                           command=self.salvar_pessoa)
+        self.bt_salvar_pessoa.pack(side="left")
+        ttk.Button(pe, text="Novo", command=self.limpar_pessoa).pack(
+            side="left", padx=(8, 0))
+        mais_menu(pe, [
+            ("Recalcular Planner",
+             lambda: self.recalcular_planner(agenda=True)),
+            ("Replicar equipe do mês anterior", self.replicar_equipe),
+            (self._rotulo_duplicar, self.duplicar_para_o_seguinte),
+            ("Exportar equipe do mês", self.exportar_equipe),
+            ("Importar vendedores da base", self.importar_vendedores),
+        ]).pack(side="left", padx=(8, 0))
+        ttk.Button(pe, text="Excluir", command=self.excluir_pessoa).pack(
+            side="right")
+
+        corpo = tk.Frame(f, bg=COR_PAPEL)
+        corpo.pack(fill="both", expand=True, pady=(0, 12))
+        dir_ = tk.Frame(corpo, bg=COR_PAPEL, width=470)
+        dir_.pack(side="right", fill="y", padx=(24, 0))
         dir_.pack_propagate(False)
-        esq = ttk.Frame(f)
+        esq = tk.Frame(corpo, bg=COR_PAPEL)
         esq.pack(side="left", fill="both", expand=True)
-        ttk.Label(esq, text="Equipe cadastrada", style="Titulo.TLabel").pack(anchor="w")
-        ttk.Label(esq, text="Para ALTERAR: clique na linha (ou marque e use "
-                            "ALTERAR O SELECIONADO), mude o que precisa no "
-                            "painel da direita e clique em SALVAR A "
-                            "ALTERACAO. VENDEDOR e SUPERVISOR recebem zonas "
-                            "na lista da direita.",
-                  style="Sub.TLabel", wraplength=680).pack(anchor="w", pady=(0, 8))
-        colunas = [("cargo", "CARGO", 88, "w", False),
-                   ("situacao", "SITUACAO", 84, "center", False),
-                   ("protheus", "PROTHEUS", 86, "w", False),
-                   ("maxima", "MAXIMA", 72, "w", False),
-                   ("nome", "NOME COMPLETO", 210, "w", True),
-                   ("uf", "UF", 40, "center", False),
-                   ("cidade", "CIDADE BASE", 100, "w", False),
-                   ("interior", "INTERIOR", 64, "center", False),
-                   ("chefe", "RESPONDE A", 150, "w", False),
-                   ("zonas", "ZONAS", 190, "w", False),
-                   ("segmentos", "SEGMENTOS", 90, "w", False)]
-        quadro, self.tab_pessoas = tabela(esq, colunas)
-        quadro.pack(fill="both", expand=True)
+
+        # ---- busca e filtro de cargo ---------------------------------
+        topo = tk.Frame(esq, bg=COR_PAPEL)
+        topo.pack(fill="x", pady=(0, 10))
+        self._filtro_cargo_p = tk.StringVar(value="TODOS")
+        e, self._texto_busca_p = campo_busca(topo, "🔍  Buscar", 28,
+                                             self.desenhar_pessoas)
+        e.pack(side="left", fill="y")
+        grupo_de_chips(topo, [("Todos", "TODOS"),
+                              ("Supervisores", "SUPERVISOR"),
+                              ("Vendedores", "VENDEDOR")],
+                       self._filtro_cargo_p, self.desenhar_pessoas,
+                       expandir=False).pack(side="left", fill="y",
+                                            padx=(12, 0))
+
+        q, self.tab_pessoas = lista_com_rolagem(esq, [
+            ("nome", "NOME", 250, "w", True),
+            ("cargo", "CARGO", 110, "w", False),
+            ("chefe", "SUPERVISOR", 200, "w", True),
+            ("uf", "UF", 44, "center", False)])
+        self.tab_pessoas.heading("#0", text="")
+        self.tab_pessoas.column("#0", width=34, minwidth=34, stretch=False)
+        q.pack(fill="both", expand=True)
         self.tab_pessoas.bind("<<TreeviewSelect>>", self._pessoa_clicada)
 
-        bp = ttk.Frame(esq)
-        bp.pack(fill="x", pady=(6, 0))
-        # ALTERAR nao tem botao: clicar na pessoa ja abre a ficha ao lado,
-        # com o SALVAR A ALTERACAO embaixo
-        ttk.Button(bp, text="Novo cadastro",
-                   command=self.limpar_pessoa).pack(side="left")
-        ttk.Button(bp, text="Excluir o selecionado",
-                   command=self.excluir_pessoa).pack(side="left", padx=6)
-        ttk.Button(bp, text="Replicar equipe do mês anterior",
-                   command=self.replicar_equipe).pack(side="left")
-        # (07/10) a equipe do mes num Excel (para mandar ao RH)
-        ttk.Button(bp, text="Exportar equipe do mês",
-                   command=self.exportar_equipe).pack(side="left", padx=6)
-        ttk.Button(bp, text="Importar vendedores da base",
-                   command=self.importar_vendedores).pack(side="right")
-        self.lbl_pessoa_resumo = ttk.Label(esq, text="", style="Sub.TLabel",
-                                           wraplength=680)
-        self.lbl_pessoa_resumo.pack(anchor="w", pady=(6, 0))
-        legenda_de_cores(esq, [
-            (COR_AVISO, "codigo PROVISORIO (o programa inventou um numero a "
-                        "partir de 901) - troque pelo Protheus de verdade"),
-            (COR_INATIVO, "INATIVO: a cadeira esta VAGA - tem rota e meta, "
-                          "mas nao conta como vendedor no gerencial"),
-            (COR_SELECAO, "pessoa que voce esta editando agora"),
-        ]).pack(anchor="w", pady=(8, 0))
+        # ---- a ficha: rotulo pequeno em cima, grade de 2 colunas ------
+        ficha = tk.Frame(dir_, bg=COR_PAPEL, highlightthickness=1,
+                         highlightbackground=COR_LINHA)
+        ficha.pack(fill="both", expand=True)
+        g = tk.Frame(ficha, bg=COR_PAPEL)
+        g.pack(fill="x", padx=20, pady=16)
+        g.columnconfigure(0, weight=1, uniform="c")
+        g.columnconfigure(1, weight=1, uniform="c")
 
-        ttk.Label(dir_, text="Cadastro", style="Titulo.TLabel").pack(anchor="w")
-        self.lbl_pessoa_sel = ttk.Label(dir_, text="Novo cadastro",
-                                        style="Cod.TLabel", wraplength=460)
-        self.lbl_pessoa_sel.pack(anchor="w", pady=(2, 8))
+        def bloco(lin, col, rot, span=1):
+            c = tk.Frame(g, bg=COR_PAPEL)
+            c.grid(row=lin, column=col, columnspan=span, sticky="we",
+                   padx=(0 if col == 0 else 12, 0), pady=(0, 14))
+            r = rotulo_pequeno(c, rot)
+            r.pack(anchor="w")
+            return c, r
 
-        # A FICHA em duas colunas (rotulo + campo, rotulo + campo): cabe
-        # tudo sem espremer e sobra altura para a lista de zonas
-        ficha = ttk.LabelFrame(dir_, text=" Dados da pessoa ", padding=(12, 8))
-        ficha.pack(fill="x")
-
-        def rotulo(txt, lin, col):
-            r = ttk.Label(ficha, text=txt)
-            r.grid(row=lin, column=col, sticky="w", pady=3,
-                   padx=(0 if col == 0 else 12, 6))
-            return r
-
-        def caixa(var, lin, col, valores=None, span=1, combo=True):
+        def caixa(lin, col, rot, var, valores=None, span=1, combo=False):
+            c, r = bloco(lin, col, rot, span)
             if combo:
-                w = ttk.Combobox(ficha, textvariable=var, width=10,
-                                 values=valores or [], state="readonly")
+                w = ttk.Combobox(c, textvariable=var, values=valores or [],
+                                 state="readonly")
             else:
-                w = ttk.Entry(ficha, textvariable=var, width=10)
-            w.grid(row=lin, column=col, columnspan=span, sticky="we", pady=3)
-            return w
+                w = ttk.Entry(c, textvariable=var)
+            w.pack(fill="x", pady=(2, 0))
+            return w, r
 
         self.var_cargo = tk.StringVar(value="VENDEDOR")
+        self.var_cargo_txt = tk.StringVar(value="Vendedor")
+        self.var_cargo.trace_add(
+            "write", lambda *_: self.var_cargo_txt.set(
+                self.var_cargo.get().capitalize()))
         self.var_ativo = tk.StringVar(value="ATIVO")
         self.var_protheus, self.var_maxima = tk.StringVar(), tk.StringVar()
         self.var_nome_p = tk.StringVar()
         self.var_uf_base, self.var_cidade_base = tk.StringVar(), tk.StringVar()
+        self.var_cidade_txt = tk.StringVar()
+        self.var_cidade_base.trace_add(
+            "write", lambda *_: self.var_cidade_txt.set(
+                self.var_cidade_base.get().title()))
         self.var_chefe = tk.StringVar()
         self.var_interior = tk.StringVar(value="NAO")
         self.var_email = tk.StringVar()
         self.var_casa = tk.StringVar()
         self.var_admissao = tk.StringVar()
+        self._chefe_cod = {}
 
-        rotulo("Cargo", 0, 0)
-        cb_cargo = caixa(self.var_cargo, 0, 1, nu.CARGOS)
-        cb_cargo.bind("<<ComboboxSelected>>", lambda _: self._cargo_mudou())
-        # ATIVO x INATIVO: a cadeira VAGA (vaga em aberto) e INATIVA
-        rotulo("Situacao", 0, 2)
-        self.cb_ativo = caixa(self.var_ativo, 0, 3, ["ATIVO", "INATIVO"])
-
-        rotulo("Cod. Protheus", 1, 0)
-        caixa(self.var_protheus, 1, 1, combo=False)
-        rotulo("Cod. Maxima", 1, 2)
-        caixa(self.var_maxima, 1, 3, combo=False)
-
-        rotulo("Nome", 2, 0)
-        caixa(self.var_nome_p, 2, 1, span=3, combo=False)
-
-        rotulo("UF base", 3, 0)
-        cb_uf = caixa(self.var_uf_base, 3, 1, nu.UF_BASE)
-        cb_uf.bind("<<ComboboxSelected>>", lambda _: self._uf_base_mudou())
-        rotulo("Cidade base", 3, 2)
-        self.cb_cidade_base = caixa(self.var_cidade_base, 3, 3)
-
-        self.lbl_chefe = rotulo("Supervisor", 4, 0)
-        self.cb_chefe = caixa(self.var_chefe, 4, 1, span=3)
-
-        # VENDEDOR DO INTERIOR: muda a forma de montar a rota dele - por
-        # CIDADE, um dia uma cidade so, ate o teto de visitas por dia
-        self.lbl_interior = rotulo("Interior", 5, 0)
-        self.cb_interior = caixa(self.var_interior, 5, 1, ["NAO", "SIM"])
-        # UMA ajuda so para a ficha toda (vira um 'i' com dica no app)
-        self.lbl_interior_ajuda = ttk.Label(
-            ficha, style="Sub.TLabel", wraplength=200,
-            text="INTERIOR = SIM: a rota dele e montada POR CIDADE (um dia, "
-                 "uma cidade, ate o teto de visitas por dia da aba 6). "
-                 "INATIVO = a cadeira esta VAGA: rota e meta continuam, mas "
-                 "ele nao conta como vendedor no resumo gerencial (fica fora "
-                 "do QTD VDE e a zona vai para ZONAS S/ VDE). Contabilizar "
-                 "para a meta do supervisor e no Gerador de Meta, aba QUEM "
-                 "CONTA NA META, mes a mes.")
-        self.lbl_interior_ajuda.grid(row=5, column=2, columnspan=2,
-                                     sticky="w", padx=(12, 0))
-        # E-MAIL: para onde o Farol de Metas manda a parcial da pessoa
-        rotulo("E-mail", 6, 0)
-        caixa(self.var_email, 6, 1, span=3, combo=False)
-        # (22/10, Alexandre) a caixa MES DE CASA saiu da ficha: fica so a
-        # DATA DE ADMISSAO. O mes de casa continua sendo calculado dela (meta
-        # e relatorios); self.var_casa ficou escondida so para guardar o
-        # valor antigo de quem nao tem admissao.
-        # (18/10) DATA DE ADMISSAO: o mes de casa e a proporcao do primeiro
-        # mes saem dela
-        rotulo("Admissão", 7, 0)
-        caixa(self.var_admissao, 7, 1, combo=False)
-        self.lbl_admissao = ttk.Label(
-            ficha, style="Sub.TLabel", wraplength=260,
-            text="DD/MM/AAAA · o mês de casa e a proporção do 1º mês saem "
-                 "daqui (automático)")
+        caixa(0, 0, "Nome", self.var_nome_p, span=2)
+        cb_cargo, _ = caixa(1, 0, "Cargo", self.var_cargo_txt,
+                            [c.capitalize() for c in nu.CARGOS], combo=True)
+        cb_cargo.bind("<<ComboboxSelected>>", lambda _e: (
+            self.var_cargo.set(self.var_cargo_txt.get().upper()),
+            self._cargo_mudou()))
+        c, _ = bloco(1, 1, "Situação")
+        self.chips_ativo = grupo_de_chips(
+            c, [("Ativo", "ATIVO"), ("Inativo", "INATIVO")], self.var_ativo)
+        self.chips_ativo.pack(fill="x", pady=(2, 0))
+        caixa(2, 0, "Cód. Protheus", self.var_protheus)
+        caixa(2, 1, "Cód. Máxima", self.var_maxima)
+        cb_uf, _ = caixa(3, 0, "UF base", self.var_uf_base, nu.UF_BASE,
+                         combo=True)
+        cb_uf.bind("<<ComboboxSelected>>", lambda _e: self._uf_base_mudou())
+        self.cb_cidade_base, _ = caixa(3, 1, "Cidade base",
+                                       self.var_cidade_txt, [], combo=True)
+        self.cb_cidade_base.bind(
+            "<<ComboboxSelected>>", lambda _e: self.var_cidade_base.set(
+                self.var_cidade_txt.get().upper()))
+        self.cb_chefe, self.lbl_chefe = caixa(4, 0, "Supervisor",
+                                              self.var_chefe, [], span=2,
+                                              combo=True)
+        caixa(5, 0, "E-mail", self.var_email, span=2)
+        caixa(6, 0, "Admissão", self.var_admissao)
         self.var_admissao.trace_add("write",
                                     lambda *_: self._casa_pela_admissao())
-        self.lbl_admissao.grid(row=7, column=2, columnspan=2, sticky="w",
-                               padx=(12, 0))
-        ficha.columnconfigure(1, weight=1)
-        ficha.columnconfigure(3, weight=1)
+        c, _ = bloco(6, 1, "Rota")
+        self.chips_rota = grupo_de_chips(
+            c, [("Capital", "NAO"), ("Interior", "SIM")], self.var_interior)
+        self.chips_rota.pack(fill="x", pady=(2, 0))
 
-        # O BOTAO DE GRAVAR VEM ANTES DA LISTA DE ZONAS no empacotamento:
-        # com side="bottom" ele reserva o lugar dele primeiro, e a lista
-        # fica com o que sobra. Antes era o contrario, e em tela de 1050
-        # de altura o botao acabava cortado - parecia que so dava para
-        # incluir e excluir, nunca alterar.
-        self.lbl_pessoa_msg = ttk.Label(dir_, text="", style="Sub.TLabel",
-                                        wraplength=460)
-        self.lbl_pessoa_msg.pack(side="bottom", anchor="w", pady=(6, 0))
-        self.bt_salvar_pessoa = ttk.Button(
-            dir_, text="SALVAR O CADASTRO", style="Big.TButton",
-            command=self.salvar_pessoa)
-        self.bt_salvar_pessoa.pack(side="bottom", fill="x", pady=(10, 2))
-
-        # ---- as zonas do vendedor ---------------------------------------
-        self.quadro_zonas_p = ttk.LabelFrame(dir_, padding=(10, 6, 10, 10))
-        self.quadro_zonas_p.pack(fill="both", expand=True, pady=(10, 0))
-        self.lbl_quadro_zonas = self._titulo_de_quadro(
-            self.quadro_zonas_p, "Zonas deste vendedor",
-            "Marque as zonas que serao dele. Segure Ctrl para "
-                       "marcar varias. No SUPERVISOR, as zonas da equipe ja "
-                       "vem marcadas; marque as demais. Os clientes delas que "
-                       "nao sao de um vendedor dele somam no RESULTADO dele "
-                       "(a meta nao muda). A zona AMARELA ainda nao tem "
-                       "vendedor nenhum.")
-        corpo = ttk.Frame(self.quadro_zonas_p)
-        corpo.pack(fill="both", expand=True)
-        self.lb_zonas_p = tk.Listbox(corpo, selectmode="extended", height=12,
-                                     exportselection=False, activestyle="none",
-                                     font=("Segoe UI", 9), relief="flat",
-                                     borderwidth=0, highlightthickness=1,
-                                     highlightbackground=COR_LINHA,
-                                     highlightcolor=COR_ACENTO,
-                                     background=COR_PAPEL, foreground=COR_TEXTO,
-                                     selectbackground=COR_ACENTO,
-                                     selectforeground="white")
-        # no supervisor as zonas da equipe sao fixas: nao desmarcam
-        self.lb_zonas_p.bind("<<ListboxSelect>>",
-                             lambda _: self._manter_zonas_da_equipe())
-        sv = ttk.Scrollbar(corpo, orient="vertical", command=self.lb_zonas_p.yview)
-        self.lb_zonas_p.configure(yscrollcommand=sv.set)
-        self.lb_zonas_p.pack(side="left", fill="both", expand=True)
-        sv.pack(side="left", fill="y")
-
-        # ---- os SEGMENTOS que ele atende nas zonas marcadas -------------
-        # Dois vendedores podem dividir a mesma zona, cada um com os seus
-        # segmentos - o mesmo segmento nunca fica com dois na mesma zona.
-        # Nenhum marcado = TODOS os segmentos que ninguem mais pegou ali.
-        self.quadro_segs_p = ttk.LabelFrame(dir_, padding=(8, 4, 8, 8))
-        self.lbl_segs_p = self._titulo_de_quadro(
-            self.quadro_segs_p, "Segmentos que ele atende nessas zonas",
-            "Nenhum marcado = TODOS os segmentos que ninguem mais atende "
-            "na zona. O mesmo segmento nao pode ter dois vendedores na "
-            "mesma zona.")
-        self.quadro_segs_p.pack(side="bottom", fill="x", pady=(8, 0),
-                                after=self.bt_salvar_pessoa)
-        grade = ttk.Frame(self.quadro_segs_p)
-        grade.pack(fill="x")
-        self.var_segs_p = {}
-        self.chk_segs_p = []
-        for i, seg in enumerate(nu.SEGMENTOS):
-            var = tk.BooleanVar(value=False)
-            chk = ttk.Checkbutton(grade, text=seg, variable=var)
-            chk.grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 10))
-            self.var_segs_p[seg] = var
-            self.chk_segs_p.append(chk)
-
-        self._modo_do_cadastro(False)
-        self._cargo_mudou()
+        self.limpar_pessoa()
 
     def _cargo_mudou(self):
         cargo = self.var_cargo.get()
@@ -2674,132 +2781,38 @@ class App(pb.base_da_janela()):
         else:
             alvo, rotulo = None, "Responde a"
         self.lbl_chefe.configure(text=rotulo)
+        self._chefe_cod = {}
         if alvo is None:
-            self.cb_chefe.configure(values=["(ninguem)"], state="disabled")
-            self.var_chefe.set("(ninguem)")
+            self.cb_chefe.configure(values=["—"], state="disabled")
+            self.var_chefe.set("—")
         else:
-            opcoes = ["(nenhum)"] + [nu.rotulo_pessoa(p) for p in
-                                     sorted(nu.pessoas_do_cargo(self.cfg, alvo),
-                                            key=lambda x: x["nome"])]
+            self._chefe_cod = rotulos_de_pessoas(sorted(
+                nu.pessoas_do_cargo(self.cfg, alvo), key=lambda x: x["nome"]))
+            opcoes = ["—"] + list(self._chefe_cod)
             self.cb_chefe.configure(values=opcoes, state="readonly")
             if self.var_chefe.get() not in opcoes:
-                self.var_chefe.set("(nenhum)")
-        # so vendedor tem zona - e so ele tem rota, entao so nele faz
-        # sentido a marca de VENDEDOR DO INTERIOR
+                self.var_chefe.set("—")
+        # so o vendedor tem rota, entao so nele vale a marca do interior
         vendedor = cargo == "VENDEDOR"
-        com_zona = cargo in ("VENDEDOR", "SUPERVISOR")
-        self.cb_interior.configure(state="readonly" if vendedor else "disabled")
         if not vendedor:
             self.var_interior.set("NAO")
-        self.lbl_quadro_zonas.configure(
-            text=" Zonas do supervisor " if cargo == "SUPERVISOR"
-            else " Zonas deste vendedor ")
-        self.lb_zonas_p.configure(state="normal" if com_zona else "disabled")
-        if not com_zona:
-            self.lb_zonas_p.selection_clear(0, "end")
-        for chk in getattr(self, "chk_segs_p", []):
-            chk.configure(state="normal" if vendedor else "disabled")
-        # SEGMENTO so existe no vendedor: nos outros o quadro some e a
-        # lista de zonas ganha a altura
-        if hasattr(self, "quadro_segs_p"):
-            if vendedor:
-                self.quadro_segs_p.pack(side="bottom", fill="x", pady=(8, 0),
-                                        after=self.bt_salvar_pessoa)
-            else:
-                self.quadro_segs_p.pack_forget()
-        self._carregar_zonas_da_pessoa()
+        self.chips_rota.travar(not vendedor)
 
     def _uf_base_mudou(self):
         # (17/10) a lista e a das cidades da BASE DE CLIENTES daquela UF
         cidades = nu.cidades_da_uf(self.var_uf_base.get(), self.clientes)
-        self.cb_cidade_base.configure(values=cidades)
+        self.cb_cidade_base.configure(values=[c.title() for c in cidades])
         if self.var_cidade_base.get() not in cidades:
             self.var_cidade_base.set(cidades[0] if cidades else "")
 
-    @staticmethod
-    def _titulo_de_quadro(quadro, titulo, ajuda):
-        """Titulo da moldura com a ajuda NA MESMA LINHA (no app ela vira
-        um 'i' com dica) - nao gasta uma linha do quadro."""
-        cab = tk.Frame(quadro, background=COR_PAPEL)
-        rot = ttk.Label(cab, text=f" {titulo} ", style="TLabelframe.Label")
-        rot.pack(side="left")
-        tk.Label(cab, text=ajuda, background=COR_PAPEL, foreground=COR_SUAVE,
-                 font=("Segoe UI", 8), wraplength=300, justify="left"
-                 ).pack(side="left", padx=(4, 4))
-        quadro.configure(labelwidget=cab)
-        return rot
-
-    def _manter_zonas_da_equipe(self):
-        for i in getattr(self, "_idx_equipe", ()):
-            self.lb_zonas_p.selection_set(i)
-
-    def _carregar_zonas_da_pessoa(self):
-        """Enche a lista de zonas e marca as que ja sao desta pessoa."""
-        self._zonas_lista = sorted(self.cfg["zonas"],
-                                   key=lambda z: z.get("codigo") or "ZZZ")
-        self.lb_zonas_p.configure(state="normal")
-        self.lb_zonas_p.delete(0, "end")
-        cod_agora = getattr(self, "_editando", None)
-        nomes = {p["cod_protheus"]: p["nome"] for p in self.cfg["pessoas"]}
-        # as zonas dos vendedores do supervisor: por padrao sao dele
-        self._zonas_equipe = (nu.zonas_da_equipe(self.cfg, cod_agora)
-                              if self.var_cargo.get() == "SUPERVISOR" else set())
-        self._idx_equipe = [i for i, z in enumerate(self._zonas_lista)
-                            if z["id"] in self._zonas_equipe]
-        for i, z in enumerate(self._zonas_lista):
-            qtd = self.contagem_zona.get(z["id"], 0)
-            # quem mais esta na zona, com os segmentos de cada um
-            outros = [f"{nomes.get(a['vendedor'], a['vendedor']).split(' ')[0]}"
-                      f" {nu.rotulo_segmentos(a['segmentos'])}"
-                      for a in nu.atendimento_da_zona(z)
-                      if a["vendedor"] != cod_agora]
-            # (08/10) no supervisor: a zona que ja e de outro supervisor
-            # aparece com o nome dele (nao pode ser marcada aqui)
-            dono = (nu.supervisor_da_zona(self.cfg, z["id"], cod_agora)
-                    if self.var_cargo.get() == "SUPERVISOR"
-                    and z["id"] not in self._zonas_equipe else {})
-            self.lb_zonas_p.insert("end", f"{z.get('codigo','')}  "
-                                          + ("· EQUIPE ·  " if z["id"] in
-                                             self._zonas_equipe else "")
-                                          + (f"· SUP. {nu.texto(dono.get('nome')).split(' ')[0]}"
-                                             f" {nu.texto(dono.get('nome')).split(' ')[-1]} ·  "
-                                             if dono else "")
-                                          + f"{z['nome']}"
-                                          f"   ({qtd} cli.)"
-                                   + (f"   [{'; '.join(outros)}]" if outros else ""))
-            # A ZONA SEM VENDEDOR FICA AMARELA, igual na aba 3: ela nao
-            # entra na rota enquanto ninguem a pegar.
-            if not nu.vendedores_da_zona(z):
-                self.lb_zonas_p.itemconfigure(i, background=COR_AVISO)
-        cod = cod_agora
-        segs_dele = set()
-        if cod and self.var_cargo.get() == "VENDEDOR":
-            for i, z in enumerate(self._zonas_lista):
-                segs = nu.segmentos_na_zona(z, cod)
-                if segs is not None:
-                    self.lb_zonas_p.selection_set(i)
-                    segs_dele |= set(segs)
-        for seg, var in getattr(self, "var_segs_p", {}).items():
-            var.set(seg in segs_dele)
-        if self.var_cargo.get() == "SUPERVISOR":
-            p = nu.pessoa_por_codigo(self.cfg, cod) if cod else None
-            dele = set((p or {}).get("zonas_supervisor") or []) \
-                | self._zonas_equipe
-            for i, z in enumerate(self._zonas_lista):
-                if z["id"] in dele:
-                    self.lb_zonas_p.selection_set(i)
-        elif self.var_cargo.get() != "VENDEDOR":
-            self.lb_zonas_p.selection_clear(0, "end")
-            self.lb_zonas_p.configure(state="disabled")
-        marcadas = self.lb_zonas_p.curselection()
-        if marcadas:                 # a lista abre ja nas zonas dele
-            self.lb_zonas_p.see(marcadas[-1])
-            self.lb_zonas_p.see(marcadas[0])
+    def _rotulo_do_chefe(self, cod) -> str:
+        """O texto do combo de supervisor para o codigo (ou '—')."""
+        return rotulo_de(self._chefe_cod, cod)
 
     def exportar_equipe(self):
-        """(07/10) EQUIPE_BAP_<mes>.xlsx: a equipe cadastrada do mes (a mesma
-        lista da tela) com codigo do supervisor, e-mail, meses de casa e
-        clientes na carteira - para mandar ao RH."""
+        """(07/10) EQUIPE_BAP_<mes>.xlsx: a equipe cadastrada do mes com
+        codigo do supervisor, e-mail, meses de casa e clientes na carteira
+        - para mandar ao RH. As zonas e os segmentos saem do cfg."""
         from openpyxl import Workbook                    # noqa: PLC0415
         from openpyxl.styles import Font, PatternFill    # noqa: PLC0415
         mes = self.cfg.get("mes", "")
@@ -2816,16 +2829,24 @@ class App(pb.base_da_janela()):
             c.font = Font(name="Arial", bold=True, color="FFFFFF", size=10)
             c.fill = PatternFill("solid", fgColor="2F7D32")
         n = 0
-        for iid in self.tab_pessoas.get_children():
-            v = list(self.tab_pessoas.item(iid, "values"))
-            p = nu.pessoa_por_codigo(self.cfg, iid) or {}
+        zonas_de, segs_de = nu.zonas_e_segmentos_por_pessoa(self.cfg)
+        for p in sorted(self.cfg["pessoas"],
+                        key=lambda x: (ORDEM_CARGO.get(x["cargo"], 9),
+                                       x["nome"])):
+            iid = p["cod_protheus"]
             chefe = nu.chefe_de(self.cfg, iid)
             cli = (len(nu.clientes_do_vendedor(self.cfg, self.clientes, iid))
                    if self.clientes and p.get("cargo") == "VENDEDOR" else "")
-            ws.append([mes, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7],
-                       nu.texto(chefe.get("cod_protheus")), v[8],
-                       nu.texto(p.get("email")),
-                       nu.mes_de_casa_no_mes(p, mes) or "", v[9], v[10], cli,
+            ws.append([mes, p["cargo"],
+                       "INATIVO" if p.get("ativo") is False else "ATIVO", iid,
+                       p["cod_maxima"], p["nome"], p["uf_base"],
+                       p["cidade_base"],
+                       ("SIM" if p.get("interior") else "-")
+                       if p["cargo"] == "VENDEDOR" else "-",
+                       nu.texto(chefe.get("cod_protheus")),
+                       chefe.get("nome") or "-", nu.texto(p.get("email")),
+                       nu.mes_de_casa_no_mes(p, mes) or "",
+                       zonas_de.get(iid, "-"), segs_de.get(iid, "-"), cli,
                        (f"{nu.data_admissao(p):%d/%m/%Y}"
                         if nu.data_admissao(p) else "")])
             n += 1
@@ -2855,74 +2876,36 @@ class App(pb.base_da_janela()):
 
     def desenhar_pessoas(self):
         marcada = self.tab_pessoas.selection()
-        ordem = {"GERENTE": 0, "SUPERVISOR": 1, "VENDEDOR": 2}
-        zonas_de = defaultdict(list)
-        segs_de = defaultdict(set)
-        todos_de = set()
-        cod_da_zona = {z["id"]: z.get("codigo", "") for z in self.cfg["zonas"]}
-        for p in self.cfg["pessoas"]:
-            if p.get("cargo") == "SUPERVISOR":
-                zonas_de[p["cod_protheus"]] += sorted({
-                    cod_da_zona.get(z, z) for z in
-                    set(p.get("zonas_supervisor") or [])
-                    | nu.zonas_da_equipe(self.cfg, p["cod_protheus"])})
-        for z in self.cfg["zonas"]:
-            for a in nu.atendimento_da_zona(z):
-                zonas_de[a["vendedor"]].append(z.get("codigo", ""))
-                if a["segmentos"]:
-                    segs_de[a["vendedor"]] |= set(a["segmentos"])
-                else:
-                    todos_de.add(a["vendedor"])
+        filtro = self._filtro_cargo_p.get()
+        busca = nu.norm(self._texto_busca_p())
         self._silencio = True
         try:
             self.tab_pessoas.delete(*self.tab_pessoas.get_children())
-            for i, p in enumerate(sorted(self.cfg["pessoas"],
-                                         key=lambda x: (ordem.get(x["cargo"], 9),
-                                                        x["nome"]))):
+            n = 0
+            for p in sorted(self.cfg["pessoas"],
+                            key=lambda x: (ORDEM_CARGO.get(x["cargo"], 9),
+                                           x["nome"])):
+                if filtro != "TODOS" and p["cargo"] != filtro:
+                    continue
                 chefe = nu.chefe_de(self.cfg, p["cod_protheus"]).get("nome", "")
+                if busca and busca not in nu.norm(
+                        f"{p['nome']} {p['cod_protheus']} {chefe}"):
+                    continue
                 provisorio = p.get("provisorio") or not p["cod_protheus"].isdigit()
                 inativo = p.get("ativo") is False
-                # o CINZA do inativo manda mais que o amarelo do codigo
-                # provisorio: a cadeira vaga e a informacao mais forte
-                tags = (("inativo",) if inativo else ("aviso",) if provisorio
-                        else ("zebra",) if i % 2 else ())
+                est = "INATIVO" if inativo else ("PROV" if provisorio
+                                                  else "ATIVO")
                 self.tab_pessoas.insert(
-                    "", "end", iid=p["cod_protheus"], tags=tags,
-                    values=(p["cargo"], "INATIVO" if inativo else "ATIVO",
-                            p["cod_protheus"], p["cod_maxima"],
-                            p["nome"], p["uf_base"], p["cidade_base"],
-                            (("SIM" if p.get("interior") else "-")
-                             if p["cargo"] == "VENDEDOR" else "-"),
-                            chefe or "-",
-                            ", ".join(sorted(zonas_de.get(p["cod_protheus"], []))) or "-",
-                            ("TODOS" if p["cod_protheus"] in todos_de
-                             and not segs_de.get(p["cod_protheus"])
-                             else ", ".join(s for s in nu.SEGMENTOS
-                                            if s in segs_de.get(p["cod_protheus"], ()))
-                             or ("-" if p["cargo"] != "VENDEDOR"
-                                 or not zonas_de.get(p["cod_protheus"]) else "TODOS"))))
+                    "", "end", iid=p["cod_protheus"], image=self._img_p[est],
+                    tags=("zebra",) if n % 2 else (),
+                    values=(p["nome"].title(), p["cargo"].capitalize(),
+                            chefe.title() or "—", p["uf_base"]))
+                n += 1
             for m in marcada:
                 if self.tab_pessoas.exists(m):
                     self.tab_pessoas.selection_set(m)
         finally:
             self._silencio = False
-        self._carregar_zonas_da_pessoa()
-        ativos = [p for p in self.cfg["pessoas"] if p.get("ativo") is not False]
-        contagem = Counter(p["cargo"] for p in ativos)
-        inativos = [p for p in self.cfg["pessoas"] if p.get("ativo") is False]
-        provisorios = [p for p in self.cfg["pessoas"]
-                       if p.get("provisorio") or not p["cod_protheus"].isdigit()]
-        texto = (f"{contagem.get('GERENTE',0)} gerente(s), "
-                 f"{contagem.get('SUPERVISOR',0)} supervisor(es), "
-                 f"{contagem.get('VENDEDOR',0)} vendedor(es) ATIVO(s)"
-                 + (f" - e {len(inativos)} INATIVO(s), que sao cadeira vaga "
-                    f"e nao contam no resumo gerencial." if inativos else "."))
-        if provisorios:
-            texto += (f"   {len(provisorios)} com codigo PROVISORIO (amarelo): "
-                      + ", ".join(p["cod_protheus"] for p in provisorios)
-                      + " - troque pelo codigo Protheus de verdade.")
-        self.lbl_pessoa_resumo.configure(
-            text=texto, foreground=(COR_ALERTA if provisorios else COR_OK))
 
     def _pessoa_clicada(self, _=None):
         if self._silencio:
@@ -2934,12 +2917,10 @@ class App(pb.base_da_janela()):
         if not p:
             return
         self._editando = p["cod_protheus"]
-        self.lbl_pessoa_sel.configure(text=f"Editando: {p['nome']}")
-        self._modo_do_cadastro(True)
         self.var_cargo.set(p["cargo"])
         self.var_protheus.set(p["cod_protheus"])
         self.var_maxima.set(p["cod_maxima"])
-        self.var_nome_p.set(p["nome"])
+        self.var_nome_p.set(p["nome"].title())
         self.var_email.set(p.get("email", ""))
         self.var_casa.set(str(p.get("meses_de_casa") or ""))
         _adm = nu.data_admissao(p)
@@ -2958,32 +2939,8 @@ class App(pb.base_da_janela()):
         self.var_ativo.set("INATIVO" if p.get("ativo") is False else "ATIVO")
         chefe = nu.chefe_de(self.cfg, p["cod_protheus"])
         self._cargo_mudou()
-        self.var_chefe.set(nu.rotulo_pessoa(chefe) if chefe else "(nenhum)")
-        self.lbl_pessoa_msg.configure(text="")
-
-    def alterar_pessoa(self):
-        """
-        Traz para o painel da direita quem esta marcado na tabela. Clicar
-        na linha ja faz isso; o botao existe porque nem todo mundo
-        descobre o clique - e ele deixa claro que ALTERAR e uma das
-        opcoes, nao so incluir e excluir.
-        """
-        sel = self.tab_pessoas.selection()
-        if not sel:
-            messagebox.showinfo("Planner BAP",
-                                "Marque na tabela quem voce quer alterar.")
-            return
-        self._pessoa_clicada()
-        self.tab_pessoas.see(sel[0])
-        try:
-            self.bt_salvar_pessoa.focus_set()
-        except Exception:
-            pass
-
-    def _modo_do_cadastro(self, editando: bool):
-        """O botao diz o que ele vai fazer - incluir ou alterar."""
-        self.bt_salvar_pessoa.configure(
-            text="SALVAR A ALTERACAO" if editando else "INCLUIR O CADASTRO")
+        self.var_chefe.set(self._rotulo_do_chefe(
+            chefe.get("cod_protheus")) if chefe else "—")
 
     def limpar_pessoa(self):
         self._editando = None
@@ -2992,8 +2949,6 @@ class App(pb.base_da_janela()):
             self.tab_pessoas.selection_remove(*self.tab_pessoas.selection())
         finally:
             self._silencio = False
-        self.lbl_pessoa_sel.configure(text="Novo cadastro")
-        self._modo_do_cadastro(False)
         self.var_cargo.set("VENDEDOR")
         for v in (self.var_protheus, self.var_maxima, self.var_nome_p,
                   self.var_uf_base, self.var_cidade_base, self.var_email,
@@ -3003,9 +2958,8 @@ class App(pb.base_da_janela()):
         self.var_interior.set("NAO")
         self._conta_sup = True
         self.var_ativo.set("ATIVO")
-        self.var_chefe.set("(nenhum)")
+        self.var_chefe.set("—")
         self._cargo_mudou()
-        self.lbl_pessoa_msg.configure(text="")
 
     def _casa_pela_admissao(self):
         """(20/10) Admissao preenchida: o MES DE CASA do mes do Planner sai
@@ -3020,7 +2974,7 @@ class App(pb.base_da_janela()):
             self.var_casa.set(str(n_) if n_ else "")
 
     def salvar_pessoa(self):
-        nome = self.var_nome_p.get().strip()
+        nome = self.var_nome_p.get().strip().upper()
         cod = self.var_protheus.get().strip()
         if not nome:
             messagebox.showwarning("Planner BAP", "O nome e obrigatorio.")
@@ -3056,52 +3010,10 @@ class App(pb.base_da_janela()):
             messagebox.showwarning("Planner BAP",
                                    f"O codigo Protheus {cod} ja esta em uso.")
             return
-        # zonas e SEGMENTOS do vendedor: o mesmo segmento nao pode ter dois
-        # vendedores na mesma zona - confere antes de gravar qualquer coisa
-        zonas_sup = []
-        if self.var_cargo.get() == "VENDEDOR":
-            marcadas = {self._zonas_lista[i]["id"]
-                        for i in self.lb_zonas_p.curselection()}
-            segmentos = [sg for sg, var in self.var_segs_p.items() if var.get()]
-        else:
-            marcadas, segmentos = set(), []
-            if self.var_cargo.get() == "SUPERVISOR":
-                # as zonas que o SUPERVISOR atende: nao mexem na rota nem
-                # na carteira dos vendedores - so somam no resultado dele
-                # (as da equipe ja sao dele por padrao: grava so as demais)
-                zonas_sup = sorted(
-                    self._zonas_lista[i]["id"]
-                    for i in self.lb_zonas_p.curselection()
-                    if self._zonas_lista[i]["id"] not in
-                    getattr(self, "_zonas_equipe", set()))
-        if zonas_sup:
-            # (08/10) a zona tem UM supervisor so: se ja e de outro (pela
-            # equipe dele ou cadastrada na ficha dele), nao grava
-            dup = nu.conflitos_de_zona_supervisor(self.cfg, antigo or cod,
-                                                  zonas_sup)
-            if dup:
-                messagebox.showwarning(
-                    "Planner BAP",
-                    "Nao da para gravar: cada zona tem um supervisor so.\n\n"
-                    + "\n".join(dup[:12]) + ("\n..." if len(dup) > 12 else "")
-                    + "\n\nDesmarque essas zonas (ou tire-as do outro "
-                    "supervisor antes).")
-                return
-        conflitos = nu.conflitos_de_atendimento(
-            self.cfg, cod, marcadas, segmentos, ignorar={antigo} if antigo else ())
-        if conflitos:
-            messagebox.showwarning(
-                "Planner BAP",
-                "Nao da para gravar: o mesmo segmento nao pode ter dois "
-                "vendedores na mesma zona.\n\n" + "\n".join(conflitos[:12])
-                + ("\n..." if len(conflitos) > 12 else "")
-                + "\n\nTire o segmento de um dos dois (ou desmarque a zona).")
-            return
-        escolha = self.var_chefe.get()
-        chefe = "" if escolha in ("(nenhum)", "(ninguem)", "") \
-            else escolha.split(" - ")[0]
+        chefe = self._chefe_cod.get(self.var_chefe.get(), "")
         if chefe == cod:
             chefe = ""
+        velho = nu.pessoa_por_codigo(self.cfg, antigo) if antigo else {}
         registro = {
             "cod_protheus": cod, "cod_maxima": self.var_maxima.get().strip(),
             "nome": nome, "cargo": self.var_cargo.get(),
@@ -3122,8 +3034,11 @@ class App(pb.base_da_janela()):
             "conta_supervisor": (self.var_cargo.get() != "VENDEDOR"
                                  or getattr(self, "_conta_sup", True)),
         }
-        if zonas_sup:
-            registro["zonas_supervisor"] = zonas_sup
+        # (T-0067) a zona nao se mexe aqui: o supervisor guarda as zonas
+        # que ja tinha (quem grava e o SALVAR da aba 3)
+        if registro["cargo"] == "SUPERVISOR" and (velho or {}).get(
+                "zonas_supervisor"):
+            registro["zonas_supervisor"] = list(velho["zonas_supervisor"])
         if antigo:
             for i, p in enumerate(self.cfg["pessoas"]):
                 if p["cod_protheus"] == antigo:
@@ -3140,10 +3055,6 @@ class App(pb.base_da_janela()):
             acao = "cadastrado"
         self._editando = cod
 
-        # as zonas marcadas passam a ser dele, com os segmentos marcados;
-        # das desmarcadas ele sai (os outros vendedores da zona ficam)
-        nu.definir_atendimento(self.cfg, cod, marcadas, segmentos)
-
         self.salvar()
         # o e-mail vale em todos os meses (e no Farol de Metas) na hora
         try:
@@ -3155,28 +3066,25 @@ class App(pb.base_da_janela()):
             # so o e-mail: nao mexe em rota, meta nem resumo - vale na hora,
             # sem Recalcular Planner
             self.desenhar_pessoas()
-            msg = (f"{nome}: e-mail ({email or 'sem e-mail'}) gravado. "
-                   f"Vale na hora - não precisa Recalcular Planner.")
-            # depois da selecao (que limpa a mensagem ao redesenhar)
-            self.after(120, lambda: self.lbl_pessoa_msg.configure(
-                text=msg, foreground=COR_OK))
-            self.aviso(f"E-mail de {nome} gravado.", COR_OK)
+            self._selecionar_pessoa(cod)
+            self.aviso(f"{nome}: e-mail gravado. Vale na hora, sem "
+                       f"Recalcular Planner.", COR_OK)
             return
         self._ger_sujo = True
         self.marcar_pendente()
         self.desenhar_pessoas()
-        self.lbl_pessoa_sel.configure(text=f"Editando: {nome}")
-        self._modo_do_cadastro(True)
-        zonas_txt = (f" com {len(marcadas)} zona(s) - segmentos: "
-                     f"{nu.rotulo_segmentos(segmentos)}." if marcadas
-                     else " (sem zona por enquanto)."
-                     if registro["cargo"] == "VENDEDOR"
-                     else f" - zonas da equipe + {len(zonas_sup)} cadastrada(s)."
-                     if zonas_sup else " - zonas da equipe.")
-        self.lbl_pessoa_msg.configure(
-            text=f"{registro['cargo'].capitalize()} {nome} {acao}{zonas_txt}",
-            foreground=COR_OK)
-        self.aviso(f"{nome} {acao}.", COR_OK)
+        self._selecionar_pessoa(cod)
+        self.aviso(f"{registro['cargo'].capitalize()} {nome} {acao}.", COR_OK)
+
+    def _selecionar_pessoa(self, cod):
+        """Deixa a pessoa marcada na lista, sem recarregar a ficha."""
+        self._silencio = True
+        try:
+            if self.tab_pessoas.exists(cod):
+                self.tab_pessoas.selection_set(cod)
+                self.tab_pessoas.see(cod)
+        finally:
+            self._silencio = False
 
     def replicar_equipe(self):
         """
@@ -3323,710 +3231,567 @@ class App(pb.base_da_janela()):
         self.desenhar_pessoas()
 
     # =================================================================== 3
-    AUTOMATICO = "(automatico)"
-
-    def _agenda_editando(self) -> dict:
-        """A agenda da zona que esta sendo editada. Zona nova ainda nao tem."""
-        if not self._zona_editando:
-            return {}
-        z = next((x for x in self.cfg["zonas"]
-                  if x["id"] == self._zona_editando), None)
-        if z is None:
-            return {}
-        if not isinstance(z.get("agenda"), dict):
-            z["agenda"] = {}
-        return z["agenda"]
-
-    def _cidades_da_zona(self) -> set:
-        """As cidades que tem ao menos um bairro na zona sendo editada."""
-        if not self._zona_editando:
-            return set()
-        minhas = set()
-        for a in self.areas:
-            if self.cfg["areas"].get(a["chave"]) == self._zona_editando:
-                minhas.add((a["uf"], a["cidade"]))
-        return minhas
-
-    # ---- A CAIXA SEMANA DA ROTA ---------------------------------------
-    # A quarta lista da aba, do lado do BAIRRO. Ela diz, semana a semana,
-    # quais cidades o vendedor roda e EM QUE ORDEM - e o calendario
-    # comercial dele escrito no programa. O que a caixa guarda esta
-    # explicado por extenso em A ROTA SEMANAL DA ZONA, no nucleo.
-    def _zona_atual(self):
-        """A zona que esta sendo editada, ou None (zona ainda nao salva)."""
-        if not self._zona_editando:
-            return None
-        return next((x for x in self.cfg["zonas"]
-                     if x["id"] == self._zona_editando), None)
-
-    def _clientes_por_cidade(self) -> dict:
-        """{'UF|CIDADE': quantos clientes} contando so os bairros da zona."""
-        dono = self.cfg["areas"]
-        conta = defaultdict(int)
-        for a in getattr(self, "areas", []):
-            if dono.get(a["chave"]) == self._zona_editando:
-                conta[nu.chave_da_cidade(a["uf"], a["cidade"])] += a["clientes"]
-        return conta
-
-    def _semanas_na_tela(self) -> list:
-        """
-        Quantas caixas aparecer: as semanas que o MES tem.
-
-        Mes de cinco semanas mostra cinco caixas. Semana que ficou
-        guardada na zona e nao existe no mes continua aparecendo - some-la
-        da tela seria esconder trabalho que ele ja fez, e o PLANNER ainda
-        vai usa-la (na semana mais proxima, avisando no log).
-        """
-        try:
-            do_mes = nu.semanas_do_mes(self.cfg["mes"],
-                                       self.cfg.get("feriados") or [])
-        except Exception:                              # noqa: BLE001
-            do_mes = [1, 2, 3, 4]
-        mostrar = set(do_mes) | set(getattr(self, "_rota_sem", {}) or {})
-        return sorted(n for n in mostrar if 1 <= n <= nu.SEMANAS_DA_ROTA)
-
-    LINHAS_DA_SEMANA = 6        # o teto de linhas visiveis numa caixa
-
-    def _montar_semanas(self, pai):
-        painel = ttk.Frame(pai, width=412)
-        painel.pack(side="left", fill="both")
-        painel.pack_propagate(False)
-        self._rota_sem = {}
-        self._sel_sem = None
-
-        topo = ttk.Frame(painel)
-        topo.pack(fill="x")
-        ttk.Label(topo, text="SEMANA DA ROTA",
-                  font=("Segoe UI", 9, "bold")).pack(side="left")
-        self.lbl_sem_resumo = ttk.Label(topo, text="", style="Sub.TLabel")
-        self.lbl_sem_resumo.pack(side="right")
-
-        ttk.Label(painel, text="Por as cidades marcadas na semana:",
-                  style="Sub.TLabel").pack(anchor="w", pady=(4, 0))
-        mandar = ttk.Frame(painel)
-        mandar.pack(fill="x", pady=(2, 6))
-        self.bt_semana = {}
-        for n in range(1, nu.SEMANAS_DA_ROTA + 1):
-            self.bt_semana[n] = ttk.Button(
-                mandar, text=f"S{n}", width=4,
-                command=lambda n=n: self.por_na_semana(n))
-
-        # OS BOTOES FICAM PRESOS EMBAIXO, montados antes das caixas: assim
-        # as caixas crescem no espaco que sobra e nunca empurram o SUBIR
-        # para fora da tela.
-        barra = ttk.Frame(painel)
-        barra.pack(side="bottom", fill="x", pady=(6, 0))
-        ttk.Button(barra, text="\u25b2 SUBIR", width=9,
-                   command=self.subir_na_semana).pack(side="left")
-        ttk.Button(barra, text="\u25bc DESCER", width=10,
-                   command=self.descer_na_semana).pack(side="left", padx=4)
-        ttk.Button(barra, text="TIRAR DA SEMANA",
-                   command=self.tirar_da_semana).pack(side="left")
-        linha_dia = ttk.Frame(painel)
-        linha_dia.pack(side="bottom", fill="x", pady=(6, 0))
-        ttk.Label(linha_dia, text="Dia fixo:", style="Sub.TLabel").pack(
-            side="left")
-        self.var_dia_sem = tk.StringVar(value=self.AUTOMATICO)
-        cb = ttk.Combobox(linha_dia, textvariable=self.var_dia_sem, width=12,
-                          state="readonly",
-                          values=[self.AUTOMATICO] + list(nu.DIAS_DA_SEMANA_PT))
-        cb.pack(side="left", padx=5)
-        cb.bind("<<ComboboxSelected>>", lambda _: self.mudar_dia_fixo())
-        self.lbl_dia_sem = ttk.Label(linha_dia, text="", style="Sub.TLabel",
-                                     foreground=COR_ACENTO)
-        self.lbl_dia_sem.pack(side="left")
-
-        # AS CAIXAS ROLAM: num mes de cinco semanas as cinco nao cabem na
-        # mesma altura das listas de UF, CIDADE e BAIRRO. Rolando, cada
-        # uma continua mostrando quatro cidades sem apertar.
-        tela = tk.Canvas(painel, highlightthickness=0, background=COR_PAPEL)
-        rol = ttk.Scrollbar(painel, orient="vertical", command=tela.yview)
-        self.quadro_semanas = ttk.Frame(tela)
-        self.quadro_semanas.bind(
-            "<Configure>",
-            lambda _: tela.configure(scrollregion=tela.bbox("all")))
-        self._janela_semanas = tela.create_window((0, 0),
-                                                  window=self.quadro_semanas,
-                                                  anchor="nw")
-        tela.bind("<Configure>",
-                  lambda e: tela.itemconfigure(self._janela_semanas,
-                                               width=e.width))
-        tela.configure(yscrollcommand=rol.set)
-        tela.pack(side="left", fill="both", expand=True)
-        rol.pack(side="right", fill="y")
-        for evento in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            tela.bind(evento, self._roda_nas_semanas)
-        self.tela_semanas = tela
-        self.tab_semana = {}
-        self._desenhar_semanas()
-
-    def _roda_nas_semanas(self, evento):
-        """A roda do mouse rolando as caixas da semana."""
-        passo = 0
-        if getattr(evento, "num", 0) == 4 or getattr(evento, "delta", 0) > 0:
-            passo = -1
-        elif getattr(evento, "num", 0) == 5 or getattr(evento, "delta", 0) < 0:
-            passo = 1
-        if passo:
-            self.tela_semanas.yview_scroll(passo, "units")
-
-    def _desenhar_semanas(self):
-        """Refaz as caixas - o numero delas muda com o mes."""
-        if not hasattr(self, "quadro_semanas"):
-            return
-        for filho in self.quadro_semanas.winfo_children():
-            filho.destroy()
-        self.tab_semana = {}
-        semanas = self._semanas_na_tela() or [1, 2, 3, 4]
-        for b in self.bt_semana.values():
-            b.pack_forget()
-        for n in semanas:
-            self.bt_semana[n].pack(side="left", padx=(0, 4))
-        conta = self._clientes_por_cidade()
-        # QUANTOS CLIENTES EM CADA PASSAGEM: cidade que esta em quatro
-        # semanas nao leva a carteira inteira quatro vezes - ela se
-        # reparte entre elas, e e o pedaco que tem de aparecer, senao a
-        # soma da caixa mente.
-        vezes = Counter(it["cidade"] for itens in (self._rota_sem or {}).values()
-                        for it in itens)
-        gastos = Counter()
-        pedaco = {}
-        for sem in sorted(self._rota_sem or {}):
-            for i, it in enumerate(self._rota_sem[sem]):
-                total, v = conta.get(it["cidade"], 0), max(1, vezes[it["cidade"]])
-                k = gastos[it["cidade"]]
-                gastos[it["cidade"]] += 1
-                pedaco[(sem, i)] = (k + 1) * total // v - k * total // v
-        for n in semanas:
-            itens = (self._rota_sem or {}).get(n) or []
-            cli = sum(pedaco.get((n, i), 0) for i in range(len(itens)))
-            quadro = ttk.LabelFrame(
-                self.quadro_semanas,
-                text=f" SEMANA {n}    {len(itens)} cidade(s) - {cli} cli. ",
-                padding=(6, 2, 6, 4))
-            quadro.pack(fill="x", pady=(0, 5))
-            # A CAIXA CRESCE COM O QUE TEM DENTRO: semana de uma cidade
-            # nao fica com tres linhas vazias, e semana cheia so ganha
-            # barra de rolagem propria quando passa do teto.
-            altura = max(1, min(len(itens) or 1, self.LINHAS_DA_SEMANA))
-            t = ttk.Treeview(quadro, columns=("n", "cidade", "dia"), show="",
-                             height=altura, selectmode="browse",
-                             style="Semana.Treeview")
-            t.column("n", width=24, anchor="center", stretch=False)
-            t.column("cidade", width=252, anchor="w")
-            t.column("dia", width=42, anchor="center", stretch=False)
-            t.pack(side="left", fill="both", expand=True)
-            if len(itens) > altura:
-                sv = ttk.Scrollbar(quadro, orient="vertical", command=t.yview)
-                t.configure(yscrollcommand=sv.set)
-                sv.pack(side="left", fill="y")
-            t.tag_configure("zebra", background=COR_ZEBRA)
-            for i, it in enumerate(itens):
-                nome = it["cidade"].split("|")[-1]
-                dia = ("-" if it.get("dia") is None
-                       else nu.DIAS_DA_SEMANA_PT[int(it["dia"])][:3].upper())
-                t.insert("", "end", iid=str(i),
-                         values=(i + 1, f"{nome}  ({pedaco.get((n, i), 0)})",
-                                 dia),
-                         tags=("zebra",) if i % 2 else ())
-            t.bind("<<TreeviewSelect>>", lambda _e, n=n: self._semana_clicada(n))
-            self.tab_semana[n] = t
-        # devolve a selecao que havia antes de redesenhar
-        if self._sel_sem:
-            sem, i = self._sel_sem
-            t = self.tab_semana.get(sem)
-            if t is not None and str(i) in t.get_children():
-                t.selection_set(str(i))
-            else:
-                self._sel_sem = None
-        self._resumo_das_semanas()
-
-    def _resumo_das_semanas(self):
-        """A etiqueta do alto da caixa e a do dia fixo."""
-        if not hasattr(self, "lbl_sem_resumo"):
-            return
-        if not self._zona_editando:
-            self.lbl_sem_resumo.configure(
-                text="salve a zona primeiro", foreground=COR_ALERTA)
-        else:
-            rota = self._rota_sem or {}
-            cidades = sum(len(v) for v in rota.values())
-            cheias = len([s for s, v in rota.items() if v])
-            self.lbl_sem_resumo.configure(
-                text=(f"{cheias} semana(s) montada(s) - {cidades} cidade(s)"
-                      if cidades else "nenhuma cidade nas semanas ainda"),
-                foreground=COR_SUAVE)
-        if not self._sel_sem:
-            self.var_dia_sem.set(self.AUTOMATICO)
-            self.lbl_dia_sem.configure(
-                text="escolha uma cidade na caixa ao lado")
-
-    def _semana_clicada(self, n):
-        """Guarda qual cidade de qual semana esta escolhida agora."""
-        t = self.tab_semana.get(n)
-        if t is None:
-            return
-        sel = t.selection()
-        if not sel:
-            return
-        for outra, outro_t in self.tab_semana.items():
-            if outra != n and outro_t.selection():
-                outro_t.selection_remove(*outro_t.selection())
-        i = int(sel[0])
-        self._sel_sem = (n, i)
-        itens = (self._rota_sem or {}).get(n) or []
-        if i >= len(itens):
-            return
-        it = itens[i]
-        self.var_dia_sem.set(self.AUTOMATICO if it.get("dia") is None
-                             else nu.DIAS_DA_SEMANA_PT[int(it["dia"])])
-        self.lbl_dia_sem.configure(
-            text=f"em {it['cidade'].split('|')[-1]} (S{n})")
-
-    def _item_escolhido(self):
-        """(semana, indice, item) do que esta escolhido nas caixas."""
-        if not self._sel_sem:
-            return None, None, None
-        sem, i = self._sel_sem
-        itens = (self._rota_sem or {}).get(sem) or []
-        if i >= len(itens):
-            return None, None, None
-        return sem, i, itens[i]
-
-    def _guardar_rota(self, recado=""):
-        """
-        Grava a rota na zona e no disco, na hora.
-
-        E de proposito que nao espera pelo SALVAR ZONA: montar a semana e
-        arrastar cidade de caixa em caixa, e perder isso por ter fechado o
-        programa antes de clicar no botao certo seria uma armadilha.
-        """
-        z = self._zona_atual()
-        if z is None:
-            return
-        self._rota_sem = {s: v for s, v in (self._rota_sem or {}).items() if v}
-        nu.gravar_rota_semanal(z, self._rota_sem)
-        self.salvar()
-        self._ger_sujo = True
-        self.marcar_pendente()
-        self._desenhar_semanas()
-        self._uf_mudou()              # refaz a lista para a etiqueta [S1] mudar
-        if recado:
-            self.log(recado)
-
-    def por_na_semana(self, n):
-        """Manda as cidades marcadas na lista do meio para a semana n."""
-        if not self._zona_editando:
-            messagebox.showinfo(
-                "Planner BAP",
-                "Salve a zona primeiro. A rota da semana fica guardada na "
-                "zona, entao ela tem de existir antes.")
-            return
-        cidades = self._escolhidos(self.lb_cidade,
-                                   getattr(self, "_cidades", []))
-        if not cidades:
-            messagebox.showinfo("Planner BAP",
-                                "Marque ao menos uma cidade na lista do meio.")
-            return
-        # SO VALE PARA CIDADE QUE E DESTA ZONA. A lista do meio mostra as
-        # cidades da UF inteira, entao da para marcar uma que nao tem
-        # bairro nenhum aqui - e ela ficaria guardada sem nunca valer,
-        # porque a rota daquela cidade e montada na zona dela.
-        minhas = self._cidades_da_zona()
-        dentro = [(uf, cid) for uf, cid in cidades if (uf, cid) in minhas]
-        fora = [cid for uf, cid in cidades if (uf, cid) not in minhas]
-        if not dentro:
-            messagebox.showwarning(
-                "Planner BAP",
-                "Nenhuma das cidades marcadas tem bairro nesta zona.\n\n"
-                "A rota da semana e guardada na zona, entao ela so vale "
-                "para as cidades que pertencem a ela. Marque os bairros da "
-                "cidade nesta zona antes.")
-            return
-        itens = self._rota_sem.setdefault(n, [])
-        ja = {it["cidade"] for it in itens}
-        novas = []
-        for uf, cid in dentro:
-            chave = nu.chave_da_cidade(uf, cid)
-            # a mesma cidade DUAS VEZES NA MESMA SEMANA nao quer dizer
-            # nada - os dias dela ja sao os mesmos. Em semanas diferentes,
-            # sim: e a cidade-base, que ele roda toda semana.
-            if chave in ja:
-                continue
-            itens.append({"cidade": chave, "dia": None})
-            novas.append(cid)
-        if fora:
-            self.log(f"  {len(fora)} cidade(s) marcadas nao sao desta zona e "
-                     f"ficaram de fora: {', '.join(sorted(fora)[:6])}")
-        if not novas:
-            self.aviso(f"Essas cidades ja estao na semana {n}.")
-            return
-        self._sel_sem = (n, len(itens) - 1)
-        self._guardar_rota(f"Semana {n} da zona {self.var_cod_zona.get()}: "
-                           f"+{len(novas)} cidade(s) - "
-                           f"{', '.join(novas[:6])}")
-
-    def subir_na_semana(self):
-        self._mover_na_semana(-1)
-
-    def descer_na_semana(self):
-        self._mover_na_semana(+1)
-
-    def _mover_na_semana(self, passo):
-        """Troca a cidade de lugar: e a ordem da visita dentro da semana."""
-        sem, i, _ = self._item_escolhido()
-        if sem is None:
-            self.aviso("Escolha uma cidade dentro de uma das semanas.")
-            return
-        itens = self._rota_sem[sem]
-        j = i + passo
-        if not 0 <= j < len(itens):
-            return
-        itens[i], itens[j] = itens[j], itens[i]
-        self._sel_sem = (sem, j)
-        self._guardar_rota()
-
-    def tirar_da_semana(self):
-        """A cidade sai da caixa e volta para o automatico."""
-        sem, i, it = self._item_escolhido()
-        if sem is None:
-            self.aviso("Escolha uma cidade dentro de uma das semanas.")
-            return
-        self._rota_sem[sem].pop(i)
-        self._sel_sem = None
-        self._guardar_rota(f"{it['cidade'].split('|')[-1]} saiu da semana "
-                           f"{sem} - volta para o dia automatico.")
-
-    def mudar_dia_fixo(self):
-        """O dia certo daquela cidade naquela semana, quando precisa."""
-        sem, i, _ = self._item_escolhido()
-        if sem is None:
-            self.var_dia_sem.set(self.AUTOMATICO)
-            self.aviso("Escolha uma cidade dentro de uma das semanas.")
-            return
-        escolhido = self.var_dia_sem.get()
-        self._rota_sem[sem][i]["dia"] = (
-            None if escolhido == self.AUTOMATICO
-            else list(nu.DIAS_DA_SEMANA_PT).index(escolhido))
-        self._guardar_rota()
-
-    def _rotulo_das_semanas(self, chave) -> str:
-        """
-        Onde a cidade esta, para aparecer ao lado do nome na lista:
-
-            'S1 S2-QUA S4'   - semana 1, semana 2 na quarta, semana 4
-        """
-        partes = []
-        for sem in sorted(self._rota_sem or {}):
-            for it in self._rota_sem[sem]:
-                if it["cidade"] != chave:
-                    continue
-                if it.get("dia") is None:
-                    partes.append(f"S{sem}")
-                else:
-                    curto = nu.DIAS_DA_SEMANA_PT[int(it["dia"])][:3].upper()
-                    partes.append(f"S{sem}-{curto}")
-        return " ".join(partes)
+    # (T-0067) A aba 3 cadastra a zona inteira: codigo, nome, quem atende
+    # (vendedores e segmentos de cada um) e os bairros - tudo num SALVAR so
+    # (RN-ROT-004). O que se mexe na tela fica num rascunho (_z_at,
+    # _z_chaves, _z_sup) ate o SALVAR.
+    def _nome_da_pessoa(self, cod) -> str:
+        p = nu.pessoa_por_codigo(self.cfg, cod)
+        return (p.get("nome") or cod).title() if p else str(cod)
 
     def _montar_zonas(self):
         f = self.aba_zonas
-        self._faixa_recalcular(f)
-        # OS BOTOES DE IMPORTAR E DE GERAR A BASE SAIRAM.
-        # A BASE_CLIENTE tem um lugar so - RELATORIOS\\BASE_CLIENTE.xlsx, ao
-        # lado deste programa - e quem a refaz e a Automacao BAP, no fim de
-        # cada rodada. Poder apontar para outro arquivo so servia para
-        # trabalhar com base velha sem perceber.
-        topo = ttk.Frame(f)
-        topo.pack(fill="x", pady=(0, 8))
-        self.lbl_base = ttk.Label(
-            topo, style="Sub.TLabel", foreground=COR_ALERTA,
-            text=f"Nenhuma base carregada - ela vem de "
-                 f"{pb.RELATORIOS}\\BASE_CLIENTE.xlsx, feita pela Automacao "
-                 f"BAP")
-        self.lbl_base.pack(side="left")
+        self._img_z = {"ok": bolinha(self, COR_PONTO),
+                       "sem": bolinha(self, COR_AMBAR),
+                       "fora": bolinha(self, COR_ALERTA)}
+        self._z_at, self._z_chaves, self._z_sel, self._z_sup = [], set(), None, ""
+        self._z_leitura = False
+        self._virtual_uf = None
+        self._vend_cod, self._seg_cod, self._sup_cod = {}, {}, {}
+        self.var_filtro_vend = tk.StringVar(value=self.TODOS_VEND)
 
-        corpo = ttk.Frame(f)
-        corpo.pack(fill="both", expand=True)
-
-        esq = ttk.Frame(corpo, width=330)
-        esq.pack(side="left", fill="y", padx=(0, 14))
-        esq.pack_propagate(False)
-        ttk.Label(esq, text="Zonas cadastradas", style="Titulo.TLabel").pack(anchor="w")
-        colunas = [("codigo", "CODIGO", 78, "w", False),
-                   ("nome", "NOME", 150, "w", True),
-                   ("cli", "QTD CLI.", 66, "center", False)]
-        quadro, self.lista_zonas = tabela(esq, colunas, horizontal=False)
-        quadro.pack(fill="both", expand=True, pady=(6, 6))
-        self.lista_zonas.bind("<<TreeviewSelect>>", self._zona_clicada)
-        bz = ttk.Frame(esq)
-        bz.pack(fill="x")
-        ttk.Button(bz, text="Nova zona", command=self.nova_zona).pack(side="left")
-        ttk.Button(bz, text="Excluir zona",
-                   command=self.excluir_zona).pack(side="left", padx=6)
-        self.lbl_zonas_resumo = ttk.Label(esq, text="", style="Sub.TLabel",
-                                          wraplength=310)
-        self.lbl_zonas_resumo.pack(anchor="w", pady=(8, 0))
-
-        dir_ = ttk.Frame(corpo)
-        dir_.pack(side="left", fill="both", expand=True)
-        cab = ttk.Frame(dir_)
-        cab.pack(fill="x")
-        ttk.Label(cab, text="Codigo da zona:").grid(row=0, column=0, sticky="w")
-        self.var_cod_zona = tk.StringVar()
-        ttk.Entry(cab, textvariable=self.var_cod_zona, width=16,
-                  font=("Segoe UI", 10, "bold")).grid(row=0, column=1,
-                                                      sticky="w", padx=(6, 20))
-        ttk.Label(cab, text="Nome da zona:").grid(row=0, column=2, sticky="w")
-        self.var_nome_zona = tk.StringVar()
-        ttk.Entry(cab, textvariable=self.var_nome_zona, width=46).grid(
-            row=0, column=3, sticky="we", padx=6)
-        # (18/10) ZONA SO NO SABADO DO EXCEDENTE: o vendedor fica com os
-        # clientes (ativos, na carteira dele), mas eles nao entram nos dias
-        # de rota - vao todos para o 1o sabado (ex.: Roraima do Thiago)
-        self.var_zona_so_exc = tk.BooleanVar(value=False)
-        ttk.Checkbutton(cab, text="Só no sábado do excedente",
-                        variable=self.var_zona_so_exc).grid(
-            row=0, column=4, sticky="w", padx=(10, 0))
-        cab.columnconfigure(3, weight=1)
-        listas = ttk.Frame(dir_)
-        listas.pack(fill="both", expand=True, pady=(10, 0))
-
-        # O QUE ESTA SEM ZONA: clicar na zona vermelha (Z-UF-100) lista
-        # aqui as cidades e os bairros que ainda nao tem dono
-        self.quadro_sem_zona = ttk.Frame(listas, width=330)
-        self.quadro_sem_zona.pack_propagate(False)
-        cab_sz = ttk.Frame(self.quadro_sem_zona)
-        cab_sz.pack(fill="x")
-        self.lbl_sem_zona = ttk.Label(cab_sz, text="SEM ZONA",
-                                      foreground=COR_ALERTA,
-                                      font=("Segoe UI", 9, "bold"))
-        self.lbl_sem_zona.pack(side="left", pady=(0, 6))
-        ttk.Button(cab_sz, text="Fechar", width=7,
-                   command=self._fechar_sem_zona).pack(side="right")
-        q_sz, self.tab_sem_zona = tabela(
-            self.quadro_sem_zona,
-            [("cidade", "CIDADE", 120, "w", True),
-             ("bairro", "BAIRRO", 130, "w", True),
-             ("cli", "CLI.", 44, "center", False)], horizontal=False)
-        q_sz.pack(fill="both", expand=True, pady=(4, 0))
-        self.tab_sem_zona.bind("<Double-1>", lambda _: self._ir_ao_sem_zona())
-
-        q1, self.lb_uf, b1, self.lbl_c_uf = lista_multipla(listas, "UF", 16, 12)
-        q1.pack(side="left", fill="both", padx=(0, 8))
-        ttk.Button(b1, text="Todas", width=7,
-                   command=lambda: self._marcar_todos(self.lb_uf, self._uf_mudou)).pack(side="left")
-        ttk.Button(b1, text="Nenhuma", width=9,
-                   command=lambda: self._marcar_nenhum(self.lb_uf, self._uf_mudou)).pack(side="left", padx=3)
-        self.lb_uf.bind("<<ListboxSelect>>", lambda _: self._uf_mudou())
-
-        q2, self.lb_cidade, b2, self.lbl_c_cid = lista_multipla(listas, "CIDADE", 16, 26)
-        q2.pack(side="left", fill="both", expand=True, padx=(0, 8))
-        ttk.Button(b2, text="Todas", width=7,
-                   command=lambda: self._marcar_todos(self.lb_cidade, self._cidade_mudou)).pack(side="left")
-        ttk.Button(b2, text="Nenhuma", width=9,
-                   command=lambda: self._marcar_nenhum(self.lb_cidade, self._cidade_mudou)).pack(side="left", padx=3)
-        self.lb_cidade.bind("<<ListboxSelect>>", lambda _: self._cidade_mudou())
-
-        q3, self.lb_bairro, b3, self.lbl_c_bai = lista_multipla(listas, "BAIRRO", 16, 28)
-        q3.pack(side="left", fill="both", expand=True, padx=(0, 10))
-        ttk.Button(b3, text="Todos", width=7,
-                   command=lambda: self._marcar_todos(self.lb_bairro, self._bairro_mudou)).pack(side="left")
-        ttk.Button(b3, text="Nenhum", width=9,
-                   command=lambda: self._marcar_nenhum(self.lb_bairro, self._bairro_mudou)).pack(side="left", padx=3)
-        self.lb_bairro.bind("<<ListboxSelect>>", lambda _: self._bairro_mudou())
-
-        # (05/10) a caixa SEMANA DA ROTA saiu da aba de zonas: a zona volta
-        # a ser so UF, cidade e bairro. A rota por semana/dia vai para a
-        # aba ROTA POR CIDADE.
-
-        rodape = ttk.Frame(dir_)
-        rodape.pack(fill="x", pady=(10, 0))
-        self.lbl_zona_msg = ttk.Label(rodape, text="", style="Sub.TLabel",
-                                      wraplength=880)
-        self.lbl_zona_msg.pack(anchor="w", pady=(0, 6))
-        ttk.Button(rodape, text="SALVAR ZONA", style="Big.TButton",
+        pe = barra_rodape(f)
+        ttk.Button(pe, text="Salvar", style="Big.TButton",
                    command=self.salvar_zona).pack(side="left")
-        ttk.Button(rodape, text="Limpar (nova zona)",
-                   command=self.nova_zona).pack(side="left", padx=8)
-        ttk.Button(rodape, text="SUGERIR ZONA PARA OS BAIRROS EM VERMELHO",
-                   command=self.sugerir_zonas).pack(side="right")
-        legenda_de_cores(f, [
-            (COR_AVISO, "sem vendedor"),
-            (COR_SELECAO, "editando"),
-            ("#FBE3E3", "sem zona (clique para ver)"),
-        ], "Zonas").pack(anchor="w", pady=(10, 0))
+        ttk.Button(pe, text="Nova", command=self.nova_zona).pack(
+            side="left", padx=(8, 0))
+        ttk.Button(pe, text="↻  Recalcular Planner",
+                   command=lambda: self.recalcular_planner(agenda=True)
+                   ).pack(side="left", padx=(8, 0))
+        mais_menu(pe, [
+            ("Sugerir zona para os bairros sem zona", self.sugerir_zonas),
+            (self._rotulo_duplicar, self.duplicar_para_o_seguinte),
+        ]).pack(side="left", padx=(8, 0))
+        ttk.Button(pe, text="Excluir", command=self.excluir_zona).pack(
+            side="right")
 
-    # ---- o que ainda esta sem zona -------------------------------------
-    def _mostrar_sem_zona(self, uf):
-        """Clicou na zona vermelha: as cidades e bairros sem dono da UF."""
-        dono = self.cfg["areas"]
-        t = self.tab_sem_zona
+        corpo = tk.Frame(f, bg=COR_PAPEL)
+        corpo.pack(fill="both", expand=True, pady=(0, 12))
+        esq = tk.Frame(corpo, bg=COR_PAPEL, width=400)
+        esq.pack(side="left", fill="y", padx=(0, 24))
+        esq.pack_propagate(False)
+        dir_ = tk.Frame(corpo, bg=COR_PAPEL)
+        dir_.pack(side="left", fill="both", expand=True)
+
+        # ---- a lista de zonas ----------------------------------------
+        topo = tk.Frame(esq, bg=COR_PAPEL)
+        topo.pack(fill="x", pady=(0, 10))
+        e, self._texto_busca_z = campo_busca(topo, "🔍  Buscar", 16,
+                                             self.desenhar_zonas)
+        e.pack(side="left")
+        self.cb_filtro_vend = ttk.Combobox(
+            topo, state="readonly", width=20, textvariable=self.var_filtro_vend,
+            values=[self.TODOS_VEND, self.SEM_VEND])
+        self.cb_filtro_vend.pack(side="right")
+        self.cb_filtro_vend.bind("<<ComboboxSelected>>",
+                                 lambda _e: self.desenhar_zonas())
+        q, self.lista_zonas = lista_com_rolagem(esq, [
+            ("cod", "ZONA", 66, "w", False), ("nome", "NOME", 104, "w", True),
+            ("vend", "VENDEDOR", 120, "w", True),
+            ("cli", "CLI.", 44, "e", False)])
+        self.lista_zonas.heading("#0", text="")
+        self.lista_zonas.column("#0", width=30, minwidth=30, stretch=False)
+        self.lista_zonas.tag_configure("fora", foreground=COR_ALERTA)
+        q.pack(fill="both", expand=True)
+        self.lista_zonas.bind("<<TreeviewSelect>>", self._zona_clicada)
+
+        # ---- codigo, nome, supervisor, sabado --------------------------
+        cab = tk.Frame(dir_, bg=COR_PAPEL)
+        cab.pack(fill="x")
+        cab.columnconfigure(1, weight=1)
+        cab.columnconfigure(2, weight=1)
+
+        def bloco(col, rot, px=(0, 12)):
+            c = tk.Frame(cab, bg=COR_PAPEL)
+            c.grid(row=0, column=col, sticky="we", padx=px)
+            r = tk.Frame(c, bg=COR_PAPEL, height=20)
+            r.pack(anchor="w", fill="x")
+            r.pack_propagate(False)
+            rotulo_pequeno(r, rot).pack(side="left", anchor="s")
+            return c, r
+
+        self.var_cod_zona = tk.StringVar()
+        self.var_nome_zona = tk.StringVar()
+        self.var_sup_zona = tk.StringVar()
+        self.var_zona_so_exc = tk.BooleanVar(value=False)
+        c, _ = bloco(0, "Código")
+        self.ent_cod_zona = ttk.Entry(c, textvariable=self.var_cod_zona,
+                                      width=9)
+        self.ent_cod_zona.pack(fill="x", pady=(2, 0))
+        c, _ = bloco(1, "Nome")
+        self.ent_nome_zona = ttk.Entry(c, textvariable=self.var_nome_zona,
+                                       width=20)
+        self.ent_nome_zona.pack(fill="x", pady=(2, 0))
+        c, r = bloco(2, "Supervisor")
+        self.lbl_trava_sup = tk.Label(r, text="🔒", bg=COR_PAPEL,
+                                      fg=COR_SUAVE, font=(FONTE_UI, 12),
+                                      pady=0, bd=0)
+        self.cb_sup_zona = ttk.Combobox(c, textvariable=self.var_sup_zona,
+                                        width=20, state="readonly")
+        self.cb_sup_zona.pack(fill="x", pady=(2, 0))
+        self.cb_sup_zona.bind("<<ComboboxSelected>>",
+                              lambda _e: self._supervisor_escolhido())
+        c, _ = bloco(3, "Sábado", px=(0, 0))
+        self.chip_so_exc = chip(c, "Só excedente", "off",
+                                self._alternar_so_excedente)
+        self.chip_so_exc.pack(fill="x", pady=(2, 0), ipady=2)
+
+        # ---- vendedores da zona | segmentos do vendedor marcado --------
+        meio = tk.Frame(dir_, bg=COR_PAPEL)
+        meio.pack(fill="x", pady=(16, 0))
+        meio.columnconfigure(0, weight=1, uniform="m")
+        meio.columnconfigure(1, weight=1, uniform="m")
+        lado_a = tk.Frame(meio, bg=COR_PAPEL)
+        lado_a.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        lado_b = tk.Frame(meio, bg=COR_PAPEL)
+        lado_b.grid(row=0, column=1, sticky="nsew")
+
+        def lista_curta(pai, chave, titulo):
+            quadro = tk.Frame(pai, bg=COR_PAPEL, highlightthickness=1,
+                              highlightbackground=COR_LINHA)
+            quadro.pack(fill="x")
+            t = ttk.Treeview(quadro, columns=(chave, "x"), show="headings",
+                             height=4, selectmode="browse")
+            t.heading(chave, text=titulo, anchor="w")
+            t.heading("x", text="")
+            t.column(chave, width=200, minwidth=120, stretch=True)
+            t.column("x", width=30, minwidth=30, stretch=False,
+                     anchor="center")
+            t.tag_configure("zebra", background=COR_ZEBRA)
+            t.pack(fill="x")
+            return t
+
+        def barra_lista(pai, texto_botao, comando):
+            b = tk.Frame(pai, bg=COR_PAPEL)
+            b.pack(fill="x", pady=(6, 0))
+            cb = ttk.Combobox(b, state="readonly", width=22)
+            bt = ttk.Button(b, text=texto_botao, command=comando)
+            bt.pack(side="right")
+            cb.pack(side="left", fill="x", expand=True, padx=(0, 6))
+            return cb, bt
+
+        self.tv_vend = lista_curta(lado_a, "vend", "VENDEDORES")
+        self.cb_add_vend, self.bt_add_vend = barra_lista(
+            lado_a, "＋  Vendedor", self._adicionar_vendedor)
+        self.tv_seg = lista_curta(lado_b, "seg", "SEGMENTOS")
+        self.cb_add_seg, self.bt_add_seg = barra_lista(
+            lado_b, "＋  Segmento", self._adicionar_segmento)
+        self.tv_vend.bind("<<TreeviewSelect>>", self._vendedor_clicado)
+        self.tv_vend.bind("<Button-1>", self._x_vendedor, add="+")
+        self.tv_seg.bind("<Button-1>", self._x_segmento, add="+")
+
+        # ---- bairros da zona ------------------------------------------
+        baixo = tk.Frame(dir_, bg=COR_PAPEL)
+        baixo.pack(fill="both", expand=True, pady=(16, 0))
+        barra = tk.Frame(baixo, bg=COR_PAPEL)
+        barra.pack(side="bottom", fill="x", pady=(6, 0))
+        self.bt_add_bairro = ttk.Button(barra, text="＋  Bairro",
+                                        command=self.janela_bairro)
+        self.bt_add_bairro.pack(side="left")
+        q2, self.tab_bairros = lista_com_rolagem(baixo, [
+            ("cid", "CIDADE", 170, "w", True),
+            ("bai", "BAIRRO", 220, "w", True),
+            ("cli", "CLI.", 60, "e", False),
+            ("x", "", 30, "center", False)])
+        self.tab_bairros["show"] = "headings"
+        q2.pack(fill="both", expand=True)
+        self.tab_bairros.bind("<Button-1>", self._x_bairro, add="+")
+
+        self.nova_zona()
+
+    TODOS_VEND = "Todos os vendedores"
+    SEM_VEND = "Sem vendedor"
+
+    # ---- a lista de zonas ------------------------------------------------
+    def desenhar_zonas(self):
+        zonas = sorted(self.cfg["zonas"], key=lambda x: x.get("codigo") or "ZZZ")
+        # o filtro de vendedor: so quem atende alguma zona
+        quem = sorted({v for z in zonas for v in nu.vendedores_da_zona(z)},
+                      key=lambda c: self._nome_da_pessoa(c))
+        self._filtro_cod = rotulos_de_pessoas(
+            [{"cod_protheus": c, "nome": self._nome_da_pessoa(c)}
+             for c in quem])
+        valores = [self.TODOS_VEND, self.SEM_VEND] + list(self._filtro_cod)
+        self.cb_filtro_vend.configure(values=valores)
+        filtro = self.var_filtro_vend.get()
+        if filtro not in valores:
+            self.var_filtro_vend.set(self.TODOS_VEND)
+            filtro = self.TODOS_VEND
+        busca = nu.norm(self._texto_busca_z())
+        self._silencio = True
+        try:
+            marcada = self.lista_zonas.selection()
+            self.lista_zonas.delete(*self.lista_zonas.get_children())
+            n = 0
+            for z in zonas:
+                vs = nu.vendedores_da_zona(z)
+                if filtro == self.SEM_VEND and vs:
+                    continue
+                if filtro in self._filtro_cod and \
+                        self._filtro_cod[filtro] not in vs:
+                    continue
+                dono = (f"{self._nome_da_pessoa(vs[0])}"
+                        + (f"  +{len(vs) - 1}" if len(vs) > 1 else "")
+                        if vs else "")
+                if busca and busca not in nu.norm(
+                        f"{z.get('codigo', '')} {z['nome']} {dono}"):
+                    continue
+                self.lista_zonas.insert(
+                    "", "end", iid=z["id"],
+                    image=self._img_z["ok" if vs else "sem"],
+                    tags=("zebra",) if n % 2 else (),
+                    values=(z.get("codigo", ""), z["nome"].title(), dono,
+                            self.contagem_zona.get(z["id"], 0)))
+                n += 1
+            # as ZONAS VIRTUAIS do estado: onde o cliente de bairro sem
+            # dono fica estacionado. Nao ha vendedor nem exclusao nelas.
+            if filtro == self.TODOS_VEND:
+                for z in nu.zonas_virtuais(self.cfg, self.clientes):
+                    if busca and busca not in nu.norm(f"{z['codigo']} sem zona"):
+                        continue
+                    self.lista_zonas.insert(
+                        "", "end", iid=z["id"], image=self._img_z["fora"],
+                        tags=("fora",),
+                        values=(z["codigo"], "Sem zona", "", z["clientes"]))
+            for m in marcada:
+                if self.lista_zonas.exists(m):
+                    self.lista_zonas.selection_set(m)
+        finally:
+            self._silencio = False
+
+    def _zona_clicada(self, _=None):
+        if self._silencio:
+            return
+        sel = self.lista_zonas.selection()
+        if not sel:
+            return
+        z = next((x for x in self.cfg["zonas"] if x["id"] == sel[0]), None)
+        if z:
+            self._carregar_zona(z["id"])
+            return
+        virtual = next((v for v in nu.zonas_virtuais(self.cfg, self.clientes)
+                        if v["id"] == sel[0]), None)
+        if virtual:
+            self._mostrar_virtual(virtual)
+
+    def _recarregar_zona(self):
+        """Ao voltar para a aba: a equipe pode ter mudado na aba 2."""
+        if self._zona_editando and any(
+                x["id"] == self._zona_editando for x in self.cfg["zonas"]):
+            self._carregar_zona(self._zona_editando)
+
+    def _carregar_zona(self, zid):
+        z = next(x for x in self.cfg["zonas"] if x["id"] == zid)
+        self._zona_editando = zid
+        self._virtual_uf = None
+        self._z_leitura = False
+        self.var_cod_zona.set(z.get("codigo", ""))
+        self.var_nome_zona.set(z["nome"].title())
+        self.var_zona_so_exc.set(bool(z.get("so_excedente")))
+        self._z_at = [{"vendedor": a["vendedor"],
+                       "segmentos": list(a["segmentos"])}
+                      for a in nu.atendimento_da_zona(z)]
+        self._z_chaves = {a["chave"] for a in
+                          nu.bairros_da_zona(self.cfg, self.areas, zid)}
+        self._z_sup = next((p["cod_protheus"] for p in nu.supervisores(self.cfg)
+                            if zid in (p.get("zonas_supervisor") or [])), "")
+        self._z_sel = None
+        self._pintar_zona()
+
+    def _mostrar_virtual(self, v):
+        """A zona 'Sem zona' da UF: so mostra os bairros que faltam."""
+        self._zona_editando = None
+        self._virtual_uf = v["uf"]
+        self._z_leitura = True
+        self.var_cod_zona.set(v["codigo"])
+        self.var_nome_zona.set("Sem zona")
+        self.var_zona_so_exc.set(False)
+        self._z_at, self._z_chaves, self._z_sup, self._z_sel = [], set(), "", None
+        self._pintar_zona()
+
+    def _pintar_zona(self):
+        """Refaz o painel da direita com o rascunho."""
+        self._pintar_so_excedente()
+        self._desenhar_atendimento()           # refaz o supervisor tambem
+        self._desenhar_bairros()
+        leitura = self._z_leitura
+        for w in (self.ent_cod_zona, self.ent_nome_zona):
+            w.configure(state="disabled" if leitura else "normal")
+        if leitura:
+            self.cb_sup_zona.configure(state="disabled")
+            for w in (self.cb_add_vend, self.cb_add_seg):
+                w.configure(state="disabled")
+            for w in (self.bt_add_vend, self.bt_add_seg, self.bt_add_bairro):
+                w.configure(state="disabled")
+            pintar_chip(self.chip_so_exc, "ocupado")
+        else:
+            self.bt_add_bairro.configure(state="normal")
+
+    def _pintar_so_excedente(self):
+        pintar_chip(self.chip_so_exc,
+                    "on" if self.var_zona_so_exc.get() else "off")
+
+    def _alternar_so_excedente(self):
+        if self._z_leitura:
+            return
+        self.var_zona_so_exc.set(not self.var_zona_so_exc.get())
+        self._pintar_so_excedente()
+
+    # ---- supervisor ----------------------------------------------------
+    def _atualizar_supervisor_zona(self):
+        equipe = nu.supervisores_pela_equipe(self.cfg, self._z_at)
+        if equipe:
+            # o supervisor vem da equipe: travado (RN-ROT-004)
+            self.var_sup_zona.set(" + ".join(p["nome"].title() for p in equipe))
+            self.cb_sup_zona.configure(state="disabled", values=[])
+            self.lbl_trava_sup.pack(side="left", anchor="s", padx=(4, 0))
+            return
+        self.lbl_trava_sup.pack_forget()
+        self._sup_cod = rotulos_de_pessoas(sorted(
+            (p for p in nu.supervisores(self.cfg)
+             if p.get("ativo") is not False), key=lambda x: x["nome"]))
+        self.cb_sup_zona.configure(state="readonly",
+                                   values=["—"] + list(self._sup_cod))
+        self.var_sup_zona.set(rotulo_de(self._sup_cod, self._z_sup))
+
+    def _supervisor_escolhido(self):
+        self._z_sup = self._sup_cod.get(self.var_sup_zona.get(), "")
+
+    # ---- vendedores e segmentos -------------------------------------------
+    def _desenhar_atendimento(self):
+        cods = [a["vendedor"] for a in self._z_at]
+        if self._z_sel not in cods:
+            self._z_sel = cods[0] if cods else None
+        self._silencio = True
+        try:
+            tv = self.tv_vend
+            tv.delete(*tv.get_children())
+            for i, a in enumerate(self._z_at):
+                tv.insert("", "end", iid=a["vendedor"],
+                          tags=("zebra",) if i % 2 else (),
+                          values=(self._nome_da_pessoa(a["vendedor"]), "✕"))
+            if self._z_sel:
+                tv.selection_set(self._z_sel)
+            ts = self.tv_seg
+            ts.delete(*ts.get_children())
+            a_sel = next((a for a in self._z_at
+                          if a["vendedor"] == self._z_sel), None)
+            if a_sel:
+                for i, s in enumerate(a_sel["segmentos"] or [None]):
+                    ts.insert("", "end", iid=s or "__todos__",
+                              tags=("zebra",) if i % 2 else (),
+                              values=(seg_curto(s) if s else "Todos",
+                                      "✕" if s else ""))
+        finally:
+            self._silencio = False
+        # o combo de vendedor: so quem ainda nao esta na zona
+        usados = {a["vendedor"] for a in self._z_at}
+        livres = [p for p in nu.vendedores(self.cfg)
+                  if p.get("ativo") is not False
+                  and p["cod_protheus"] not in usados]
+        self._vend_cod = rotulos_de_pessoas(
+            sorted(livres, key=lambda x: x["nome"]))
+        self._encher_combo(self.cb_add_vend, self.bt_add_vend,
+                           list(self._vend_cod))
+        # o combo de segmento: so o que esta livre na zona
+        self._seg_cod = {}
+        if a_sel:
+            livres_s = [s for s in nu.segmentos_livres_na_zona(
+                {"atendimento": self._z_at}, self._z_sel)
+                if s not in a_sel["segmentos"]]
+            for s in livres_s:
+                self._seg_cod[seg_curto(s)] = s
+        self._encher_combo(self.cb_add_seg, self.bt_add_seg,
+                           list(self._seg_cod))
+        self._atualizar_supervisor_zona()
+
+    @staticmethod
+    def _encher_combo(cb, botao, valores):
+        cb.configure(values=valores, state="readonly" if valores else
+                     "disabled")
+        cb.set(valores[0] if valores else "")
+        botao.configure(state="normal" if valores else "disabled")
+
+    def _vendedor_clicado(self, _=None):
+        if self._silencio:
+            return
+        sel = self.tv_vend.selection()
+        if sel and sel[0] != self._z_sel:
+            self._z_sel = sel[0]
+            self._desenhar_atendimento()
+
+    def _adicionar_vendedor(self):
+        cod = self._vend_cod.get(self.cb_add_vend.get())
+        if not cod or self._z_leitura:
+            return
+        self._z_at.append({"vendedor": cod, "segmentos": []})
+        self._z_sel = cod
+        self._desenhar_atendimento()
+
+    def _x_vendedor(self, ev):
+        iid = tirar_do_x(self.tv_vend, ev)
+        if iid is None or self._z_leitura:
+            return None
+        self._z_at = [a for a in self._z_at if a["vendedor"] != iid]
+        self._desenhar_atendimento()
+        return "break"
+
+    def _adicionar_segmento(self):
+        seg = self._seg_cod.get(self.cb_add_seg.get())
+        a = next((x for x in self._z_at if x["vendedor"] == self._z_sel), None)
+        if not seg or a is None or self._z_leitura:
+            return
+        a["segmentos"] = [s for s in nu.SEGMENTOS
+                          if s in a["segmentos"] or s == seg]
+        self._desenhar_atendimento()
+
+    def _x_segmento(self, ev):
+        iid = tirar_do_x(self.tv_seg, ev)
+        a = next((x for x in self._z_at if x["vendedor"] == self._z_sel), None)
+        if iid is None or iid == "__todos__" or a is None or self._z_leitura:
+            return None
+        a["segmentos"] = [s for s in a["segmentos"] if s != iid]
+        self._desenhar_atendimento()
+        return "break"
+
+    # ---- bairros ---------------------------------------------------------
+    def _desenhar_bairros(self):
+        t = self.tab_bairros
         t.delete(*t.get_children())
-        linhas = sorted((a for a in self.areas
-                         if a["uf"] == uf and not dono.get(a["chave"])),
-                        key=lambda a: (a["cidade"], a["bairro"]))
-        self._sem_zona_linhas = {}
-        for i, a in enumerate(linhas):
+        if self._z_leitura and self._virtual_uf:
+            dono = self.cfg["areas"]
+            chaves = {a["chave"] for a in self.areas
+                      if a["uf"] == self._virtual_uf
+                      and not dono.get(a["chave"])}
+        else:
+            chaves = self._z_chaves
+        lista = nu.bairros_da_zona({"areas": dict.fromkeys(chaves, "_")},
+                                   self.areas, "_")
+        varias = len({a["uf"] for a in lista}) > 1
+        for i, a in enumerate(lista):
             t.insert("", "end", iid=a["chave"],
                      tags=("zebra",) if i % 2 else (),
-                     values=(a["cidade"], a["bairro"] or "-", a["clientes"]))
-            self._sem_zona_linhas[a["chave"]] = a
-        cidades = len({a["cidade"] for a in linhas})
-        self.lbl_sem_zona.configure(
-            text=f"{uf} SEM ZONA\n{cidades} cidade(s) · {len(linhas)} "
-                 f"bairro(s) · {sum(a['clientes'] for a in linhas)} cli.")
-        if not self.quadro_sem_zona.winfo_ismapped():
-            self.quadro_sem_zona.pack(side="right", fill="y", padx=(10, 0))
+                     values=(nu.rotulo_cidade(a, varias),
+                             (a["bairro"] or "—").title(), a["clientes"],
+                             "" if self._z_leitura else "✕"))
 
-    def _fechar_sem_zona(self):
-        if self.quadro_sem_zona.winfo_ismapped():
-            self.quadro_sem_zona.pack_forget()
+    def _x_bairro(self, ev):
+        iid = tirar_do_x(self.tab_bairros, ev)
+        if iid is None or self._z_leitura:
+            return None
+        self._z_chaves.discard(iid)
+        self._desenhar_bairros()
+        return "break"
 
-    def _ir_ao_sem_zona(self):
-        """Duas batidas num bairro sem zona: as listas abrem nele (UF e
-        cidade marcadas), para colocar na zona que esta sendo editada."""
-        sel = self.tab_sem_zona.selection()
-        a = (getattr(self, "_sem_zona_linhas", {}) or {}).get(
-            sel[0] if sel else "")
-        if not a:
+    def janela_bairro(self):
+        """+ Bairro: escolhe com busca; mostra a zona atual de cada um e
+        destaca (em vermelho) os que ainda estao sem zona."""
+        if self._z_leitura:
             return
-        if a["uf"] in self._ufs:
-            i = self._ufs.index(a["uf"])
-            if i not in self.lb_uf.curselection():
-                self.lb_uf.selection_set(i)
-                self._uf_mudou()
-            self.lb_uf.see(i)
-        cidades = list(getattr(self, "_cidades", []))
-        if (a["uf"], a["cidade"]) in cidades:
-            i = cidades.index((a["uf"], a["cidade"]))
-            if i not in self.lb_cidade.curselection():
-                self.lb_cidade.selection_set(i)
-                self._cidade_mudou()
-            self.lb_cidade.see(i)
+        if not self.areas:
+            messagebox.showinfo("Planner BAP", "A base de clientes ainda não "
+                                "foi carregada: não há bairros para escolher.")
+            return
+        j = tk.Toplevel(self, bg=COR_PAPEL)
+        j.title("Adicionar bairro")
+        largura, altura = 660, 500
+        x = self.winfo_rootx() + (self.winfo_width() - largura) // 2
+        y = self.winfo_rooty() + (self.winfo_height() - altura) // 2
+        j.geometry(f"{largura}x{altura}+{max(x, 0)}+{max(y, 0)}")
+        j.transient(self)
+        f = tk.Frame(j, bg=COR_PAPEL)
+        f.pack(fill="both", expand=True, padx=18, pady=16)
+        pe = tk.Frame(f, bg=COR_PAPEL)
+        pe.pack(side="bottom", fill="x", pady=(12, 0))
+        tp = tk.Frame(f, bg=COR_PAPEL)
+        tp.pack(fill="x", pady=(0, 10))
 
-    # ---- as tres listas encadeadas --------------------------------------
-    def _marcar_todos(self, lb, depois):
-        lb.selection_set(0, "end")
-        depois()
+        ufs = sorted({a["uf"] for a in self.areas if a["uf"]})
+        da_zona = {a["uf"] for a in self.areas if a["chave"] in self._z_chaves}
+        escolhidas = set(da_zona or ufs[:1])
+        estado = {"sem_zona": False}
+        chips_uf = {}
 
-    def _marcar_nenhum(self, lb, depois):
-        lb.selection_clear(0, "end")
-        depois()
+        def repintar():
+            for uf, w in chips_uf.items():
+                pintar_chip(w, "on" if uf in escolhidas else "off")
+            pintar_chip(chip_sem, "on" if estado["sem_zona"] else "off")
 
-    def _escolhidos(self, lb, fonte):
-        return [fonte[i] for i in lb.curselection()] if fonte else []
+        def alternar_uf(uf):
+            escolhidas.symmetric_difference_update({uf})
+            repintar()
+            encher()
 
-    def _sem_zona_ainda(self):
-        """
-        Onde ainda falta zona, contado por UF e por CIDADE.
+        def alternar_sem():
+            estado["sem_zona"] = not estado["sem_zona"]
+            repintar()
+            encher()
 
-        E a mesma pergunta do bairro em vermelho, so que um nivel acima:
-        sem isso, para achar o bairro orfao era preciso abrir UF por UF e
-        cidade por cidade ate topar com o vermelho.
-        """
-        dono = self.cfg["areas"]
-        por_uf, por_cidade = defaultdict(int), defaultdict(int)
-        for a in self.areas:
-            if not dono.get(a["chave"]):
-                por_uf[a["uf"]] += 1
-                por_cidade[(a["uf"], a["cidade"])] += 1
-        return por_uf, por_cidade
+        for uf in ufs:
+            w = chip(tp, uf, "off", lambda uf=uf: alternar_uf(uf))
+            w.pack(side="left", fill="y", padx=(0, 6))
+            chips_uf[uf] = w
+        chip_sem = chip(tp, "Sem zona", "off", alternar_sem)
+        chip_sem.pack(side="left", fill="y", padx=(6, 0))
+        busca, texto_busca = campo_busca(tp, "🔍  Buscar cidade ou bairro", 24,
+                                         lambda: encher())
+        busca.pack(side="right", fill="y")
 
-    def _pintar_sem_zona(self):
-        """Pinta de vermelho a UF e a cidade que ainda tem bairro sem zona."""
-        por_uf, por_cidade = self._sem_zona_ainda()
-        for i, uf in enumerate(getattr(self, "_ufs", [])):
-            self.lb_uf.itemconfigure(
-                i, foreground=COR_ALERTA if por_uf.get(uf) else COR_TEXTO)
-        for i, par in enumerate(getattr(self, "_cidades", [])):
-            self.lb_cidade.itemconfigure(
-                i, foreground=COR_ALERTA if por_cidade.get(par) else COR_TEXTO)
+        q, t = lista_com_rolagem(f, [
+            ("cid", "CIDADE", 140, "w", True),
+            ("bai", "BAIRRO", 160, "w", True),
+            ("zona", "ZONA ATUAL", 100, "w", False),
+            ("cli", "CLI.", 60, "e", False)], selecao="extended")
+        t["show"] = "headings"
+        t.tag_configure("fora", foreground=COR_ALERTA)
+        q.pack(fill="both", expand=True)
+        codz = {x["id"]: x.get("codigo", "") for x in self.cfg["zonas"]}
 
-    def _encher_ufs(self):
-        self._ufs = sorted({a["uf"] for a in self.areas if a["uf"]})
-        self.lb_uf.delete(0, "end")
-        for uf in self._ufs:
-            self.lb_uf.insert("end", uf)
-        self._uf_mudou()
+        def encher():
+            if not t.winfo_exists():
+                return
+            texto_ = nu.norm(texto_busca())
+            linhas = []
+            for a in self.areas:
+                if a["chave"] in self._z_chaves or a["uf"] not in escolhidas:
+                    continue
+                dono = self.cfg["areas"].get(a["chave"])
+                if estado["sem_zona"] and dono:
+                    continue
+                if texto_ and texto_ not in nu.norm(
+                        f"{a['cidade']} {a['bairro']}"):
+                    continue
+                linhas.append((bool(dono), a["cidade"], a["bairro"], a, dono))
+            linhas.sort(key=lambda r: r[:3])
+            t.delete(*t.get_children())
+            for i, (_, _c, _b, a, dono) in enumerate(linhas):
+                t.insert("", "end", iid=a["chave"],
+                         tags=("fora",) if not dono else (
+                             ("zebra",) if i % 2 else ()),
+                         values=(a["cidade"].title(),
+                                 (a["bairro"] or "—").title(),
+                                 codz.get(dono, "—") if dono else "—",
+                                 a["clientes"]))
 
-    def _uf_mudou(self):
-        ufs = set(self._escolhidos(self.lb_uf, getattr(self, "_ufs", [])))
-        antes = set(self._escolhidos(self.lb_cidade, getattr(self, "_cidades", [])))
-        self._cidades = sorted({(a["uf"], a["cidade"]) for a in self.areas
-                                if a["uf"] in ufs})
-        _, por_cidade = self._sem_zona_ainda()
-        self.lb_cidade.delete(0, "end")
-        for uf, cid in self._cidades:
-            faltam = por_cidade.get((uf, cid), 0)
-            # as semanas da cidade aparecem ao lado do nome:
-            # "MA  IMPERATRIZ   [S1 S2-SEX S3-SEG S4]"
-            marca = self._rotulo_das_semanas(nu.chave_da_cidade(uf, cid))
-            self.lb_cidade.insert(
-                "end", f"{uf}  {cid}"
-                       + (f"   [{marca}]" if marca else "")
-                       + (f"   ({faltam} sem zona)" if faltam else ""))
-        for i, par in enumerate(self._cidades):
-            if par in antes:
-                self.lb_cidade.selection_set(i)
-        self.lbl_c_uf.configure(text=f"{len(ufs)}/{len(self._ufs)}")
-        self._pintar_sem_zona()
-        self._cidade_mudou()
+        def adicionar():
+            novos = set(t.selection())
+            if novos:
+                self._z_chaves |= novos
+                self._desenhar_bairros()
+            j.destroy()
 
-    def _cidade_mudou(self):
-        cidades = set(self._escolhidos(self.lb_cidade, getattr(self, "_cidades", [])))
-        antes = set(self._escolhidos(self.lb_bairro, getattr(self, "_bairros", [])))
-        self._bairros = sorted({(a["uf"], a["cidade"], a["bairro"])
-                                for a in self.areas
-                                if (a["uf"], a["cidade"]) in cidades})
-        self.lb_bairro.delete(0, "end")
-        dono = self.cfg["areas"]
-        for i, (uf, cid, bai) in enumerate(self._bairros):
-            chave = nu.chave_de_area(uf, cid, bai)
-            z = dono.get(chave)
-            marca = ""
-            if z and z != self._zona_editando:
-                marca = f"   [{self._codigo_zona(z)}]"
-            self.lb_bairro.insert("end", f"{cid}  /  {bai}{marca}")
-            # BAIRRO SEM ZONA fica em VERMELHO: e o que falta cadastrar
-            if not z:
-                self.lb_bairro.itemconfigure(i, foreground=COR_ALERTA)
-        for i, trio in enumerate(self._bairros):
-            if trio in antes:
-                self.lb_bairro.selection_set(i)
-        self.lbl_c_cid.configure(text=f"{len(cidades)}/{len(self._cidades)}")
-        self._resumo_das_semanas()
-        self._pintar_sem_zona()
-        self._bairro_mudou()
-
-    def _bairro_mudou(self):
-        marcados = self._escolhidos(self.lb_bairro, getattr(self, "_bairros", []))
-        self.lbl_c_bai.configure(text=f"{len(marcados)}/{len(self._bairros)}")
-        clientes = 0
-        por_area = {a["chave"]: a["clientes"] for a in self.areas}
-        for uf, cid, bai in marcados:
-            clientes += por_area.get(nu.chave_de_area(uf, cid, bai), 0)
-        roubados = [t for t in marcados
-                    if self.cfg["areas"].get(nu.chave_de_area(*t))
-                    not in (None, "", self._zona_editando)]
-        texto = f"{len(marcados)} bairro(s) marcado(s), {clientes} cliente(s)."
-        if roubados:
-            texto += (f"   {len(roubados)} deles pertencem hoje a outra zona e "
-                      f"vao MUDAR de dono (marcados com [codigo] na lista).")
-        self.lbl_zona_msg.configure(
-            text=texto, foreground=(COR_ALERTA if roubados else "#555555"))
-
-    # ---- lista de zonas -------------------------------------------------
-    def _codigo_zona(self, zid):
-        for z in self.cfg["zonas"]:
-            if z["id"] == zid:
-                return z.get("codigo", "")
-        return zid
-
-    def _nome_zona(self, zid):
-        for z in self.cfg["zonas"]:
-            if z["id"] == zid:
-                return z["nome"]
-        return zid
+        ttk.Button(pe, text="Adicionar", style="Big.TButton",
+                   command=adicionar).pack(side="left")
+        ttk.Button(pe, text="Cancelar", command=j.destroy).pack(side="right")
+        repintar()
+        encher()
+        filhos = t.get_children()
+        if filhos and "fora" in t.item(filhos[0], "tags"):
+            t.selection_set(filhos[0])      # a 1a sem zona ja vem marcada
+        try:
+            j.grab_set()
+        except tk.TclError:
+            pass
 
     def sugerir_zonas(self):
         """
@@ -4038,12 +3803,8 @@ class App(pb.base_da_janela()):
         sugestao = nu.sugerir_zonas(self.cfg, self.clientes)
         if not sugestao:
             messagebox.showinfo(
-                "Planner BAP",
-                "Nao consegui propor zona para nenhum bairro em vermelho.\n\n"
-                "Ou nao ha bairro sem zona, ou nenhum deles tem um bairro do "
-                "mesmo nome nem um vizinho com coordenada na mesma cidade.\n\n"
-                "Nesse caso e no dedo mesmo: marque o bairro e a zona e "
-                "clique em SALVAR ZONA.")
+                "Planner BAP", "Nenhum bairro sem zona tem sugestão. Abra a "
+                "zona e use + Bairro.")
             return
         por_area = {a["chave"]: a["clientes"] for a in self.areas}
         cod = {z["id"]: z.get("codigo", z["id"]) for z in self.cfg["zonas"]}
@@ -4068,118 +3829,19 @@ class App(pb.base_da_janela()):
         self._recontar_zonas()
         self._ger_sujo = True
         self.marcar_pendente()
+        if self._zona_editando:
+            self._z_chaves |= {k for k, (z, _) in sugestao.items()
+                               if z == self._zona_editando}
+            self._desenhar_bairros()
         self.desenhar_zonas()
-        self._uf_mudou()
-        self.aviso(f"{n} bairro(s) entraram em zona pela sugestao. Va em "
-                   f"PARAMETROS e clique em RECALCULAR PLANNER para valer.",
-                   COR_OK)
+        self.aviso(f"{n} bairro(s) entraram em zona. Clique em Recalcular "
+                   f"Planner.", COR_OK)
 
-    def desenhar_zonas(self):
-        self._silencio = True
-        try:
-            marcada = self.lista_zonas.selection()
-            self.lista_zonas.delete(*self.lista_zonas.get_children())
-            for i, z in enumerate(sorted(self.cfg["zonas"],
-                                         key=lambda x: x.get("codigo") or "ZZZ")):
-                qtd = self.contagem_zona.get(z["id"], 0)
-                tags = ("aviso",) if not z.get("vendedor") else (
-                    ("zebra",) if i % 2 else ())
-                self.lista_zonas.insert("", "end", iid=z["id"], tags=tags,
-                                        values=(z.get("codigo", ""), z["nome"],
-                                                qtd))
-            # as ZONAS VIRTUAIS do estado, montadas na hora: e onde o
-            # cliente de bairro sem dono fica estacionado. Nao estao no
-            # cadastro - nao da para dar vendedor nem excluir.
-            for z in nu.zonas_virtuais(self.cfg, self.clientes):
-                self.lista_zonas.insert("", "end", iid=z["id"],
-                                        tags=("semzona",),
-                                        values=(z["codigo"], z["nome"],
-                                                z["clientes"]))
-            for m in marcada:
-                if self.lista_zonas.exists(m):
-                    self.lista_zonas.selection_set(m)
-        finally:
-            self._silencio = False
-        sem_zona = sum(a["clientes"] for a in self.areas
-                       if not self.cfg["areas"].get(a["chave"]))
-        bairros_fora = sum(1 for a in self.areas
-                           if not self.cfg["areas"].get(a["chave"]))
-        self.lbl_zonas_resumo.configure(
-            text=(f"{len(self.cfg['zonas'])} zonas"
-                  + (f"  ·  {bairros_fora} bairros sem zona ({sem_zona} cli.)"
-                     if sem_zona else "  ·  todos com zona")),
-            foreground=(COR_ALERTA if sem_zona else COR_OK))
-        self.lbl_base.configure(
-            text=(f"{len(self.clientes)} clientes | {len(self.areas)} areas "
-                  f"(UF/cidade/bairro)" if self.clientes
-                  else "Nenhuma base carregada - rode a Automacao BAP"),
-            foreground=("#555555" if self.clientes else COR_ALERTA))
-
-    def _zona_clicada(self, _=None):
-        if self._silencio:
-            return
-        sel = self.lista_zonas.selection()
-        if not sel:
-            return
-        z = next((x for x in self.cfg["zonas"] if x["id"] == sel[0]), None)
-        if not z:
-            virtual = next((v for v in nu.zonas_virtuais(self.cfg,
-                                                         self.clientes)
-                            if v["id"] == sel[0]), None)
-            if virtual:
-                self._mostrar_sem_zona(virtual["uf"])
-            return
-        self._zona_editando = z["id"]
-        # a rota semanal vem ANTES de encher as listas: e dela que sai a
-        # etiqueta [S1 S2-QUA] ao lado do nome da cidade
-        self._rota_sem = {}           # (a SEMANA DA ROTA saiu da zona)
-        self._sel_sem = None
-        self.var_cod_zona.set(z.get("codigo", ""))
-        self.var_nome_zona.set(z["nome"])
-        self.var_zona_so_exc.set(bool(z.get("so_excedente")))
-        # marca as areas da zona
-        minhas = {c for c, v in self.cfg["areas"].items() if v == z["id"]}
-        trios = []
-        for a in self.areas:
-            if a["chave"] in minhas:
-                trios.append((a["uf"], a["cidade"], a["bairro"]))
-        ufs = {t[0] for t in trios}
-        # ZERA as tres listas antes de marcar: se sobrar marcacao da zona
-        # anterior, SALVAR ZONA levaria embora bairro que nao e desta zona.
-        self._silencio = True
-        try:
-            self.lb_cidade.selection_clear(0, "end")
-            self.lb_bairro.selection_clear(0, "end")
-            self.lb_uf.selection_clear(0, "end")
-            for i, uf in enumerate(getattr(self, "_ufs", [])):
-                if uf in ufs:
-                    self.lb_uf.selection_set(i)
-        finally:
-            self._silencio = False
-        self._uf_mudou()
-        cidades = {(t[0], t[1]) for t in trios}
-        for i, par in enumerate(self._cidades):
-            if par in cidades:
-                self.lb_cidade.selection_set(i)
-        self._cidade_mudou()
-        marcar = set(trios)
-        for i, trio in enumerate(self._bairros):
-            if trio in marcar:
-                self.lb_bairro.selection_set(i)
-        self._bairro_mudou()
-        # rola cada lista ate a primeira marcacao: com 54 cidades e 168
-        # bairros, o que esta marcado costuma ficar fora da tela
-        for lb in (self.lb_uf, self.lb_cidade, self.lb_bairro):
-            escolhidos = lb.curselection()
-            if escolhidos:
-                lb.see(escolhidos[0])
-        self._desenhar_semanas()
-        self.aviso(f"Editando a zona {z.get('codigo','')} - {z['nome']}")
 
     def nova_zona(self):
         self._zona_editando = None
-        self._rota_sem = {}
-        self._sel_sem = None
+        self._virtual_uf = None
+        self._z_leitura = False
         self._silencio = True
         try:
             self.lista_zonas.selection_remove(*self.lista_zonas.selection())
@@ -4189,19 +3851,16 @@ class App(pb.base_da_janela()):
         self.var_cod_zona.set(nu.codigo_livre(usados, ""))
         self.var_nome_zona.set("")
         self.var_zona_so_exc.set(False)
-        self.lb_bairro.selection_clear(0, "end")
-        self.lb_cidade.selection_clear(0, "end")
-        self.lb_uf.selection_clear(0, "end")
-        self._uf_mudou()
-        self._desenhar_semanas()
-        self.lbl_zona_msg.configure(text="Nova zona: preencha o codigo e o "
-                                         "nome, marque UF/cidade/bairro e "
-                                         "clique em SALVAR ZONA.",
-                                    foreground="#555555")
+        self._z_at, self._z_chaves, self._z_sup, self._z_sel = [], set(), "", None
+        self._pintar_zona()
 
     def salvar_zona(self):
+        if self._z_leitura:
+            messagebox.showinfo("Planner BAP", "Escolha uma zona da lista, ou "
+                                "clique em Nova, para gravar.")
+            return
         cod = self.var_cod_zona.get().strip().upper()
-        nome = self.var_nome_zona.get().strip()
+        nome = self.var_nome_zona.get().strip().upper()
         if not cod:
             messagebox.showwarning("Planner BAP",
                                    "O codigo da zona e obrigatorio.")
@@ -4210,10 +3869,9 @@ class App(pb.base_da_janela()):
             messagebox.showwarning("Planner BAP",
                                    "O nome da zona e obrigatorio.")
             return
-        marcados = self._escolhidos(self.lb_bairro, getattr(self, "_bairros", []))
-        if not marcados:
+        if not self._z_chaves:
             messagebox.showwarning("Planner BAP",
-                                   "Marque ao menos um bairro para a zona.")
+                                   "Adicione ao menos um bairro para a zona.")
             return
         outro = next((z for z in self.cfg["zonas"]
                       if z.get("codigo") == cod and z["id"] != self._zona_editando),
@@ -4222,66 +3880,78 @@ class App(pb.base_da_janela()):
             messagebox.showwarning("Planner BAP",
                                    f"O codigo {cod} ja e da zona '{outro['nome']}'.")
             return
+        # RN-ROT-004: confere ANTES de gravar qualquer coisa
+        conflitos = nu.conflitos_do_atendimento(self._z_at)   # a unica checagem
+        if conflitos:
+            messagebox.showwarning(
+                "Planner BAP",
+                "Nao da para gravar a zona:\n\n" + "\n".join(conflitos[:12])
+                + ("\n..." if len(conflitos) > 12 else ""))
+            return
 
-        ufs = sorted({t[0] for t in marcados})
+        ufs = sorted({a["uf"] for a in self.areas
+                      if a["chave"] in self._z_chaves})
+        uf_txt = ufs[0] if len(ufs) == 1 else "/".join(ufs[:3])
         if self._zona_editando:
-            z = next(x for x in self.cfg["zonas"] if x["id"] == self._zona_editando)
+            z = next(x for x in self.cfg["zonas"]
+                     if x["id"] == self._zona_editando)
             z["codigo"], z["nome"] = cod, nome
-            z["uf"] = ufs[0] if len(ufs) == 1 else "/".join(ufs[:3])
-            acao = "atualizada"
+            if uf_txt:
+                z["uf"] = uf_txt
             z["so_excedente"] = bool(self.var_zona_so_exc.get())
+            acao = "atualizada"
         else:
             # a zona nao guarda a regra de sabado: quem manda e a aba 6
-            z = {"id": cod, "codigo": cod, "nome": nome,
-                 "uf": ufs[0] if len(ufs) == 1 else "/".join(ufs[:3]),
+            z = {"id": cod, "codigo": cod, "nome": nome, "uf": uf_txt,
                  "vendedor": "", "visitas_por_dia": 0, "frequencia": 0,
                  "so_excedente": bool(self.var_zona_so_exc.get())}
             self.cfg["zonas"].append(z)
             self._zona_editando = z["id"]
             acao = "criada"
 
-        # tira desta zona o que nao esta mais marcado e poe o que esta
-        novas = {nu.chave_de_area(*t) for t in marcados}
-        for chave, dono in list(self.cfg["areas"].items()):
-            if dono == z["id"] and chave not in novas:
-                self.cfg["areas"].pop(chave)
+        # tira desta zona o que nao esta mais na lista e poe o que esta
+        novas = set(self._z_chaves)
+        nu.aplicar_area(self.cfg, [c for c in nu.chaves_da_zona(
+            self.cfg, z["id"]) if c not in novas], "")
         roubadas = sum(1 for c in novas
                        if self.cfg["areas"].get(c) not in (None, "", z["id"]))
         nu.aplicar_area(self.cfg, novas, z["id"])
+        # os conflitos ja foram conferidos acima: aqui so grava
+        nu.aplicar_zona(self.cfg, z["id"], self._z_at, self._z_sup)
 
         self.salvar()
         self._recontar_zonas()
         self._ger_sujo = True
         self.marcar_pendente()
         self.desenhar_zonas()
-        self._desenhar_semanas()
-        # refaz a lista de CIDADE tambem: o "(n sem zona)" e o vermelho
-        # dela mudam junto com o que acabou de ser salvo
-        self._uf_mudou()
-        clientes = sum(self.contagem_zona.get(z["id"], 0) for _ in (1,))
-        self.lbl_zona_msg.configure(
-            text=f"Zona {cod} - {nome} {acao}: {len(novas)} bairro(s), "
-                 f"{clientes} cliente(s)."
-                 + (f" {roubadas} area(s) vieram de outra zona." if roubadas else "")
-                 + "  Agora de a zona a um vendedor na aba 2.",
-            foreground=COR_OK)
-        self.aviso(f"Zona {cod} {acao}.", COR_OK)
+        self._silencio = True
+        try:
+            if self.lista_zonas.exists(z["id"]):
+                self.lista_zonas.selection_set(z["id"])
+                self.lista_zonas.see(z["id"])
+        finally:
+            self._silencio = False
+        self._carregar_zona(z["id"])
+        self.aviso(f"Zona {cod} {acao}: {len(novas)} bairro(s), "
+                   f"{self.contagem_zona.get(z['id'], 0)} cliente(s)."
+                   + (f" {roubadas} bairro(s) vieram de outra zona."
+                      if roubadas else ""), COR_OK)
 
     def excluir_zona(self):
         sel = self.lista_zonas.selection()
-        if not sel:
+        z = next((x for x in self.cfg["zonas"]
+                  if sel and x["id"] == sel[0]), None)
+        if z is None:
             messagebox.showinfo("Planner BAP", "Selecione uma zona.")
             return
-        z = next(x for x in self.cfg["zonas"] if x["id"] == sel[0])
-        areas = [c for c, v in self.cfg["areas"].items() if v == z["id"]]
+        areas = nu.chaves_da_zona(self.cfg, z["id"])
         if not messagebox.askyesno(
                 "Planner BAP",
                 f"Excluir a zona {z.get('codigo','')} - {z['nome']}?\n\n"
                 f"{len(areas)} area(s) ficam sem zona."):
             return
         self.cfg["zonas"] = [x for x in self.cfg["zonas"] if x["id"] != z["id"]]
-        for c in areas:
-            self.cfg["areas"].pop(c, None)
+        nu.aplicar_area(self.cfg, areas, "")
         self.salvar()
         self._recontar_zonas()
         self._ger_sujo = True
@@ -4346,8 +4016,8 @@ class App(pb.base_da_janela()):
         """Redesenha as seis abas com o estado atual."""
         self._ger_sujo = True
         self._rota_an = None            # a agenda do analitico e refeita
-        self._encher_ufs()
         self.desenhar_zonas()
+        self._recarregar_zona()
         self.desenhar_pessoas()
         self._mostrar_calendario()
         self.atualizar_resumo(True)

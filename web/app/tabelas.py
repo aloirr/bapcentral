@@ -1163,7 +1163,7 @@ _BL_VIS = (("Cadastro", ("CAD.",)),
 _BL_ENT = (("Datas", ("DT. PED", "DT. NF", "DT. REAL")),
            ("Frete", ("VLR FRETE", "TBL FRETE", "VLR REAL FRETE", "RESPONSÁVEL")))
 _METRICAS_VIS = ("META", "VISIT.", "% META", "% CONV.", "% FORA DE ROTA", "CAD. C/ COMPRA", "PROSP.", "JORNADA LÍQ.")
-_GERAR = {"chave": "CÓD. PROD.", "grade": ("PEDIDOS", "CÓD. PROD.", "QTD", "COLETAR EM", "FILIAL DEST."),
+_GERAR = {"chave": "CÓD. PROD.", "grade": ("DATA", "PEDIDOS", "CÓD. PROD.", "QTD", "COLETAR EM", "FILIAL DEST."),   # T-0062: DATA primeiro, como o PC
           "cel": ("CÓD. PROD.", "DESCRIÇÃO", None, "QTD")}
 _FAIXAS_DIAS = ("1–15 DIAS", "16–30 DIAS", "31–60 DIAS", "61–90 DIAS", "91–180 DIAS", "+180 DIAS")
 _RESUMO_INAD = ("CARTEIRA ABERTA", "A VENCER", "EM ATRASO", "% INADIMPL.", "CLIENTES INADIMPL.")
@@ -1187,7 +1187,8 @@ GRADE: dict[tuple[str, str], dict] = {
     ("pv_pedidos", "Gerar separação CD"): _GERAR,
     ("pv_pedidos", "Gerar reversa de lojas"): _GERAR,
     ("pv_pedidos", "Analítico produto"): {
-        "chave": "PEDIDO", "grade": ("PEDIDO", "CÓD. PROD.", "QTD", "FALTA", "VALOR FALTANTE"),
+        "chave": "PEDIDO", "grade": ("PEDIDO", "DATA", "CIDADE", "FILIAL", "FORN.", "CÓD. PROD.", "QTD", "EST. FRW",
+                                     "ATENDIDO", "FALTA"),   # T-0062: a lista do PC (10); o resto vai ao popup
         "cel": ("PEDIDO", "DESCRIÇÃO", None, "VALOR FALTANTE")},
     ("pl_entregas", "Entregas"): {
         "chave": "NF", "blocos": _BL_ENT, "cel": ("NF", "CLIENTE", "SLA", "VLR NF"),

@@ -32,13 +32,12 @@ def _fim(codigo="OK", fase=None):
 
 @pytest.fixture
 def vis(web_visitas, tmp_path):
-    """O site pronto para a agenda: diagnóstico ok e agenda ligada em 25/11 (o dia 26 fica aberto)."""
+    """O site pronto para a agenda: diagnóstico ok em 25/11 (o dia 26 fica aberto)."""
     v = web_visitas.Visitas(tmp_path, token="t" * 40)
     antes = date(2026, 11, 25)
     con = v.conceder({"motivo": "diagnostico", "dias": [fx.ymd(antes - timedelta(days=1))]}, _em(antes, 6))
     v.fim(con["id"], _fim(), _em(antes, 6, 5))
     v.confirmar({"epoca": v.lotes(0)["epoca"], "resultados": [], "fechados_pc": {}}, _em(antes, 6, 10))
-    v.agenda(True, _em(antes, 6, 11))
     return v
 
 
