@@ -335,6 +335,8 @@ def test_T0069_constantes_do_ft6_voltam_ao_pc_se_esvaziadas(com_tempo, monkeypat
     from app import render
     monkeypatch.setattr(render, "ROTULOS_TABELA_MES_ATUAL", {})
     monkeypatch.setattr(render, "ROTULOS_TABELA_OUTROS", {})
+    monkeypatch.setattr(render, "ROTULOS_TABELA_VOLUME_MES_ATUAL", {})
+    monkeypatch.setattr(render, "ROTULOS_TABELA_VOLUME_OUTROS", {})
     assert "REALIZADO" not in com_tempo.get("/painel?aba=faturamento").text.split("<table")[1]
 
 
@@ -497,3 +499,34 @@ def test_T0069_bom_invalido_recusa_a_serie():
     s = serie()
     s["indicadores"]["res.fat"]["bom"] = "talvez"
     assert pacotes.validar_serie(s)
+
+
+def test_T0069_volume_em_unidades_no_grafico_e_na_tabela_e_projecao_com_o_tipo_do_real(com_tempo):
+    """Fotos 10 e 11: o Volume é em unidades (números próprios, sem cópia do Faturamento) e a coluna PROJEÇÃO tem o MESMO tipo da REAL."""
+    corpo = pacote69_completo()["relatorios"]["vc_painel"]["paineis"]
+    for k in ("faturamento", "volume"):
+        for b in corpo[k]["painel"]["blocos"]:
+            if b["tipo"] == "tabela":
+                tipos = {c["nome"]: c["tipo"] for c in b["colunas"]}
+                assert tipos["PROJEÇÃO"] == tipos.get("REAL", tipos.get("VOLUME"))
+    h = com_tempo.get("/painel?aba=volume").text
+    c = _corpo(h)
+    assert "REALIZADO" in c and "PROJEÇÃO DO MÊS" in c and "3.100" in c and "3.255" in c
+    assert "R$ 200" not in c.split('<section class="graficos')[1].split("Por categoria")[0]     # o gráfico não é o do Faturamento
+    fat = _corpo(com_tempo.get("/painel?aba=faturamento").text)
+    assert "R$ 160" in fat and "3.100" not in fat
+    ant = _corpo(com_tempo.get("/painel?aba=volume&mes=ant").text)
+    assert "REALIZADO" in ant and "PROJEÇÃO" not in ant.split('<section class="graficos')[1]
+
+
+def test_T0069_cartao_sem_intervalo_so_titulo_e_traco_sem_area_de_barras(com_tempo):
+    """RD-0333: no intervalo, os indicadores `sem_intervalo` (% Conversão, % 1ª visita) ficam só com o título e o "—", numa grade
+    própria e na altura do conteúdo; os cartões com barras ficam na outra."""
+    c = _corpo(com_tempo.get("/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
+    com, sem = c.split('<section class="rrm rrm-sem">')
+    sem = sem.split("</section>")[0]
+    assert sem.count('<article class="rc rc-sem-barras">') == 2 and "% CONVERSÃO NOS VISITADOS" in sem and "% 1ª VISITA" in sem
+    assert "rc-barras" not in sem and "rc-faixa" not in sem and sem.count(">—<") == 2
+    assert "rc-barras" in com and "rc-sem-barras" not in com and "% CONVERSÃO" not in com
+    mes = _corpo(com_tempo.get("/painel?aba=produtividade").text)
+    assert "rrm-sem" not in mes and mes.index("% CONVERSÃO NOS VISITADOS") < mes.index("% FORA DE ROTA")     # fora do intervalo: a ordem do PC

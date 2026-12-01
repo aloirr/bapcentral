@@ -86,12 +86,18 @@ REGRA_COMPARATIVO = "Mês atual: comparativo até o mesmo DU (com hoje; visitas 
 # nos outros períodos (mês anterior, mês escolhido): só "REALIZADO", nunca "REAL". Voltar ao que o PC manda = esvaziar as constantes.
 ROTULOS_TABELA_MES_ATUAL = {"REAL": "REALIZADO", "PROJEÇÃO": "PROJEÇÃO DO MÊS"}
 ROTULOS_TABELA_OUTROS = {"REAL": "REALIZADO"}
+# A tabela do Volume do PC tem as colunas VOLUME e PROJEÇÃO (em unidades; `relatorios_nucleo.py` cols_vol): mesma troca de rótulos
+ROTULOS_TABELA_VOLUME_MES_ATUAL = {"VOLUME": "REALIZADO", "PROJEÇÃO": "PROJEÇÃO DO MÊS"}
+ROTULOS_TABELA_VOLUME_OUTROS = {"VOLUME": "REALIZADO"}
 PAINEIS_ROTULOS_TABELA = ("faturamento", "volume")
 
 
-def rotular_tabelas(tela_f: dict | None, mes_atual: bool = True) -> None:
+def rotular_tabelas(tela_f: dict | None, mes_atual: bool = True, aba: str = "faturamento") -> None:
     """FT6: troca o cabeçalho "REAL"/"PROJEÇÃO" das tabelas do painel. Só a palavra inteira, só o rótulo."""
-    troca = ROTULOS_TABELA_MES_ATUAL if mes_atual else ROTULOS_TABELA_OUTROS
+    if aba == "volume":
+        troca = ROTULOS_TABELA_VOLUME_MES_ATUAL if mes_atual else ROTULOS_TABELA_VOLUME_OUTROS
+    else:
+        troca = ROTULOS_TABELA_MES_ATUAL if mes_atual else ROTULOS_TABELA_OUTROS
     for b in (tela_f or {}).get("blocos") or []:
         if b.get("tipo") != "tabela":
             continue

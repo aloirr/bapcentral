@@ -10,23 +10,8 @@
 {% else %}{% include "_painel_cab.html" %}{% endif %}
 {% endblock %}
 {% block corpo %}
-{% if aviso_sup %}<p class="aviso atencao">{{ aviso_sup }}</p>{% endif %}
-{% for a in (vi.avisos if vi else []) %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
-{# T-0069: o painel abriu no mês anterior porque o mês atual ainda não tem nota (FT1); uma vez só, com a saída para o mês atual #}
-{% if vi and vi.sem_nota %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(periodo='atual', mes='') }}">Ver {{ vi.sel.atual_rot }}</a></p>{% endif %}
-{% if tela and tela.sem_nota and vi and vi.sel.tem_ant %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(mes='ant', periodo='') }}">Ver {{ vi.sel.ant_rot }} (fechado)</a></p>{% endif %}
-{% if so_rrm %}<p class="aviso atencao">{{ vi.so_rrm_txt }} <a href="{{ purl(**vi.link_mes) }}">Ver o mês</a></p>
-{% elif not tela and not tela_f %}
-{# sem pacote, o aviso é o da casca (base.html); com pacote que veio sem o painel, este #}
-{% if gerado_em %}<p class="aviso atencao">O painel não veio no último pacote do PC.</p>{% endif %}
-{% elif tela_f %}
-{% for a in tela_f.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
-{% with tela=tela_f, rot_resumo="O que o painel diz" %}{% include "_resumo.html" %}{% endwith %}
-{% else %}
-{% for a in tela.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
-<section class="rrm{{ ' rrm-recorte' if tela.uf }}{{ ' rrm-vazio' if tela.sem_nota }}">
-{% for c in tela.cartoes %}
-<article class="rc">
+{% macro cartao_rrm(c) %}
+<article class="rc{{ ' rc-sem-barras' if not c.estados }}">
   <div class="rc-topo">
     <div class="rc-id">
       <div class="rc-rot">{{ c.titulo }}</div>
@@ -62,8 +47,33 @@
   {% if not tela.uf %}<div class="rc-filete"></div>{% endif %}
   {{ barras_estados(c.estados) }}
 </article>
+{% endmacro %}
+{% if aviso_sup %}<p class="aviso atencao">{{ aviso_sup }}</p>{% endif %}
+{% for a in (vi.avisos if vi else []) %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
+{# T-0069: o painel abriu no mês anterior porque o mês atual ainda não tem nota (FT1); uma vez só, com a saída para o mês atual #}
+{% if vi and vi.sem_nota %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(periodo='atual', mes='') }}">Ver {{ vi.sel.atual_rot }}</a></p>{% endif %}
+{% if tela and tela.sem_nota and vi and vi.sel.tem_ant %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(mes='ant', periodo='') }}">Ver {{ vi.sel.ant_rot }} (fechado)</a></p>{% endif %}
+{% if so_rrm %}<p class="aviso atencao">{{ vi.so_rrm_txt }} <a href="{{ purl(**vi.link_mes) }}">Ver o mês</a></p>
+{% elif not tela and not tela_f %}
+{# sem pacote, o aviso é o da casca (base.html); com pacote que veio sem o painel, este #}
+{% if gerado_em %}<p class="aviso atencao">O painel não veio no último pacote do PC.</p>{% endif %}
+{% elif tela_f %}
+{% for a in tela_f.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
+{% with tela=tela_f, rot_resumo="O que o painel diz" %}{% include "_resumo.html" %}{% endwith %}
+{% else %}
+{% for a in tela.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
+{% set so_com = vi and vi.modo == 'intervalo' %}
+{# RD-0333: no intervalo, os cartões sem barras (indicador sem intervalo: só o título e o "—") vão numa grade própria, na altura do conteúdo #}
+{% set com_barras = tela.cartoes|selectattr('estados')|list if so_com else tela.cartoes %}
+{% set sem_barras = tela.cartoes|rejectattr('estados')|list if so_com else [] %}
+<section class="rrm{{ ' rrm-recorte' if tela.uf }}{{ ' rrm-vazio' if tela.sem_nota }}{{ ' rrm-parte' if sem_barras }}">
+{% for c in com_barras %}{{ cartao_rrm(c) }}
 {% endfor %}
 </section>
+{% if sem_barras %}<section class="rrm rrm-sem">
+{% for c in sem_barras %}{{ cartao_rrm(c) }}
+{% endfor %}
+</section>{% endif %}
 {% endif %}
 {% if exportar_url %}
 {# T-0039 (regra 12): a única barra de botões da página, fixa no rodapé, ação principal à esquerda #}

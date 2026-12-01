@@ -546,7 +546,7 @@ def criar_app() -> FastAPI:
             escolhido = uf if (not p_atual["so_bap"] and uf in p_atual["ufs"]) else ""
             tela_f = render.farol_para_tela(dados, escolhido or None)
             if p["modo"] != "intervalo" and p_atual["chave"] in render.PAINEIS_ROTULOS_TABELA:     # FT6 (RN-GER-021, 7a)
-                render.rotular_tabelas(tela_f, p["modo"] == "atual")
+                render.rotular_tabelas(tela_f, p["modo"] == "atual", p_atual["chave"])
                 render.cabecalho_ft6(tela_f, p_atual["chave"], p["modo"] == "atual")
             return pg(abas=nav, aba=p_atual["chave"], tela=None, tela_f=tela_f,
                       faixa_ks=render.faixa_painel(tela_f), uf=escolhido, du=du,

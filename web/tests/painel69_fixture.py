@@ -328,19 +328,44 @@ def _com_projecao(paineis: dict, atual: bool = True) -> None:
         pn["kpis"] = deepcopy(ks)
         for r in (pn.get("recortes") or {}).values():
             r["kpis"] = [_kpi("Real" if k == "faturamento" else "Volume", r["kpis"][0]["valor"], "ok")]
+    _volume_em_unidades(paineis.get("volume"), atual)
     if not atual:
         return
-    for k in ("faturamento", "volume"):
-        for b in (paineis.get(k, {}).get("painel") or {}).get("blocos") or []:
-            nomes = [c["nome"] for c in b.get("colunas") or []]
-            if b.get("tipo") != "tabela" or "REAL" not in nomes:
-                continue
-            i = nomes.index("REAL") + 1
-            b["colunas"].insert(i, {"nome": "PROJEÇÃO", "tipo": "moeda"})
-            for ln in b["linhas"]:
-                ln.insert(i, round(ln[i - 1] * 21 / 20, 1))
-            if b.get("total"):
-                b["total"].insert(i, round(b["total"][i - 1] * 21 / 20, 1))
+    for b in (paineis.get("faturamento", {}).get("painel") or {}).get("blocos") or []:
+        nomes = [c["nome"] for c in b.get("colunas") or []]
+        if b.get("tipo") != "tabela" or "REAL" not in nomes:
+            continue
+        i = nomes.index("REAL") + 1
+        b["colunas"].insert(i, {"nome": "PROJEÇÃO", "tipo": b["colunas"][i - 1]["tipo"]})      # a projeção tem o MESMO tipo do real
+        for ln in b["linhas"]:
+            ln.insert(i, round(ln[i - 1] * 21 / 20, 1))
+        if b.get("total"):
+            b["total"].insert(i, round(b["total"][i - 1] * 21 / 20, 1))
+
+
+def _volume_em_unidades(pn: dict | None, atual: bool) -> None:
+    """O Volume como o PC manda (relatorios_nucleo.py:9884-9897): gráfico em unidades ("num") e a tabela com VOLUME e PROJEÇÃO
+    em unidades ("num"), PART. %, R$ e PREÇO MÉDIO. Números próprios, sem cópia do Faturamento."""
+    if not pn:
+        return
+    for b in (pn.get("painel") or {}).get("blocos") or []:
+        if b.get("tipo") == "barras":
+            g = b["grafico"]
+            g["titulo"] = "Volume (unidades, projetado) · 2026"
+            g["formato"] = "num"
+            g["series"] = [{"nome": "unidades", "cor": "#62BB47", "valores": [8200, 9100, 8700, 9900, 9387] if atual else [8100, 8200, 9100, 8700, 9380]}]
+        elif b.get("tipo") == "tabela":
+            vol = [3100, 2950, 2890] if atual else [3120, 3090, 3170]
+            tot = sum(vol)
+            cols = [{"nome": "CATEGORIA", "tipo": "texto"}, {"nome": "VOLUME", "tipo": "num"}]
+            if atual:
+                cols.append({"nome": "PROJEÇÃO", "tipo": "num"})
+            cols += [{"nome": "PART. %", "tipo": "pct1"}, {"nome": "R$", "tipo": "moeda"}, {"nome": "PREÇO MÉDIO", "tipo": "moeda2"}]
+            def lin(nome, v):
+                return ([nome, v] + ([round(v * 21 / 20)] if atual else []) + [round(v / tot * 100, 1), v * 62.7, 62.7])
+            b["colunas"] = cols
+            b["linhas"] = [lin(f"Item {i}", v) for i, v in enumerate(vol)]
+            b["total"] = ["TOTAL", tot] + ([round(tot * 21 / 20)] if atual else []) + [100.0, tot * 62.7, 62.7]
 
 
 def _com_ma(paineis: dict) -> None:

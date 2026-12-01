@@ -12,7 +12,7 @@ const tams = [['pc', 1366, 900], ['cel', 390, 844]];
 const b = await chromium.launch({ channel: 'chromium', args: ['--lang=pt-BR'], env: { ...process.env, LANG: 'pt_BR.UTF-8' } });
 for (const [html, nome] of fotos) {
   for (const [suf, w, h] of tams) {
-    const alto = /^0[67]/.test(nome) ? (w > 700 ? 1250 : 2200) : /^(0[89]|1[01])/.test(nome) ? (w > 700 ? 1250 : 1300) : h;
+    const alto = /^07/.test(nome) ? (w > 700 ? 1750 : 3200) : /^06/.test(nome) ? (w > 700 ? 1250 : 2200) : /^(0[89]|1[01])/.test(nome) ? (w > 700 ? 1250 : 1300) : h;
     const ctx = await b.newContext({ viewport: { width: w, height: alto }, deviceScaleFactor: 1, locale: 'pt-BR', timezoneId: 'America/Manaus' });
     const p = await ctx.newPage();
     await p.goto(pathToFileURL(resolve(de, html + '.html')).href);

@@ -932,3 +932,12 @@ body.uma-tela .painel-corpo .graficos-fit>.graf:not(.graf-tab) .gb{min-height:24
   /* sinal de que há mais colunas à direita: sombra que some ao chegar no fim da rolagem */
   .graficos-fit>.graf-tab{background:linear-gradient(to right,var(--cartao) 30%,transparent) 0 0/32px 100% no-repeat local,linear-gradient(to left,var(--cartao) 30%,transparent) 100% 0/32px 100% no-repeat local,linear-gradient(to left,rgba(0,0,0,.22),transparent) 100% 0/18px 100% no-repeat scroll,var(--cartao)}
 }
+
+/* T-0069 (RD-0333): cartão sem barras (indicador sem intervalo, só o título e o "—") tem a altura do conteúdo, numa grade própria
+   embaixo da dos cartões com barras; os cartões enchem a largura (a última linha estica) */
+.rc-sem-barras{min-height:0}
+.rc-sem-barras .rc-topo{height:auto;padding-bottom:14px}
+.rc-sem-barras .rc-faixa.vazia,.rc-sem-barras .rc-filete{display:none}
+body.uma-tela .painel-corpo .rrm.rrm-sem{flex:none;grid-auto-rows:auto;align-content:start;overflow:visible}
+body.uma-tela .painel-corpo .rrm.rrm-sem>.rc{align-self:start}
+body.uma-tela .painel-corpo .rrm.rrm-parte{flex:none;overflow:visible}
