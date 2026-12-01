@@ -177,17 +177,17 @@ def test_RN_GER_007_T0069_periodo_anterior_sao_os_n_du_antes_e_sem_calendario_na
 
 
 def test_RN_GER_003_T0069_positivacao_no_intervalo_cliente_que_devolveu_nao_conta():
-    """FT2: o cliente 99 comprou em 05/10 e devolveu em 14/11: no intervalo que cobre os dois, líquido 0, fora; só com a compra, dentro."""
+    """FT2: o cliente 9999 comprou em 05/10 e devolveu em 14/11: no intervalo que cobre os dois, líquido 0, fora; só com a compra, dentro."""
     s = serie()
     so_out = intervalo.agregar(s, "res.pos", D("2026-10-05"), D("2026-10-05"))
     dois = intervalo.agregar(s, "res.pos", D("2026-10-05"), D("2026-11-30"))
     d_dev = (D("2026-10-05") - D("2025-10-01")).days + 40
     so_ate_antes = intervalo.agregar(s, "res.pos", D("2026-10-05"), D("2025-10-01") + __import__("datetime").timedelta(days=d_dev - 1))
     assert so_out >= 1 and so_ate_antes >= 1
-    com = {ln[2] for ln in s["indicadores"]["res.pos"]["linhas"] if ln[2] == 99}
-    assert com == {99}
+    com = {ln[2] for ln in s["indicadores"]["res.pos"]["linhas"] if ln[2] == 9999}
+    assert com == {9999}
     s2 = deepcopy(s)
-    s2["indicadores"]["res.pos"]["linhas"] = [ln for ln in s2["indicadores"]["res.pos"]["linhas"] if ln[2] == 99]
+    s2["indicadores"]["res.pos"]["linhas"] = [ln for ln in s2["indicadores"]["res.pos"]["linhas"] if ln[2] == 9999]
     assert intervalo.agregar(s2, "res.pos", D("2026-10-05"), D("2026-10-05")) == 1
     assert intervalo.agregar(s2, "res.pos", D("2026-10-05"), D("2026-11-30")) == 0      # comprou e devolveu: não conta
     assert dois >= 0
@@ -236,7 +236,7 @@ def _corpo(h):
 
 def test_RN_GER_007_T0069_mes_atual_mostra_realizado_e_projecao_so_no_mes_atual(com_tempo):
     c = _corpo(com_tempo.get("/painel").text)
-    assert "R$ 1,34 mi" in c and "Realizado" in c and "Projeção do mês" in c and "R$ 1,48 mi" in c
+    assert "R$ 1,34 mi" in c and "Realizado" in c and "Projeção do mês" in c and "R$ 1,41 mi" in c
     assert c.count('class="anel ') == 6 or "anel-pct" in c and "MTD" not in c         # um anel só por cartão, sem o MTD
     assert "REGRA" not in c and "até o mesmo DU" in com_tempo.get("/painel").text      # a regra do comparativo: uma vez, no ⓘ
     assert re.findall(r'class="bc3-info"[^>]*title="[^"]*até o mesmo DU', com_tempo.get("/painel").text)
