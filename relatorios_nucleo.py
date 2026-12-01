@@ -20211,11 +20211,10 @@ def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
         clis = vn.clientes_do_espelho(ctx.raiz, de, ate, regs)
         acc, vis_ids = defaultdict(int), set()
         import painel_rrm as _prm                       # noqa: PLC0415
-        for ln in vn.visitas_por_dia(regs, clis, de, ate, ctx.hoje,
-                                     uf_do_nome_da_filial):
+        for ln in vn.visitas_por_dia(regs, clis, de, ate, hoje=ctx.hoje,
+                                     uf_do_supervisor=_prm._uf_sup):
             # estado = o do SUPERVISOR (_uf_sup), como no RRM (§10.14.10)
-            k = ((ln["dia"] - de).days,
-                 pos_uf.get(_prm._uf_sup(ln["supervisor"]) or "", 4))
+            k = ((ln["dia"] - de).days, pos_uf.get(ln["uf"] or "", 4))
             acc[k] += ln["visitas"]
             vis_ids.update(k + (i,) for i in ln["ids"])
         vis_l = [[k[0], k[1], v] for k, v in sorted(acc.items())]
