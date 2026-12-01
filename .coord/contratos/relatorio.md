@@ -7,6 +7,7 @@
 - **Como a versão é lida:** hoje o dicionário **não tem** chave de versão. A versão sai da chave de topo opcional `versao_contrato` (`int`): **ausente = 1**. Acrescentar a chave não muda a v1. Ela passa a ser obrigatória na v2: o `montar` grava `rel["versao_contrato"]` a partir de uma constante do núcleo (proposta: `relatorios_nucleo.VERSAO_CONTRATO = 1`; pedido ao modulo-farois na T-0006). A web lê essa chave e recusa, com aviso, versão maior que a que conhece (ADR 0001, §4.6). Não confundir com `bap_dados.VERSAO` (27), que é a versão do cache.
 - **Acréscimos compatíveis de 27/11/2026:** faróis do Analista Comercial (`vc_saldo`, `vc_markup`, `vc_preco`, `an_divergencias`; T-0036), §10.11; Farol de Fretes (`pl_fretes`, T-0037), §10.13.
 - **Acréscimo compatível de 30/11/2026:** Painel Executivo com filtro por supervisor, mês anterior fechado e Exportar Excel (`vc_painel.rotulo`, `supervisores`, `por_supervisor`, `mes_anterior`; T-0039), §10.14.
+- **Acréscimo compatível de 01/12/2026:** §10.14 v2, filtro de tempo e realizado nos cartões do Painel Executivo (`tempo` nos cartões RRM e no topo do `vc_painel`, `historico_meses`, faróis auxiliares `vc_painel_serie` e `vc_painel_mes_<AAAA>_<MM>`; T-0069, ADR 0006), §10.14.8 a §10.14.16.
 - **Formato do pacote** (o transporte, ADR 0003): 1 = um JSON com todos os faróis; 2 = um arquivo por farol e um índice (§10.8, T-0035, 26/11/2026). O formato não muda o `versao_contrato`.
 - Exemplos com **valores fictícios**. Nenhum dado de cliente ou vendedor.
 
@@ -812,6 +813,19 @@ Visita não tem recorte por estado (RN-GER-006: a tabela não traz a UF do clien
 | `AVISO_FILTRO_NAO_VALE` | a web, na aba que não segue o filtro e no cabeçalho do Excel dela (§10.14.1, §10.14.3) | `BAP inteira: o filtro não vale nesta aba.` |
 | `AVISO_SUPERVISOR_RECUSADO` | a web, em `avisos` do `vc_painel` (ou do `mes_anterior`), ao tirar `supervisores`/`por_supervisor` inválidos (§10.14.2) | `Filtro por supervisor fora desta atualização (dados inválidos). Veja no PC.` |
 | `AVISO_MES_ANTERIOR_RECUSADO` | a web, em `avisos` do `vc_painel`, ao tirar o `mes_anterior` inválido (§10.14.2) | `Mês anterior fora desta atualização (dados inválidos). Veja no PC.` |
+| `AVISO_SEM_NOTA_NO_MES` | a web, uma vez na área de avisos, quando abre o Painel em Mês anterior pela regra do dia 1º (§10.14.9, FT1), com o link para o Mês atual | `Ainda sem nota em {mes_atual}: o painel abriu em {mes_anterior} (fechado).` `{mes_atual}`/`{mes_anterior}` = o `rotulo` em minúsculas curtas ("dez/26", "nov/26") |
+| `AVISO_INTERVALO_DATA` | a web, ao recusar o intervalo (§10.14.12, conferência 1) | `Data inválida. Use dd/mm/aaaa.` |
+| `AVISO_INTERVALO_INVERTIDO` | a web (§10.14.12, conferência 2) | `A data inicial é depois da final. Ajuste o intervalo.` |
+| `AVISO_INTERVALO_FUTURO` | a web (§10.14.12, conferência 3; FT3) | `O intervalo vai no máximo até hoje ({DD}/{MM}).` (o `tempo.hoje`) |
+| `AVISO_INTERVALO_LONGO` | a web (§10.14.12, conferência 4; FT3) | `O intervalo vai até {n} meses. Encurte as datas.` `{n}` = `tempo.intervalo.meses_max` (12) |
+| `AVISO_HISTORICO_INDISPONIVEL` | a web: intervalo antes do histórico (§10.14.12, conferência 5), opção desligada no seletor (`title`) e mês do índice sem farol (§10.14.11) | `Histórico ainda não disponível.` |
+| `AVISO_INTERVALO_SEM_INDICADOR` | a web, no `title` do "—" de um indicador `sem_intervalo` ou sem dado no início do intervalo (§10.14.10, §10.14.12) | `Este indicador não se soma em intervalo de datas. Veja por mês.` |
+| `AVISO_INTERVALO_SO_RRM` | a web, no lugar do corpo das 9 abas de painel no intervalo (§10.14.12), com o link para o mês do fim do intervalo | `No intervalo de datas, só Resultado, Produtividade e Por DU. Escolha um mês para ver esta aba.` |
+| `AVISO_TEMPO_RECUSADO` | a web, em `avisos` do `vc_painel` (ou do mês), ao ignorar um `tempo` inválido (§10.14.14) | `Filtro de tempo incompleto nesta atualização (dados inválidos). Veja no PC.` |
+| `AVISO_SERIE_RECUSADA` | a web, em `avisos` do `vc_painel`, ao recusar o `vc_painel_serie` (§10.14.10, §10.14.14) | `Intervalo de datas fora desta atualização (dados inválidos). Veja no PC.` |
+| `AVISO_HISTORICO_RECUSADO` | a web, em `avisos` do `vc_painel`, ao recusar um `vc_painel_mes_*` (§10.14.11); um aviso só com todos os meses | `Histórico de {lista} fora desta atualização (dados inválidos). Veja no PC.` `{lista}` = os rótulos ("jul/26, jun/26") |
+| `AVISO_SERIE_FORA` | o robô, em `avisos` do `vc_painel` (§10.14.13) | `Intervalo de datas fora desta atualização ({motivo}). Veja no PC.` `{motivo}` = `pacote grande`, `tempo` ou `falha` |
+| `AVISO_HISTORICO_FORA` | o robô, em `avisos` do `vc_painel` (§10.14.13); um aviso só com todos os meses | `Histórico de {lista} fora desta atualização ({motivo}). Veja no PC.` `{lista}` e `{motivo}` como acima |
 
 **Ordem dos avisos do farol** (decisão do gerente, achado 13; o robô grava `avisos` já nesta ordem, nos três `rid`):
 1. `AVISO_ABAS_FORA` (falta de dado é o mais importante);
@@ -1741,6 +1755,8 @@ Colunas, tipos, colunas ocultas e filtros das 4 abas: **§10.7.3 (`pl_fretes`)**
 
 Acrescentada em 30/11/2026 (T-0039; item 11 do plano R-20261126-175814-gerente-projetos, aprovado em 26/11). Base: `main` em `9970f15`. **Mudança compatível: `versao_contrato` continua 1, o formato do pacote (§10.8) não muda e `bap_dados.VERSAO` fica em 27.** Nenhuma regra de cálculo do Painel muda aqui (as do Painel são da T-0060): o pacote só leva o que o `montar("vc_painel")` do PC já calcula, com outros parâmetros.
 
+**Versão da seção:** v1 (T-0039), §10.14.1 a §10.14.7; **v2 (T-0069, 01/12/2026)**, §10.14.8 a §10.14.16: filtro de tempo, realizado nos cartões, histórico de meses e intervalo de datas. A v2 só acrescenta.
+
 **Onde fica:** quatro chaves opcionais novas no topo de `relatorios["vc_painel"]` (a forma "abas" da T-0014, com os `paineis` da T-0022). O resto do `vc_painel` não muda.
 
 ```python
@@ -1894,6 +1910,271 @@ relatorios["vc_painel"] = {
 1. Este contrato.
 2. **Web e robô em qualquer ordem:** a web de hoje ignora as chaves novas do `vc_painel`, e a web nova aceita pacote sem elas. Recomendado: **web antes** (modulo-web: validação, filtros, seletor de mês e Exportar Excel), para a simulação já mostrar tudo; **robô depois** (modulo-robo: `coletar_relatorios_web`, `montar_pacote_web`, o JSON do mês anterior e os cortes), pela rotina diária (ADR 0002).
 3. **Testes** (testes): os da §10.14.6, mais "número do Diretor bate com o farol de origem" no mês anterior.
+
+#### A v2 da seção: filtro de tempo e realizado nos cartões (T-0069)
+
+Acrescentada em 01/12/2026 (T-0069), sobre a v1 desta seção (T-0039, §10.14.1 a §10.14.7, que continuam valendo). Simulação aprovada pelo Alexandre: branch `modulo-web/T-0069-filtro-tempo-simulacao`, head `84315b2` (decisões FT1 a FT5, 01/12/2026). Como o intervalo é calculado: **ADR 0006** (série diária no pacote, somada na web).
+
+**Mudança compatível:** `versao_contrato` continua 1; o formato do pacote continua 2 (§10.8), com faróis auxiliares novos; `bap_dados.VERSAO` fica em 27. Toda chave nova é opcional. **O pacote antigo continua válido** (§10.14.15) e **a web entra antes do robô**.
+
+**Resumo do que entra:**
+
+| Onde | Chave | Para quê |
+|---|---|---|
+| cada cartão RRM (`abas[...].dados[visao][i]`, `recortes.uf[UF].cartoes[i]`, os do `mes_anterior` e os dos meses do histórico) | `tempo` | realizado, projeção (só mês atual), meta, o anel único e o comparativo até o mesmo DU (§10.14.8) |
+| topo do `vc_painel` | `tempo` | hoje, DU, calendário do Planner por mês, a 1ª nota do mês e os limites (§10.14.9) |
+| topo do `vc_painel` | `historico_meses` | o índice dos 13 meses fechados (§10.14.11) |
+| farol auxiliar novo | `vc_painel_serie` | a série diária do intervalo (§10.14.10) |
+| faróis auxiliares novos | `vc_painel_mes_<AAAA>_<MM>` | o corpo de cada mês fechado de M−2 a M−13 (§10.14.11) |
+
+#### 10.14.8 O cartão RRM: `tempo` (realizado, projeção, meta e comparativo)
+
+Hoje o `valor` do cartão de volume é a **projeção** no mês atual, e o realizado só aparece no anel MTD. A chave nova `tempo` separa os números. O `valor`, a `legenda`, os `aneis` e a `faixa` **continuam iguais** (a web antiga segue lendo-os); a web nova lê o `tempo` quando ele vem.
+
+```python
+cartao = {"chave": "fat", "titulo": "Faturamento líquido · proj.", "valor": "R$ 1,41 mi",  # como hoje
+          "legenda": "projeção do mês", "aneis": [...], "faixa": [...], "estados": {...}, "ajuda": "...",
+          "tempo": {
+              "titulo": "Faturamento líquido",
+              "realizado": {"valor": 1340000.0, "texto": "R$ 1,34 mi"},
+              "projecao": {"valor": 1410000.0, "texto": "R$ 1,41 mi"},
+              "meta": {"valor": 1500000.0, "texto": "R$ 1,50 mi"},
+              "ating": 94.0,
+              "grupo": "A", "du": 20, "periodo": "",
+              "comparativo": [
+                  {"rotulo": "out", "ano": 2026, "mes": 10, "ate_du": 20, "ate_data": "2026-10-28",
+                   "valor": 1350000.0, "texto": "R$ 1,35 mi", "var": "0%", "tom": ""},
+                  {"rotulo": "set", "ano": 2026, "mes": 9, "ate_du": 20, "ate_data": "2026-09-28",
+                   "valor": 1320000.0, "texto": "R$ 1,32 mi", "var": "+1%", "tom": "ok"},
+                  {"rotulo": "jul (bench.)", "ano": 2026, "mes": 7, "ate_du": 20, "ate_data": "2026-07-28",
+                   "valor": 1370000.0, "texto": "R$ 1,37 mi", "var": "−2%", "tom": "alerta"}]}}
+```
+
+| Chave de `tempo` | Tipo | Regra |
+|---|---|---|
+| `titulo` | `str` | o título do cartão **sem** o sufixo " · proj." (o número principal agora é o realizado). Com o sufixo de período do grupo B (`sufixo_periodo`, " · até 26/11") quando o cartão o tem |
+| `realizado` | `{"valor": float \| None, "texto": str}` | **obrigatório** em `tempo`. O realizado do período do corpo: no mês atual, até agora (grupo A, com hoje) ou até ontem (grupo B, RN-GER-007); no mês fechado, o mês inteiro. Nas razões e médias (ticket, markup, desconto, TMA...), a razão do período. `texto` no formato do cartão (o mesmo formatador do `valor`). Sem número: `valor` `None` e `texto` `"—"` |
+| `projecao` | igual a `realizado`, ou `null` | **só no mês atual** e só nos cartões que têm projeção pela RN-GER-007 (faturamento, positivação, pedidos, peças, visitas e os "por DU" que hoje mostram projeção). Grupo A: real ÷ DU passados (com hoje) × DU do mês; grupo B: real ÷ DU fechados × DU do mês (`relatorios_nucleo.projecao_ritmo` e `du_corridos`, a mesma conta de hoje). Mês fechado, mês escolhido, razões, médias e fotos do dia: `null`. A web recusa o `tempo` (só dele, §10.14.14) com `projecao` não nula num corpo `fechado` |
+| `meta` | igual a `realizado`, ou `null` | a meta do mês do cartão (a mesma do anel "MÊS" de hoje; markup e desconto: "mín. 15%"/"teto 15%" no `texto`). `null` sem meta |
+| `ating` | `float` ou `null` | o **anel único** da simulação: mês atual = projeção ÷ meta × 100; mês fechado = realizado ÷ meta × 100; markup = realizado ÷ 15 × 100; desconto = 15 ÷ realizado × 100 (as contas de hoje, `painel_rrm.calcular`). `null` sem meta. O anel MTD sai da tela nova (fica nos `aneis`, para a web antiga) |
+| `grupo` | `"A"` ou `"B"` | o grupo da RN-GER-007: `"B"` se a `chave` está em `relatorios_nucleo.GRUPO_B_CARTOES`; senão `"A"` |
+| `du` | `int` | o DU usado no realizado e no comparativo: no mês atual, grupo A = DU passados com hoje (`ndp_a`), grupo B = DU fechados (`ndp`); no mês fechado, os DU do mês |
+| `periodo` | `str` | o sufixo de período (`relatorios_nucleo.sufixo_periodo`) quando o grupo B difere do cabeçalho (" · até 26/11"); senão `""`. A web mostra uma vez, ao lado do número (simulação 06) |
+| `comparativo` | `list`, até 3 itens | os mesmos meses da `faixa` de hoje (mês anterior, o anterior a ele e julho, benchmarking: `painel_cartoes.dist_rrm`), na mesma ordem e com os mesmos rótulos (`rotulo` = o da `faixa`) |
+
+**Item de `comparativo`:**
+
+| Chave | Tipo | Regra |
+|---|---|---|
+| `rotulo`, `ano`, `mes` | `str`, `int`, `int` | o mês de comparação |
+| `ate_du` | `int` ou `null` | **FT5.** No mês atual, nos cartões de volume (tipo `soma`, `distintos_positivos` ou `distintos` na série, §10.14.10): o mesmo `du` do cartão, isto é, o realizado do mês de comparação **até o mesmo DU** (MTD × MTD). Grupo A conta hoje (faturamento, positivação, pedidos, volume e ticket pelo líquido); grupo B não conta hoje (o `GRUPO_B_CARTOES` do núcleo: visitas, clientes visitados, peças, cadastros e os de produtividade). `null` = o mês de comparação inteiro: no mês fechado, e no mês atual nas razões, médias e markup (simulação, "comparam com o mês fechado") |
+| `ate_data` | `str` ISO ou `null` | a data do `ate_du`-ésimo DU do mês de comparação, pelo calendário do Planner daquele mês (§10.14.9). Se o mês de comparação tem menos DU que `ate_du`, o mês inteiro, com `ate_data` = o último dia do mês. `null` quando `ate_du` é `null` |
+| `valor`, `texto` | `float \| None`, `str` | o realizado do mês de comparação no período (`"—"` sem número). Com `ate_du`, é a `relatorios_nucleo.agregar_serie` (§10.14.10) do 1º dia do mês até `ate_data`; sem `ate_du`, o fechamento do mês (o "fechamento real" da `faixa` de hoje) |
+| `var` | `str` | a variação do realizado do cartão sobre o `valor`, no formato da `faixa` de hoje (`painel_rrm.v_pct`, `v_pp`, `v_n`, `v_min`, com o sinal "−") |
+| `tom` | `"ok"`, `"alerta"` ou `""` | o tom de hoje (`bom`/`ruim` conforme o indicador). **Variação que arredonda para 0% (ou 0,0 p.p.) leva `""`** (cinza na tela, simulação) |
+
+- `tempo` vai **em todo cartão RRM** das 3 visões (`res`, `prod`, `du`), nos `recortes.uf[UF].cartoes` (com os números do estado), no `mes_anterior` e nos corpos dos meses do histórico. O PC monta com a mesma função (modulo-farois, `painel_rrm.calcular`).
+- **Cartões de painel** (`paineis[chave].kpis`, forma farol) não ganham `tempo` nesta versão: o "REAL"/"PROJEÇÃO" das tabelas de Faturamento e Volume continua como está (a decisão 5 da simulação, o nome "REALIZADO"/"PROJEÇÃO DO MÊS", não está entre FT1 a FT5; se aprovada, é rótulo do núcleo, sem chave nova).
+
+#### 10.14.9 O topo do `vc_painel`: `tempo`
+
+```python
+relatorios["vc_painel"]["tempo"] = {
+    "versao_tempo": 1,
+    "hoje": "2026-11-27", "dados_ate_a": "2026-11-27", "dados_ate_b": "2026-11-26",
+    "du": {"mes": 21, "passados_a": 20, "fechados_b": 19},
+    "primeira_nota_do_mes": "2026-11-03",
+    "calendario": {"2026-11": {"du": 19, "feriados": ["2026-11-02", "2026-11-20"]},
+                   "2026-10": {"du": 22, "feriados": []}},
+    "intervalo": {"meses_max": 12, "de": "2025-10-01", "ate": "2026-11-27"},
+}
+```
+
+| Chave | Tipo | Regra |
+|---|---|---|
+| `versao_tempo` | `int` | 1. A web nova lê até a versão que conhece; maior = ignora o `tempo` inteiro (topo e cartões) e mostra o seletor só com Mês atual e Mês anterior (como a T-0039) |
+| `hoje` | `str` ISO | o dia do pacote em Manaus (`ctx.hoje`). É o "hoje" dos limites do intervalo (FT3), não a data do servidor |
+| `dados_ate_a`, `dados_ate_b` | `str` ISO | até quando vai o dado do grupo A (com hoje) e do grupo B (até ontem), os `dados_ate_a`/`dados_ate` do `painel_diretor.calcular` |
+| `du.mes`, `du.passados_a`, `du.fechados_b` | `int` | DU do mês, DU passados com hoje, DU fechados (RN-GER-007). O selo "20 de 21 DU" da tela usa `passados_a` e `mes` |
+| `primeira_nota_do_mes` | `str` ISO ou `null` | **FT1.** A data da 1ª nota de venda (VND, conta válida, sem internos) do mês do pacote; `null` enquanto o mês não tem nota. Função pura `relatorios_nucleo.primeira_nota_do_mes(itens, ano, mes)` |
+| `calendario` | `{"AAAA-MM": {"du": int, "feriados": [str ISO]}}` | **um item por mês**, do mês atual e dos 13 meses fechados (14 itens; a série e o "per. ant." não vão antes do 13º mês, §10.14.10), do Planner de cada mês (`pastas_bap.config_do_planner(raiz, "AAAA-MM")`). `du` = seg a sex menos os `feriados` (RN-GER-007); a web confere a conta e recusa o mês que não bate. Mês sem Planner: o item vem com `"planner": false` e os feriados nacionais fixos que o núcleo já usa [SUPOSIÇÃO: o núcleo tem essa regra; se não tiver, o mês fica fora e os meses dele também saem do `historico_meses` e da série] |
+| `intervalo.meses_max` | `int` | 12 (FT3). A web recusa intervalo mais longo (§10.14.12) |
+| `intervalo.de`, `intervalo.ate` | `str` ISO | o primeiro e o último dia que a série cobre. `ate` = `dados_ate_a`. Sem `vc_painel_serie` no lote, a web desliga "Intervalo de datas" |
+
+- **Regra do dia 1º (FT1):** a web abre o Painel em **Mês anterior** quando `primeira_nota_do_mes` é `null` e o `mes_anterior` é válido, com o `AVISO_SEM_NOTA_NO_MES` (§10.7.6) uma vez, na área de avisos, e com o link para o Mês atual. Vale **só na abertura sem período escolhido**: escolher "Mês atual" mostra o mês com R$ 0 (simulação 02). A partir da 1ª nota, abre em Mês atual. Sem `mes_anterior` válido, abre em Mês atual (como hoje).
+
+#### 10.14.10 A série diária: farol auxiliar `vc_painel_serie` (ADR 0006)
+
+Um farol auxiliar (fora do menu, §10.14.15), enviado pelo `POST /api/pacote/<lote>/farol/vc_painel_serie` (§10.8.3). O PC monta com `relatorios_nucleo.serie_painel(ctx, de, ate)` (modulo-farois), dentro do `montar("vc_painel")` do mês atual (chave interna `_serie_painel`), e o robô pseudonimiza (modulo-robo) antes do envio (§10.14.13).
+
+```json
+{"titulo": "Painel Executivo · série diária", "versao_serie": 1,
+ "ano": 2026, "mes": 11, "de": "2025-10-01", "ate": "2026-11-27", "ate_b": "2026-11-26",
+ "ufs": ["AM", "MA", "PA", "RR", ""],
+ "indicadores": {
+   "res.fat":    {"titulo": "Faturamento líquido", "tipo": "soma", "grupo": "A", "formato": "moeda_compacta",
+                  "linhas": [[0, 0, 15234.5], [0, 1, 8211.0]]},
+   "res.pos":    {"titulo": "Positivação", "tipo": "distintos_positivos", "grupo": "A", "formato": "inteiro",
+                  "linhas": [[0, 0, 17, 1520.0], [3, 0, 17, -1520.0]]},
+   "res.ped":    {"titulo": "Pedidos faturados", "tipo": "distintos_positivos", "grupo": "A", "formato": "inteiro",
+                  "linhas": [[0, 0, 4, 980.0]]},
+   "res.ticket": {"titulo": "Ticket por cliente", "tipo": "divisao", "num": "res.fat", "den": "res.pos",
+                  "grupo": "A", "formato": "moeda_compacta"},
+   "res.markup": {"titulo": "Markup", "tipo": "razao", "escala": 100, "grupo": "A", "formato": "pct1",
+                  "linhas": [[0, 0, 210.0, 1400.0]]},
+   "res.inad":   {"titulo": "Inadimplência", "tipo": "sem_intervalo", "motivo": "foto"},
+   "du.fat":     {"titulo": "Faturamento por DU", "tipo": "por_du", "base": "res.fat", "grupo": "A",
+                  "formato": "moeda_compacta"}
+ }}
+```
+
+**Topo da série:**
+
+| Chave | Regra |
+|---|---|
+| `versao_serie` | 1. A web recusa a série (só ela, `AVISO_SERIE_RECUSADA`) com versão maior que a que conhece |
+| `ano`, `mes` | os do `vc_painel` do mesmo lote; diferente = recusada |
+| `de`, `ate`, `ate_b` | `de` = dia 1º do 13º mês fechado; `ate` = `tempo.dados_ate_a`; `ate_b` = `tempo.dados_ate_b`. No máximo 450 dias de `de` a `ate` |
+| `ufs` | até 10 itens: UF (`^[A-Z]{2}$`) ou `""` (sem estado: entra na BAP inteira, nunca numa barra) |
+| `indicadores` | chave = `"<visao>.<chave do cartão>"` (`res`, `prod`, `du`, as visões do `painel_rrm.VISOES`), na ordem dos cartões do PC. A web desenha só os cartões que existem no mês atual do pacote, na ordem do PC |
+
+**Indicador:**
+
+| Chave | Regra |
+|---|---|
+| `titulo` | o `tempo.titulo` do cartão (sem " · proj.") |
+| `tipo` | um dos 7 abaixo |
+| `grupo` | `"A"` ou `"B"` (RN-GER-007). O grupo B usa só linhas com dia ≤ `ate_b` e os DU sem hoje |
+| `formato` | `moeda_compacta` (`painel_cartoes.reais`), `moeda`, `inteiro` (`br`), `decimal1`, `decimal2`, `pct0`, `pct1` (`painel_rrm.pc`), `horas` (`painel_rrm.hm`) ou `minutos` (`painel_rrm.mins`). A web formata igual ao PC (teste de paridade de formato, §10.14.16) |
+| `linhas` | lista de listas de **números** (nunca texto); a 1ª coluna é o dia (`int`, 0 = `de`), a 2ª o índice em `ufs` |
+| `de` | opcional: 1º dia com dado do indicador, quando é depois do `de` da série (ex.: visitas sem arquivo nos meses mais antigos). Intervalo que começa antes: o cartão mostra "—" com `AVISO_INTERVALO_SEM_INDICADOR` |
+| `motivo` | só no `sem_intervalo`: `"foto"` (inadimplência), `"ranking"` (TOP 30), `"mensal"` (cadastros com compra, % conversão nos visitados) |
+
+**Os tipos** (a soma de referência é `relatorios_nucleo.agregar_serie(serie, chave, ini, fim, uf=None)`; a da web, `web/app/intervalo.agregar`, com os mesmos argumentos; `uf=None` = BAP inteira, todas as linhas):
+
+| `tipo` | Linha | Valor no intervalo `[ini, fim]` |
+|---|---|---|
+| `soma` | `[dia, uf, v]` | Σ `v` |
+| `razao` | `[dia, uf, num, den]` | Σ `num` ÷ Σ `den` × `escala` (padrão 1); Σ `den` = 0 → `None`. Markup: `num` = venda − custo, `den` = custo, `escala` 100; desconto: `num` = desconto, `den` = valor de tabela; médias (jornada, TMA...): `num` = soma, `den` = quantidade |
+| `distintos_positivos` | `[dia, uf, id, liquido]` | quantos `id` têm Σ `liquido` > 0 no intervalo (e no estado, com `uf`). **FT2:** cliente com líquido > 0 no intervalo, contado uma vez. Pedidos: o mesmo, por pedido (RN-GER-002, `pedidos_faturados_ate`: pedido devolvido por inteiro sai) |
+| `distintos` | `[dia, uf, id]` | quantos `id` distintos (clientes visitados) |
+| `divisao` | — | valor de `num` ÷ valor de `den`, os dois no mesmo intervalo e estado; `den` 0 ou `None` → `None` (ticket = faturamento ÷ positivação) |
+| `por_du` | — | valor de `base` ÷ DU do intervalo (do grupo do indicador; §10.14.12); 0 DU → `None` |
+| `sem_intervalo` | — | sempre `None` ("—" na tela) |
+
+- **`id` é pseudônimo:** inteiro de 1 a 10.000.000, sorteado pelo robô **a cada pacote** (`secrets.SystemRandom`), um espaço para clientes e outro para pedidos. A tabela de volta fica só na memória do robô durante a rodada; nunca vai a disco, log, pacote ou recado. Nunca código do ERP, nome ou CNPJ (regra 6).
+- **Estado:** a filial da nota (RN-GER-006), como no RRM; visitas e produtividade: o estado do supervisor (Farol de Visita), como no RRM. O total da BAP inteira usa todas as linhas, inclusive as de `""`.
+- **Positivação no estado:** o `id` com Σ `liquido` > 0 nas linhas daquele estado (o mesmo critério da `uf_at["pos"]` do RRM).
+- **Arredondamento:** valores com no máximo 2 casas decimais.
+- **Limites (a web recusa a série inteira, `AVISO_SERIE_RECUSADA`):** até 60 indicadores; até 400.000 linhas somadas; dia fora de `[0, ate − de]`; índice de `ufs` fora; `id` fora de 1 a 10.000.000; texto em qualquer posição de `linhas`; `num`/`den`/`base` que não aponta para indicador da série; `NaN`/infinito (o `json.dumps` do robô já usa `allow_nan=False`).
+
+#### 10.14.11 Os meses fechados: `historico_meses` e os faróis `vc_painel_mes_<AAAA>_<MM>`
+
+Os **13 meses fechados** são o `mes_anterior` (M−1, §10.14.1, sem mudança de lugar) e M−2 a M−13, cada um num farol auxiliar. O `vc_painel` leva o índice:
+
+```python
+relatorios["vc_painel"]["historico_meses"] = [
+    {"ano": 2026, "mes": 10, "rotulo": "OUT/2026", "du": 22, "fechado": True,
+     "montado_em": "2026-11-27T06:41:00-04:00", "rid": None},             # M−1: está no mes_anterior
+    {"ano": 2026, "mes": 9, "rotulo": "SET/2026", "du": 22, "fechado": True,
+     "montado_em": "2026-11-02T06:45:00-04:00", "rid": "vc_painel_mes_2026_09"},
+    # ... até M−13
+]
+```
+
+| Chave do item | Regra |
+|---|---|
+| `ano`, `mes` | do mais novo (M−1) ao mais velho, sem repetição, todos antes do mês do pacote e no máximo 13. Mês que o robô não tem (cache ainda não feito, falha, corte) **não entra** |
+| `rotulo` | `"<MMM>/<AAAA>"` (`relatorios_nucleo.MESES_CURTOS`) |
+| `du` | os DU do mês pelo Planner, igual a `tempo.calendario["AAAA-MM"].du` (o selo "Fechado · 22 DU") |
+| `fechado` | sempre `true` |
+| `montado_em` | ISO com fuso de Manaus: a hora em que o robô montou aquele mês (a do cache), como o `mes_anterior.montado_em` |
+| `rid` | `null` só no M−1 (o corpo é o `mes_anterior`); nos outros, `"vc_painel_mes_<AAAA>_<MM>"` |
+
+**Corpo do farol `vc_painel_mes_<AAAA>_<MM>`:** o **mesmo corpo do `mes_anterior`** (§10.14.1: `ano`, `mes`, `fechado: true`, `rotulo`, `montado_em`, `abas`, `paineis`, `avisos`, `supervisores`, `por_supervisor`), com o `tempo` nos cartões (§10.14.8, `projecao: null`) e mais `"titulo": "Painel Executivo · <rotulo>"` (o `titulo` que todo farol tem no índice, §10.8.2). Montado pelo mesmo `montar("vc_painel", params={ANO, MÊS})` do PC, com os estados e os supervisores (os mesmos `selecionar_abas_web`, `selecionar_paineis_web`, `recortes_por_uf` e `_corpo_painel_web`).
+
+- **A web confere:** o `rid` casa `^vc_painel_mes_(\d{4})_(\d{2})$`; `ano`/`mes` do corpo = os do `rid` = os do item do índice; `fechado: true`; `montado_em` no formato; sem `mes_anterior` nem `historico_meses` aninhados; `abas`/`paineis` pelas regras do `vc_painel`. Erro = o mês sai do seletor, com `AVISO_HISTORICO_RECUSADO`; os outros meses ficam.
+- **Item do índice sem o farol no lote** (o robô o pôs no índice e o farol falhou, sem `manter`): a opção aparece desligada no seletor, com `AVISO_HISTORICO_INDISPONIVEL` no `title`.
+- **Mês escolhido na tela** (simulação 04): só o realizado, "Fechado · N DU" (`du`), o anel real ÷ meta (`tempo.ating`), o comparativo do próprio corpo (meses fechados, `ate_du: null`) e o carimbo do `montado_em` com `AVISO_MES_ANTERIOR_HORA` no `title` (a mesma regra do `mes_anterior`, com o rótulo do mês). Supervisor e estado funcionam como no mês anterior (§10.14.2).
+- **Número do Diretor:** o mês escolhido bate com o `vc_painel` do PC naquele mês (é o mesmo `montar`).
+
+#### 10.14.12 O intervalo de datas na web: limites, DU e "per. ant."
+
+**Limites (FT3).** `ini` e `fim` são datas (`dd/mm/aaaa` no formulário; nunca hora). A web recusa, mantém o período anterior na tela e mostra o aviso (§10.7.6), nesta ordem de conferência:
+1. data inválida ou faltando: `AVISO_INTERVALO_DATA`;
+2. `ini` > `fim`: `AVISO_INTERVALO_INVERTIDO`;
+3. `fim` > `tempo.hoje` (**nunca depois de hoje**): `AVISO_INTERVALO_FUTURO`;
+4. `fim` > `ini` + `intervalo.meses_max` meses − 1 dia (ex.: de 15/10/2025, no máximo até 14/10/2026): `AVISO_INTERVALO_LONGO`;
+5. `ini` < `intervalo.de` (antes do histórico): `AVISO_HISTORICO_INDISPONIVEL`.
+- Sem `vc_painel_serie` válido no lote, a opção "Intervalo de datas" aparece desligada, com `AVISO_HISTORICO_INDISPONIVEL` no `title`.
+- **URL:** o período vai na query string só como datas e índices (`?periodo=intervalo&de=2026-10-15&ate=2026-11-27`; `?periodo=mes&m=2026-07`), nunca com nome (§10.14.4).
+
+**DU do intervalo (RN-GER-007).** `du_intervalo(ini, fim, grupo)` = dias de seg a sex em `[ini, fim']` que não estão nos `feriados` do `tempo.calendario` do mês de cada dia; `fim'` = `fim` no grupo A e `min(fim, ate_b)` no grupo B (hoje fora). Dia de mês sem item no calendário: o intervalo é recusado com `AVISO_HISTORICO_INDISPONIVEL`. O selo "32 DU" da tela é o do grupo A. O grupo B mostra o `sufixo_periodo` do `ate_b` quando o intervalo inclui hoje (" · até 26/11").
+
+**Cartões no intervalo** (simulação 05 e 07): o número principal é `agregar(serie, chave, ini, fim, uf)`; **sem anel, sem % e sem meta** (FT4) e sem projeção; as barras por estado mostram o realizado do estado, sem %. O comparativo é **um** item:
+
+| Campo | Regra |
+|---|---|
+| rótulo | `"per. ant."` |
+| período | os **N DU imediatamente antes** de `ini`, com N = `du_intervalo(ini, fim, grupo)` do indicador: `[ini_ant, ini − 1 dia]`, com `ini_ant` o maior dia tal que `du_intervalo(ini_ant, ini − 1, grupo)` = N |
+| valor | `agregar(serie, chave, ini_ant, ini − 1, uf)` |
+| var, tom | como no §10.14.8 (0% → cinza) |
+| sem dado | `ini_ant` < `de` do indicador ou da série: "—", sem var |
+
+- `sem_intervalo`: o cartão mostra "—", com `AVISO_INTERVALO_SEM_INDICADOR` no `title` do número.
+- **As 9 abas de painel** (Resumo, Faturamento, Volume, Visitas, Positivação, Itens, Markup, Preço, Inadimplência) são montadas por mês: no intervalo, cada uma mostra só `AVISO_INTERVALO_SO_RRM` (com o link para o mês do `fim`). As 3 abas RRM funcionam.
+- **Supervisor no intervalo:** como no mês (§10.14.1), o RRM é da BAP inteira, com `AVISO_FILTRO_NAO_VALE`. **Estado no intervalo:** `uf` na soma.
+- **Excel do intervalo** (§10.14.3, mesmo botão): a folha de cartões leva RÓTULO = `titulo`, VALOR = o texto do realizado, DETALHE = `"per. ant. <var> (<texto>)"`; uma folha "Por estado" com ESTADO e uma coluna por cartão (realizado). O cabeçalho diz o período `"15/10/2026 a 27/11/2026 (32 DU)"`, o filtro e o `gerado_em`. O nome do arquivo: `PAINEL_EXECUTIVO_<ABA>_<AAAA-MM-DD>_A_<AAAA-MM-DD>[_<UF>].xlsx`.
+- **Excel do mês escolhido:** o do §10.14.3, com o corpo do mês e o `montado_em` dele no cabeçalho, e `<AAAA-MM>` do mês no nome do arquivo.
+
+#### 10.14.13 Robô: montagem, cache, envio e cortes
+
+- **`tempo` dos cartões e do topo:** vêm do `montar` (modulo-farois); o robô só passa adiante.
+- **Série:** em **toda rodada** (o grupo A conta hoje), o `montar("vc_painel")` do mês atual devolve a série na chave interna `_serie_painel` (montada por `relatorios_nucleo.serie_painel(ctx, de, ate)`, uma vez, e reaproveitada no comparativo). O robô a **tira** do `vc_painel`, troca os códigos por pseudônimos (`pseudonimizar_serie`, função pura com a semente injetada no teste) e a manda como `vc_painel_serie`. O `_serie_painel` nunca vai dentro do `vc_painel` (§10.1, regra 2: chave com `_` é interna e nunca vai para a web).
+- **Histórico (M−2 a M−13):**
+  - cada mês é montado **uma vez** e guardado em `SISTEMA BAP/CACHE_WEB/painel_mes_<AAAA>_<MM>_<hash>.json` (o `<hash>` da pasta de dados e as regras de gravação inteira-ou-nada do §10.14.5), com a chave `(ano, mes, WEB_PAINEL_HIST_MARCA, versao_contrato, hash)`; **sem o dia** (mês fechado não muda; a NF lançada tarde no M−2 é a defasagem aceita, como no §10.14.5);
+  - o M−1 continua refeito 1 vez por dia (`mes_anterior`, §10.14.5); na virada do mês, o cache do M−1 de ontem vira o do M−2, sem novo `montar`;
+  - marca nova (`WEB_PAINEL_HIST_MARCA`, ex.: `"t0069-1"`) refaz todos os meses; **no máximo 1 mês do histórico novo por rodada** (≈ 5 min: 1 + 6 estados + ≈ 5 supervisores × 26 s), do mais novo ao mais velho, dentro da trava de 10 min do §10.14.5 (a trava passa a contar supervisores + mês anterior + histórico + série). O preenchimento inicial leva 12 rodadas;
+  - mês sem cache ainda: fora do `historico_meses` (a web desliga a opção, §10.14.11).
+- **Envio (formato 2):** cada mês e a série como farol à parte (§10.8.3). Mês cujo JSON não mudou desde o último lote aceito pode ir na lista `manter` (§10.8.4), desde que o `gerado_em` do lote de origem tenha até 26 h; por isso **a primeira rodada do dia manda todos**. O 404 (web que ainda não conhece o `rid`) tira só aquele farol (ADR 0003, §4.2), e o robô tira o mês do `historico_meses` do mesmo lote.
+- **Formato 1:** a série e o histórico **não vão** (a web que só fala o formato 1 não os conhece); o `tempo` dos cartões e do topo vai. Sem a série, `tempo.intervalo` não vai; sem o histórico, `historico_meses` leva só o M−1 (se houver `mes_anterior`).
+- **Tetos e cortes** (`_CORTES_FAROL_WEB`, cada farol auxiliar com o teto de 8 MB):
+  - `vc_painel_serie` acima do teto: 1. os clientes visitados (`prod.<chave>` do tipo `distintos`) viram `sem_intervalo` com `"motivo": "tamanho"`; 2. a série sai, com `AVISO_SERIE_FORA` (`{motivo}` = `pacote grande`) nos `avisos` do `vc_painel`;
+  - `vc_painel_mes_*` acima do teto: sai o `por_supervisor`/`supervisores` daquele mês (`AVISO_SUPERVISOR_FORA` nos `avisos` do mês); depois o mês sai (fora do índice, `AVISO_HISTORICO_FORA`);
+  - nada disso entra no corte do `vc_painel` (§10.14.5), que continua igual.
+- **Falha** num mês ou na série: só ele sai, com `AVISO_HISTORICO_FORA` / `AVISO_SERIE_FORA` (`{motivo}` = `falha` ou `tempo`), e o log diz só a contagem ("Histórico do Painel: 11 de 12 meses"), sem nome (§10.14.4).
+- **Simulação** (`simular_pacote_farol`): monta a série e **um** mês do histórico, sem ler nem gravar cache, e registra os tamanhos.
+
+#### 10.14.14 Validação na web (`web/app/pacotes.py`)
+
+- `tempo` do topo e de cada cartão, `historico_meses`, `vc_painel_serie` e cada `vc_painel_mes_*`: **erro numa chave nova tira só aquela chave** (ou aquele mês, ou a série), com o aviso dela (§10.7.6), nunca o `vc_painel` (a regra do §10.14.2).
+- `tempo` de cartão inválido (sem `realizado`; `projecao` em corpo fechado; `ating` fora de 0 a 1000; `comparativo` com mais de 3 itens ou `ate_data` fora do mês) = a web ignora o `tempo` **daquele corpo** (mês atual, mês anterior ou o mês do histórico) e o mostra como a T-0039, com `AVISO_TEMPO_RECUSADO` uma vez.
+- `tempo` do topo inválido (falta `hoje`, `du` ou `calendario`; `calendario` com conta de DU que não bate): o seletor fica só com Mês atual e Mês anterior, com `AVISO_TEMPO_RECUSADO`.
+- As proibições do §10.1 valem em qualquer nível. Nada de texto nas `linhas` da série.
+- **`ACEITOS`:** a web passa a aceitar `vc_painel_serie` e os `rid` que casam `^vc_painel_mes_\d{4}_\d{2}$` (no `POST /api/pacote/<lote>/farol/<rid>` e no `manter` do `fechar`). Eles **não aparecem no menu** nem na página inicial; só o Painel Executivo os lê, e o perfil que vê o `vc_painel` (§10.14) é o único que os vê.
+
+#### 10.14.15 Compatibilidade e ordem de publicação
+
+| Web | Robô | O que acontece |
+|---|---|---|
+| antiga | antigo | como hoje |
+| **nova** | antigo | o pacote antigo é válido: sem `tempo`, o cartão mostra o `valor` como hoje e o seletor só tem Mês atual e Mês anterior (T-0039); sem série, "Intervalo de datas" desligado; sem `historico_meses`, "Mês escolhido" só com o mês anterior |
+| antiga | novo | a web antiga ignora chave de topo e chave de cartão que não conhece (§10.14.2); os faróis auxiliares levam 404 e o robô só os tira do lote (ADR 0003, §4.2). **Evitar**: o robô passa a ter 13 faróis recusados por rodada no log |
+| **nova** | **novo** | tudo |
+
+1. Este contrato e a ADR 0006.
+2. **modulo-farois** (núcleo: `tempo` nos cartões e no topo, `serie_painel`, `agregar_serie`, `primeira_nota_do_mes`, calendário) e **engenheiro-dados** (marca nova, se a série pedir campo novo no bloco), juntos.
+3. **Web antes do robô** (modulo-web): validação, seletor, cartões, intervalo, Excel. A simulação usa a fixture fictícia da série.
+4. **Robô** (modulo-robo), pela rotina diária (ADR 0002).
+5. **Testes** (testes), §10.14.16.
+
+#### 10.14.16 Testes (nomes de exemplo)
+
+- **Núcleo:** `test_RN_GER_007_tempo_realizado_e_projecao_grupo_a_conta_hoje`; `test_RN_GER_007_tempo_grupo_b_sem_hoje_com_periodo`; `test_RN_GER_007_comparativo_ate_o_mesmo_du`; `test_RN_GER_007_comparativo_mes_curto_usa_mes_inteiro`; `test_RN_GER_003_positivacao_no_intervalo_liquido_positivo_uma_vez` (FT2: comprou em out e devolveu em nov não conta no intervalo out–nov); `test_RN_GER_002_pedido_devolvido_por_inteiro_sai_do_intervalo`; `test_serie_mes_inteiro_bate_com_o_cartao_do_mes` (todos os meses fechados da série); `test_primeira_nota_do_mes_none_sem_nota`; `test_calendario_du_bate_com_o_planner`; `test_tempo_no_mes_fechado_sem_projecao`.
+- **Robô:** `test_serie_sem_codigo_do_erp_nem_texto`; `test_pseudonimo_muda_a_cada_pacote`; `test_historico_um_mes_novo_por_rodada`; `test_historico_virada_do_mes_reaproveita_o_m1`; `test_historico_marca_nova_refaz`; `test_corte_serie_e_mes_do_historico`; `test_formato_1_sem_farois_auxiliares`; `test_log_historico_so_contagem`.
+- **Web:** pacote antigo válido (sem `tempo`, sem série, sem histórico); `tempo` inválido sai só dele; os 5 avisos de recusa do intervalo, na ordem do §10.14.12; `du_intervalo` com feriado, fim de semana, virada de ano e grupo B com hoje; "per. ant." fora da série = "—"; dia 1º abre em Mês anterior só sem período escolhido; mês do histórico com `rid` diferente do `ano`/`mes` recusado; faróis auxiliares fora do menu; Excel do intervalo e do mês escolhido.
+- **Paridade (testes):** `test_paridade_agregar_nucleo_e_web` (mesma fixture fictícia, 20 intervalos, os 7 tipos, com e sem `uf`); `test_paridade_formatos_nucleo_e_web` (cada `formato` em 10 valores).
+- **Número do Diretor:** o mês escolhido bate com o `vc_painel` do PC no mesmo mês; o comparativo do mês atual bate com a `agregar_serie` do mês de comparação até o `ate_data`.
 
 ## 11. Parte ação: os callables e a web v1
 
