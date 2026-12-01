@@ -908,3 +908,23 @@ body.uma-tela .painel-corpo .rrm.rrm-vazio{flex:none;grid-auto-rows:auto;align-c
   .per-bar .bc3-bt{flex:1;justify-content:center}
 }
 .rc-barras .barra .rot-b:empty{display:none}
+
+/* T-0069 (RD-0331, regra 12): Faturamento e Volume. Os blocos enchem a largura antes de descer (3 por linha, a última estica) e cada
+   caixa tem a altura do próprio conteúdo: sem área vazia dentro dela. O cabeçalho "PROJEÇÃO DO MÊS" quebra em 2 linhas no PC, e a
+   rolagem interna fica só no celular, com a 1ª coluna fixa */
+body.uma-tela .painel-corpo .graficos-fit{grid-auto-rows:auto;align-items:start;flex:none;overflow:visible}
+body.uma-tela .painel-corpo .graficos-fit>.graf{align-self:start;overflow:visible;min-height:0;max-height:none}
+body.uma-tela .painel-corpo .graficos-fit>.graf:not(.graf-tab) .gb{min-height:240px}
+@media(min-width:1101px){   /* gráfico na largura cheia; tabelas em pares (meia largura); a última, sozinha, estica */
+  body.uma-tela .painel-corpo .graficos-fit>.graf:not(.graf-tab){grid-column:1/-1}
+  body.uma-tela .painel-corpo .graficos-fit>.graf-tab{grid-column:span 3}
+  body.uma-tela .painel-corpo .graficos-fit>.graf-tab:last-child:nth-child(even){grid-column:1/-1}
+}
+.graficos-fit .tab-dados th{white-space:normal;line-height:1.2;vertical-align:bottom}
+.graficos-fit .tab-dados{width:100%}
+@media(max-width:700px){
+  .graficos-fit>.graf{overflow-x:auto}
+  .graficos-fit .tab-dados{width:max-content;min-width:100%}
+  .graficos-fit .tab-dados th,.graficos-fit .tab-dados td{white-space:nowrap;overflow-wrap:normal;word-break:normal;font-size:12px;padding:.3rem .5rem}
+  .graficos-fit .tab-dados th:first-child,.graficos-fit .tab-dados td:first-child{position:sticky;left:0;z-index:1;background:var(--cartao)}
+}
