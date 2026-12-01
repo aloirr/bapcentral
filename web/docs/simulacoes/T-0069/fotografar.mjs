@@ -11,7 +11,8 @@ const tams = [['pc', 1366, 900], ['cel', 390, 844]];
 const b = await chromium.launch({ channel: 'chromium', args: ['--lang=pt-BR'], env: { ...process.env, LANG: 'pt_BR.UTF-8' } });
 for (const [html, nome] of fotos) {
   for (const [suf, w, h] of tams) {
-    const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, locale: 'pt-BR', timezoneId: 'America/Manaus' });
+    const alto = /^0[67]/.test(nome) ? (w > 700 ? 1250 : 2200) : h;
+    const ctx = await b.newContext({ viewport: { width: w, height: alto }, deviceScaleFactor: 1, locale: 'pt-BR', timezoneId: 'America/Manaus' });
     const p = await ctx.newPage();
     await p.goto(pathToFileURL(resolve(de, html + '.html')).href);
     const larg = await p.evaluate(() => document.documentElement.scrollWidth);

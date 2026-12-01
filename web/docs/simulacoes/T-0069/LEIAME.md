@@ -6,20 +6,21 @@ Dados 100% fictícios. Refazer: `python gerar.py <pasta>` e `node fotografar.mjs
 | Arquivo (pc 1366 px / cel 390 px) | Mostra |
 |---|---|
 | `01-mes-atual-dia-comum` | Mês atual (padrão), 27/11: número principal **Realizado** R$ 1,34 mi e, abaixo, **Projeção do mês** R$ 1,48 mi |
-| `02-mes-atual-dia-1` | 01/12, antes da 1ª nota: Realizado R$ 0, aviso de uma linha com saída para novembro fechado |
+| `02-mes-atual-dia-1` | 01/12, antes da 1ª nota: só R$ 0, aviso de uma linha com saída para novembro fechado |
 | `03-mes-anterior-fechado` | Out/26: só Realizado, selo "Fechado · 22 DU", anel real ÷ meta, sem projeção |
 | `04-mes-escolhido-jul26` | Jul/26 (mês escolhido): só Realizado, "Fechado · 23 DU", comparativos jun/mai/abr |
 | `05-intervalo-seletor-aberto` | Intervalo 15/10 a 27/11 com o seletor aberto: Mês atual, Mês anterior, Mês escolhido (mês e ano), Intervalo de datas; "Aplicar" na barra do próprio bloco |
-| `06-produtividade-mes-atual`, `07-produtividade-intervalo` | Aba Produtividade: Visitas com "Proj. do mês (até 26/11)"; médias (por DU, km) sem projeção; última linha esticada |
+| `06-produtividade-mes-atual`, `07-produtividade-intervalo` | Aba Produtividade com o seletor fechado: Visitas com "Proj. do mês (até 26/11)"; médias sem projeção; última linha esticada (no celular, a página inteira) |
 
-## Como ficou
+## Como ficou (após a revisão de UX, marca e redundâncias)
 
-- **Seletor único** no cabeçalho verde, ao lado do supervisor e das filiais, no lugar do "Nov/26 | Out/26". No celular, um bloco por linha, largura toda, datas inteiras ("15/10/2026"); o painel do seletor ocupa a largura e traz o botão Aplicar no rodapé dele.
-- **Cartão:** valor = Realizado do período; legenda "Realizado"; **"Projeção do mês" só no mês atual** (2ª linha da legenda, mesma altura em todos os cartões). Mês fechado, mês escolhido e intervalo: só o realizado. O mês mora só no seletor e o selo diz "Fechado · N DU" (sem repetir).
-- **Anel:** um só. Mês atual = projeção ÷ meta; mês fechado/escolhido = real ÷ meta; intervalo = sem anel (a meta é mensal). O MTD sai: com realizado como número principal, repetiria a mesma informação.
-- **Barras por estado:** valor = realizado; % = projeção ÷ meta (mês atual) ou real ÷ meta; no intervalo, só o valor.
-- **RN-GER-007:** Faturamento, Positivação, Pedidos: projeção = real ÷ DU passados (com hoje) × DU do mês (19 de 21 DU). Visitas e demais: hoje fora, real ÷ DU fechados × DU do mês, com o período no rótulo ("até 26/11"). Médias (Visitas por DU, Km por cliente, Faturamento por DU) e Markup: sem projeção.
-- Comparativos (mês anterior, out, jul benchmark) como estão; no mês escolhido viram os 3 meses antes dele; no intervalo, um só: "per. ant." (mesma duração).
+- **Seletor único** no cabeçalho verde, ao lado do supervisor e das filiais, no lugar do "Nov/26 | Out/26". O rótulo mostra só o período ("Nov/26", "Out/26", "Jul/26", "15/10/26 a 27/11/26"), com a mesma família visual do seletor de supervisores (peso 600, chevron). No painel: linhas e campos de 44 px, linha inteira clicável, datas inteiras no celular, "Aplicar" na barra do rodapé do próprio painel.
+- **Cartão:** valor = Realizado do período. "Realizado" e "Projeção do mês" aparecem juntos, só no mês atual (nos cartões com projeção); nos demais casos fica só o número (RD-0238). A legenda das barras ("valor = realizado · % = projeção ÷ meta") sai dos cartões e vai uma vez para o ⓘ do título.
+- **Anel:** um só (projeção ÷ meta no mês atual; real ÷ meta no fechado e no mês escolhido; sem anel no intervalo e no dia 1º). O MTD sai.
+- **Comparativos** usam o REALIZADO e os mesmos fechamentos em todas as telas (out R$ 1,48 mi e set R$ 1,42 mi iguais em 01 e 03; jul 1,57 mi em 01, 03 e 04). No mês escolhido, os 3 meses antes dele. No intervalo, "per. ant." vai na linha do número principal e a faixa sai.
+- **Dia 1º (02):** até a 1ª nota, só "R$ 0" (e 0): sem anel, sem comparativos, sem barras, cartões na altura do conteúdo; o aviso aparece uma vez, na área de alertas, com link para novembro fechado.
+- **Selos e carimbo:** "Fechado · N DU" (mês fechado e mês escolhido), "32 DU" (intervalo). Mês atual: carimbo 27/11/2026 06:40 e "20 de 21 DU" (hoje conta; o Planner fictício de nov/26 não tem feriado; visitas usam 19 DU fechados, "até 26/11").
+- **RN-GER-007:** faturamento, positivação e pedidos: real ÷ DU passados com hoje × DU do mês. Visitas e demais: hoje fora, período no rótulo. Médias e markup: sem projeção.
 
 ## Decisões para o Alexandre
 
@@ -27,8 +28,7 @@ Dados 100% fictícios. Refazer: `python gerar.py <pasta>` e `node fotografar.mjs
 2. **Positivação no intervalo:** cliente com líquido > 0 no intervalo inteiro (a simulação usa isto; o cliente conta uma vez). Confirma?
 3. **Limite do intervalo:** proponho no máximo 12 meses e nunca depois de hoje (mês escolhido: do primeiro mês do histórico até o atual).
 4. **Meta no intervalo:** sem anel e sem % (a meta é mensal). Alternativa: meta proporcional aos DU do intervalo. Qual?
-5. **Dia 1º, comparativos:** com realizado R$ 0 os comparativos mostram -100% em tudo; aceitar ou esconder enquanto não houver nota?
-6. **Cabeçalho das abas Faturamento/Volume** ("REAL ... projeção do mês"): passa a "REALIZADO" + "PROJEÇÃO DO MÊS" (só mês atual), no mesmo critério.
+5. **Cabeçalho das abas Faturamento/Volume** ("REAL ... projeção do mês"): passa a "REALIZADO" + "PROJEÇÃO DO MÊS" (só mês atual), no mesmo critério.
 
 ## Dependências de dado (para o gerente abrir com modulo-robo e engenheiro-software)
 
