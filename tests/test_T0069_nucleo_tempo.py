@@ -456,12 +456,8 @@ def _cartoes(r):
 @pytest.mark.parametrize("mes", (10, 9, 8))
 @pytest.mark.parametrize("k", ("fat", "pos", "ped", "pecas", "ticket"))
 def test_RN_GER_021_9_numero_do_diretor_bate_com_o_farol_no_mes_fechado(
-        hist_intocado, mes, k, request):
+        hist_intocado, mes, k):
     # (9) o realizado do cartao do mes fechado = a soma da serie no mes
-    if (k, mes) == ("pecas", 9):
-        request.applymarker(pytest.mark.xfail(strict=True, reason=(
-            "defeito T-0069: pecas set/2026, cartao 20394.72 x serie "
-            "18719.87; recado ao modulo-farois")))
     r = rn.montar("vc_painel", RAIZ, hoje=date(2026, 11, 27),
                   params={"ANO": "2026", "MÊS": str(mes)})
     s, c = r["_serie_painel"], _cartoes(r)["res"]
