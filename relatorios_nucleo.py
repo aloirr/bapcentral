@@ -20126,8 +20126,8 @@ def pseudonimizar_serie(serie, rng) -> dict:
     Devolve outra serie (regra 6)."""
     saida = dict(serie)
     saida["indicadores"] = {}
-    espacos = {"cli": {}, "ped": {}}
-    usados = {"cli": set(), "ped": set()}
+    espacos = {"cli": {}, "ped": {}, "vis": {}}
+    usados = {"cli": set(), "ped": set(), "vis": set()}
 
     def sortear(esp, k):
         m = espacos[esp]
@@ -20149,7 +20149,7 @@ def pseudonimizar_serie(serie, rng) -> dict:
     return saida
 
 
-def serie_painel(ctx, de, ate, rng=None) -> dict:
+def serie_painel(ctx, de, ate, rng=None, ate_b=None) -> dict:
     """§10.14.10: a serie diaria somavel por estado (filial da nota), so dos
     itens de venda/devolucao (sem internos e sem a conta 000040). Ids de
     cliente e pedido saem pseudonimos (rng; padrao secrets.SystemRandom),
@@ -20198,6 +20198,27 @@ def serie_painel(ctx, de, ate, rng=None) -> dict:
         return [[k[0], k[1], k[2], round(v, 2)]
                 for k, v in sorted(m.items(), key=lambda kv: kv[0][:2]
                                    + (str(kv[0][2]),))]
+    # grupo B: visitas e clientes visitados (Farol de Visita), sem hoje.
+    # Os ids da rota sao SHA-256 sem sal (reversiveis): vao so pelo sorteio
+    # do pacote (espaco "vis"), nunca como saem do visitas_nucleo.
+    vis_l, vis_c = [], []
+    visitas_ok = False
+    try:
+        import visitas_nucleo as vn                     # noqa: PLC0415
+        regs = com_cadastro_como_visita(ctx, vn.registros(ctx.raiz))
+        clis = vn.clientes_do_espelho(ctx.raiz, de, ate, regs)
+        acc, vis_ids = defaultdict(int), set()
+        for ln in vn.visitas_por_dia(regs, clis, de, ate, ctx.hoje,
+                                     uf_do_nome_da_filial):
+            k = ((ln["dia"] - de).days, pos_uf.get(ln["uf"], 4))
+            acc[k] += ln["visitas"]
+            vis_ids.update(k + (i,) for i in ln["ids"])
+        vis_l = [[k[0], k[1], v] for k, v in sorted(acc.items())]
+        vis_c = [list(x) for x in sorted(vis_ids)]
+        visitas_ok = True
+    except Exception:                                   # noqa: BLE001
+        visitas_ok = False                  # sem visitas: o cartao cai
+
     def razao(m):
         return [[k[0], k[1], round(a, 2), round(b, 2)]
                 for k, (a, b) in sorted(m.items())]
@@ -20225,6 +20246,19 @@ def serie_painel(ctx, de, ate, rng=None) -> dict:
         # diverge da razao dos itens); fora do intervalo ate conciliar
         "res.desc": {"titulo": "Desconto comercial",
                      "tipo": "sem_intervalo", "motivo": "mensal"},
+        **({"prod.vis": {"titulo": "Visitas", "tipo": "soma", "grupo": "B",
+                         "formato": "inteiro", "linhas": vis_l},
+            "prod.visitados": {"titulo": "Clientes visitados",
+                               "tipo": "distintos", "grupo": "B",
+                               "formato": "inteiro", "_ids": "vis",
+                               "linhas": vis_c},
+            "prod.convv": {"titulo": "% Conversão nos visitados",
+                           "tipo": "sem_intervalo", "motivo": "mensal"},
+            "prod.prim": {"titulo": "% 1ª visita",
+                          "tipo": "sem_intervalo", "motivo": "mensal"},
+            "du.vis": {"titulo": "Visitas por DU", "tipo": "por_du",
+                       "base": "prod.vis", "grupo": "B",
+                       "formato": "decimal1"}} if visitas_ok else {}),
         "res.inad": {"titulo": "Inadimplência", "tipo": "sem_intervalo",
                      "motivo": "foto"},
         "res.top30": {"titulo": "TOP 30 que comprou",
@@ -20245,7 +20279,7 @@ def serie_painel(ctx, de, ate, rng=None) -> dict:
     serie = {"titulo": "Painel Executivo · série diária",
              "versao_serie": SERIE_VERSAO, "ano": ate.year, "mes": ate.month,
              "de": de.isoformat(), "ate": ate.isoformat(),
-             "ate_b": (ate - timedelta(days=1)).isoformat(),
+             "ate_b": (ate_b or (ate - timedelta(days=1))).isoformat(),
              "ufs": ufs, "indicadores": ind}
     return pseudonimizar_serie(serie, rng)
 
