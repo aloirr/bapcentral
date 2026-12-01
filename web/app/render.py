@@ -99,6 +99,38 @@ def rotular_tabelas(tela_f: dict | None, mes_atual: bool = True) -> None:
             c["nome"] = troca.get(c["nome"], c["nome"])
 
 
+# FT6: o cabeçalho das abas Faturamento e Volume usa o número do cartão do Resultado (um número só por indicador)
+PAINEL_CARTAO = {"faturamento": "fat", "volume": "pecas"}
+ROTULO_CAB_REALIZADO = "REALIZADO"
+ROTULO_CAB_PROJECAO = "PROJEÇÃO DO MÊS"
+
+
+def cabecalho_ft6(tela_f: dict | None, corpo: dict, aba: str, uf: str | None, mes_atual: bool) -> None:
+    """FT6: "REALIZADO" (e, só no mês atual, "PROJEÇÃO DO MÊS") no lugar do "Real ... projeção do mês" do cabeçalho, com os
+    números do `tempo` do cartão do Resultado (BAP ou estado): o mesmo indicador tem um número só. Sem o cartão, fica como veio."""
+    chave = PAINEL_CARTAO.get(aba)
+    if not chave or not tela_f:
+        return
+    res = (corpo.get("abas") or {}).get("resultado") or {}
+    try:
+        cards = (((res.get("recortes") or {}).get("uf") or {}).get(uf, {}).get("cartoes") if uf
+                 else res["painel"]["blocos"][0]["dados"].get("res")) or []
+    except (KeyError, IndexError, TypeError):
+        return
+    t = next((c.get("tempo") for c in cards if isinstance(c, dict) and c.get("chave") == chave and isinstance(c.get("tempo"), dict)), None)
+    if not t:
+        return
+    novo = []
+    for k in tela_f["kpis"]:
+        if k["rot"].strip().lower() != "real":
+            novo.append(k)
+            continue
+        novo.append({**k, "rot": ROTULO_CAB_REALIZADO, "valor": t["realizado"]["texto"], "detalhe": ""})
+        if mes_atual and t.get("projecao"):
+            novo.append({**k, "rot": ROTULO_CAB_PROJECAO, "valor": t["projecao"]["texto"], "detalhe": ""})
+    tela_f["kpis"] = novo
+
+
 def _faixa_tempo(comp) -> list[dict]:
     """O comparativo do `tempo` na forma da faixa. Variação que arredonda para 0 fica em cinza (tom vazio, classe neutro)."""
     out = []

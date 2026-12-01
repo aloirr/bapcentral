@@ -28,15 +28,16 @@ CARTOES = (
     ("fat", "res", "Faturamento líquido", "moeda_compacta", 1_480_000.0, 1_500_000.0, True, "A"),
     ("pos", "res", "Positivação", "inteiro", 158.0, 163.0, True, "A"),
     ("ped", "res", "Pedidos faturados", "inteiro", 171.0, None, True, "A"),
+    ("pecas", "res", "Peças vendidas", "inteiro", 9800.0, None, True, "A"),             # o "Volume" é em unidades
     ("vis", "prod", "Visitas", "inteiro", 437.0, 440.0, True, "B"),
     ("vdu", "prod", "Visitas por dia útil", "decimal1", 19.9, None, False, "B"),
     ("cli", "prod", "Clientes visitados", "inteiro", 220.0, None, False, "B"),
     ("km", "prod", "Km por cliente", "decimal1", 14.3, None, False, "B"),
     ("fdu", "du", "Faturamento por DU", "moeda_compacta", 67_000.0, None, False, "A"),
 )
-MTD = {"fat": 1_340_000.0, "pos": 149.0, "ped": 163.0, "vis": 366.0, "cli": 214.0, "km": 14.2}      # nov/26 até 27/11 (grupo B até 26/11)
-SOMAS = ("fat", "pos", "ped", "vis", "cli")                                                      # os que comparam MTD × MTD no mês atual
-CHAVES = {"res": ["fat", "pos", "ped"], "prod": ["vis", "vdu", "cli", "km"], "du": ["fdu"]}
+MTD = {"fat": 1_340_000.0, "pos": 149.0, "ped": 163.0, "pecas": 8940.0, "vis": 366.0, "cli": 214.0, "km": 14.2}      # nov/26 até 27/11 (grupo B até 26/11)
+SOMAS = ("fat", "pos", "ped", "pecas", "vis", "cli")                                                      # os que comparam MTD × MTD no mês atual
+CHAVES = {"res": ["fat", "pos", "ped", "pecas"], "prod": ["vis", "vdu", "cli", "km"], "du": ["fdu"]}
 
 
 def calendario(feriados: dict | None = None, ate: date = HOJE) -> dict:
@@ -77,11 +78,11 @@ def _nth_du(ano: int, mes: int, n: int) -> date:
 
 
 def comp_meses(mes: int) -> list[int]:
-    """Os 3 meses do comparativo: M−1, M−2 e M−3; julho é o benchmark ("jul (bench.)") e entra no lugar do 3º depois de julho."""
-    ms = [((mes - i - 2) % 12) + 1 for i in range(3)]
-    if mes > 7 and 7 not in ms:
-        ms[2] = 7
-    return ms
+    """Os 3 meses do comparativo, o benchmark por último: depois de julho, M−1 e M−2 (sem julho) e "jul (bench.)"; até julho, M−1 a M−3."""
+    antes = [((mes - i - 2) % 12) + 1 for i in range(4)]
+    if mes > 7:
+        return [m for m in antes if m != 7][:2] + [7]
+    return antes[:3]
 
 
 def _rot(m: int) -> str:
@@ -193,13 +194,15 @@ def _cartoes_de(corpo: dict):
 # ------------------------------------------------------------------ série diária (ids inteiros, 32 DU ≈ R$ 2,2 mi)
 def serie() -> dict:
     dias = (HOJE - DE).days
-    ind: dict = {k: {"linhas": []} for k in ("res.fat", "res.pos", "res.ped", "prod.vis", "prod.cli", "prod.km")}
+    ind: dict = {k: {"linhas": []} for k in ("res.fat", "res.pecas", "res.pos", "res.ped", "prod.vis", "prod.cli", "prod.km")}
     for n in range(dias + 1):
         d = DE + timedelta(days=n)
         if d.weekday() >= 5:
             continue
         for u, sh in enumerate(SHARE.values()):
-            ind["res.fat"]["linhas"].append([n, u, round(70_000 * sh + (n % 7) * 100, 2)])
+            tend = 0.85 + 0.15 * n / dias                                      # o período anterior vende menos: o "per. ant." difere do período
+            ind["res.fat"]["linhas"].append([n, u, round(70_000 * sh * tend + (n % 7) * 100, 2)])
+            ind["res.pecas"]["linhas"].append([n, u, round(450 * sh * 2 * tend)])
             ind["prod.vis"]["linhas"].append([n, u, (9, 7, 4)[u]])
             ind["prod.km"]["linhas"].append([n, u, 12.0 + u, 1.0])
         for j in range(6):
@@ -212,6 +215,7 @@ def serie() -> dict:
     ind["res.pos"]["linhas"] += [[d_ant, 0, 9999, 1000.0], [d_ant + 40, 0, 9999, -1000.0]]        # cliente 9999: compra em out, devolve em nov
     meta = lambda t, g, f, **k: {"titulo": t, "tipo": k.pop("tipo"), "grupo": g, "formato": f, **k}
     ind["res.fat"].update(meta("Faturamento líquido", "A", "moeda_compacta", tipo="soma"))
+    ind["res.pecas"].update(meta("Peças vendidas", "A", "inteiro", tipo="soma"))
     ind["res.pos"].update(meta("Positivação", "A", "inteiro", tipo="distintos_positivos"))
     ind["res.ped"].update(meta("Pedidos faturados", "A", "inteiro", tipo="distintos_positivos"))
     ind["prod.vis"].update(meta("Visitas", "B", "inteiro", tipo="soma"))
@@ -240,6 +244,7 @@ def mes_historico(ano: int, mes: int) -> dict:
     c = deepcopy(pacote39()["relatorios"]["vc_painel"]["mes_anterior"])
     c.update(ano=ano, mes=mes, rotulo=f"{ROT[mes - 1]}/{ano}", montado_em="2026-11-02T06:45:00-04:00",
              titulo=f"Painel Executivo · {ROT[mes - 1]}/{ano}", abas=abas_do_mes(ano, mes, False))
+    _com_ma(c["paineis"])
     return c
 
 
@@ -258,12 +263,26 @@ def _com_projecao(paineis: dict) -> None:
                 b["total"].insert(i, round(b["total"][i - 1] * 21 / 20, 1))
 
 
+def _com_ma(paineis: dict) -> None:
+    """As filiais são sempre AM, MA e PA: o MA entra em todo painel que tem recortes por estado (o do PA, com outro valor)."""
+    for pn in paineis.values():
+        rec = pn.get("recortes")
+        if rec and "PA" in rec and "MA" not in rec:
+            ma = deepcopy(rec["PA"])
+            for k in ma.get("kpis") or []:
+                if k.get("rotulo") == "Real":
+                    k["valor"] = "R$ 118 mil"
+            rec["MA"] = ma
+
+
 def pacote69(primeira_nota="2026-11-03", historico_ok=True) -> dict:
     p = pacote39()
     p["gerado_em"] = "2026-11-27T06:40:00-04:00"                 # o carimbo da tela: 27/11/2026 06:40, 20 de 21 DU
     rel = p["relatorios"]["vc_painel"]
     rel["abas"] = abas_do_mes(2026, 11, True)
     _com_projecao(rel["paineis"])
+    _com_ma(rel["paineis"])
+    _com_ma(rel["mes_anterior"]["paineis"])
     rel["mes_anterior"].update(abas=abas_do_mes(2026, 10, False), montado_em="2026-11-27T06:12:00-04:00")
     rel["tempo"] = tempo_topo(primeira_nota)
     if historico_ok:

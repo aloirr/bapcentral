@@ -394,8 +394,8 @@ def test_RN_GER_007_T0069_projecao_do_grupo_a_usa_os_du_com_hoje(com_tempo):
 @pytest.mark.parametrize("url,esperado", [
     ("/painel?aba=resultado", ["out", "set", "jul (bench.)"]),
     ("/painel?aba=resultado&mes=ant", ["set", "ago", "jul (bench.)"]),
-    ("/painel?aba=resultado&periodo=mes&m=2026-09", ["ago", "jul (bench.)", "jun"]),
-    ("/painel?aba=resultado&periodo=mes&m=2026-08", ["jul (bench.)", "jun", "mai"]),
+    ("/painel?aba=resultado&periodo=mes&m=2026-09", ["ago", "jun", "jul (bench.)"]),
+    ("/painel?aba=resultado&periodo=mes&m=2026-08", ["jun", "mai", "jul (bench.)"]),
 ])
 def test_T0069_rotulos_do_comparativo_acompanham_o_mes_mostrado(com_tempo, url, esperado):
     c = _corpo(com_tempo.get(url).text)
@@ -429,3 +429,36 @@ def test_T0069_aba_rrm_sem_recortes_mostra_as_filiais_desligadas(admin):
 def test_T0069_faixa_vazia_so_quando_algum_cartao_tem_comparativo(com_tempo):
     c = _corpo(com_tempo.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
     assert 'class="rc-faixa vazia"' not in c and 'class="rc-faixa"' not in c
+
+
+@pytest.mark.parametrize("aba,chave", [("faturamento", "fat"), ("volume", "pecas")])
+def test_RN_GER_021_T0069_cabecalho_das_abas_tem_o_mesmo_numero_do_cartao_do_resultado(com_tempo, aba, chave):
+    """FT6 + número do Diretor = farol: o cabeçalho de Faturamento/Volume é o realizado e a projeção do cartão do Resultado."""
+    import json
+    corpo = json.loads(__import__("app.pacotes", fromlist=["x"]).json_compacto(pacote69_completo()["relatorios"]["vc_painel"]))
+    card = next(c for c in corpo["abas"]["resultado"]["painel"]["blocos"][0]["dados"]["res"] if c["chave"] == chave)
+    real, proj = card["tempo"]["realizado"]["texto"], card["tempo"]["projecao"]["texto"]
+    h = com_tempo.get(f"/painel?aba={aba}").text
+    cab = h.split('<div class="bc3-ks">')[1].split("</header>")[0]
+    assert f"<small>REALIZADO</small><b>{real}</b>" in cab and f"<small>PROJEÇÃO DO MÊS</small><b>{proj}</b>" in cab
+    assert "projeção do mês" not in cab and "real do mês" not in cab
+    ant = com_tempo.get(f"/painel?aba={aba}&mes=ant").text.split('<div class="bc3-ks">')[1].split("</header>")[0]
+    assert "<small>REALIZADO</small>" in ant and "PROJEÇÃO" not in ant and "real do mês" not in ant and "<small>REAL</small>" not in ant
+
+
+def test_T0069_filiais_das_abas_faturamento_e_volume_sao_bap_am_ma_pa(com_tempo):
+    for aba in ("faturamento", "volume"):
+        for extra in ("", "&mes=ant", "&periodo=mes&m=2026-09"):
+            nav = re.search(r'<nav class="bc3-uf"[^>]*aria-label="Filtro por estado".*?</nav>', com_tempo.get(f"/painel?aba={aba}{extra}").text, re.S).group(0)
+            assert all(u in nav for u in ("BAP", "AM", "MA", "PA"))
+
+
+def test_T0069_selo_do_intervalo_e_o_mesmo_do_fechado(com_tempo):
+    h = com_tempo.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+    assert '<span class="bc3-selo ok" title="Intervalo de datas">32 DU</span>' in h
+
+
+def test_T0069_periodo_anterior_difere_do_periodo_e_volume_e_em_unidades(com_tempo):
+    c = _corpo(com_tempo.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
+    assert len(re.findall(r'per\. ant\.</span> <b class="t-(?:ok|alerta)">[+−]\d+%', c)) >= 3          # faturamento, peças, pedidos... mudam
+    assert "PEÇAS VENDIDAS" in c and "R$" not in c.split("PEÇAS VENDIDAS")[1].split("</article>")[0]
