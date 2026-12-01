@@ -13,11 +13,22 @@
     {# T-0039: mês, supervisor e estado juntos, no lugar dos filtros de antes. Exclusivos nos dois sentidos: com supervisor o estado some;
        com estado o supervisor fica neutro e desligado #}
     <div class="bc3-filtros">
-      {% if vi and vi.tem_mes %}<nav class="bc3-uf" aria-label="Mês">
-        <a href="{{ purl(mes='', sup=vi.sup_i_atual) }}" class="{{ 'on' if not vi.fechado }}">{{ vi.mes_atual_rot }}</a><a href="{{ purl(mes='ant', sup=vi.sup_i_ant) }}" class="{{ 'on' if vi.fechado }}">{{ vi.mes_ant_rot }}</a>
-      </nav>{% endif %}
+      {% if vi and vi.sel and (vi.sel.tem_ant or vi.sel.tem_tempo) %}{% set sl = vi.sel %}
+      {# T-0069: um seletor de período só (FT1 a FT5): Mês atual, Mês anterior, Mês escolhido e Intervalo de datas; "Aplicar" na barra do próprio bloco #}
+      <details class="per-sel"><summary aria-label="Período"><b>{{ sl.txt }}</b></summary>
+      <form class="per-pop" method="get" action="/painel"><input type="hidden" name="aba" value="{{ aba }}">{% if uf %}<input type="hidden" name="uf" value="{{ uf }}">{% endif %}
+        <label class="per-op{{ ' on' if sl.modo == 'atual' }}"><input type="radio" name="periodo" value="atual"{{ ' checked' if sl.modo == 'atual' }}><span class="per-nome">Mês atual</span><small>{{ sl.atual_rot }}</small></label>
+        {% if sl.tem_ant %}<label class="per-op{{ ' on' if sl.modo == 'ant' }}"><input type="radio" name="periodo" value="ant"{{ ' checked' if sl.modo == 'ant' }}><span class="per-nome">Mês anterior</span><small>{{ sl.ant_rot }}</small></label>{% endif %}
+        {% if sl.tem_tempo %}
+        <label class="per-op{{ ' on' if sl.modo == 'mes' }}{{ ' off' if not sl.tem_mes }}"{% if not sl.tem_mes %} title="{{ sl.indisp }}"{% endif %}><input type="radio" name="periodo" value="mes"{{ ' checked' if sl.modo == 'mes' }}{{ ' disabled' if not sl.tem_mes }}><span class="per-nome">Mês escolhido</span>
+          <span class="per-campos"><select name="mm" aria-label="Mês"{{ ' disabled' if not sl.tem_mes }}>{% for x in sl.meses %}<option value="{{ x.n }}"{{ ' selected' if x.n == sl.mes_sel }}>{{ x.nome }}</option>{% endfor %}</select><select name="aa" aria-label="Ano"{{ ' disabled' if not sl.tem_mes }}>{% for y in sl.anos %}<option{{ ' selected' if y == sl.ano_sel }}>{{ y }}</option>{% endfor %}</select></span></label>
+        <label class="per-op{{ ' on' if sl.modo == 'intervalo' }}{{ ' off' if not sl.tem_int }}"{% if not sl.tem_int %} title="{{ sl.indisp }}"{% endif %}><input type="radio" name="periodo" value="intervalo"{{ ' checked' if sl.modo == 'intervalo' }}{{ ' disabled' if not sl.tem_int }}><span class="per-nome">Intervalo de datas</span>
+          <span class="per-campos"><input type="date" name="de" aria-label="De" value="{{ sl.de }}" min="{{ sl.min }}" max="{{ sl.max }}"{{ ' disabled' if not sl.tem_int }}><input type="date" name="ate" aria-label="Até" value="{{ sl.ate }}" min="{{ sl.min }}" max="{{ sl.max }}"{{ ' disabled' if not sl.tem_int }}></span></label>
+        {% endif %}
+        <div class="per-bar"><button type="submit" class="bt-principal bc3-bt">Aplicar</button></div>
+      </form></details>{% endif %}
       {% if vi and vi.sups %}<form method="get" action="/painel" class="bc3-sel{{ ' off' if uf }}">
-        <input type="hidden" name="aba" value="{{ aba }}">{% if vi.mes %}<input type="hidden" name="mes" value="{{ vi.mes }}">{% endif %}
+        <input type="hidden" name="aba" value="{{ aba }}">{% for k, v in (vi.pq or {}).items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
         <select name="sup" data-auto aria-label="Supervisor"{{ ' disabled title="Com estado escolhido, o supervisor fica desligado"'|safe if uf }}><option value="">Todos os supervisores</option>{% if not uf %}{% for s in vi.sups %}<option value="{{ loop.index0 }}"{{ ' selected' if s == vi.sup }}>{{ s }}</option>{% endfor %}{% endif %}</select>
         <noscript><button type="submit" class="bc3-bt">Aplicar</button></noscript>
       </form>{% endif %}

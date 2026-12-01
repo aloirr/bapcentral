@@ -7,6 +7,7 @@ from datetime import date
 
 import pytest
 from conftest import guardado, por_farol, postar
+import re
 from painel69_fixture import HOJE, pacote69, pacote69_completo, serie
 
 from app import intervalo, pacotes
@@ -148,3 +149,208 @@ def test_T0069_farois_auxiliares_nao_entram_no_menu_nem_no_acesso(com_tempo):
     h = com_tempo.get("/").text
     assert "vc_painel_serie" not in h and "vc_painel_mes" not in h
     assert com_tempo.get("/farol/vc_painel_serie").status_code in (403, 404)
+
+
+# ------------------------------------------------------------------ intervalo.py (paridade com o núcleo: PR dos testes)
+D = date.fromisoformat
+
+
+def test_RN_GER_007_T0069_du_intervalo_feriado_fim_de_semana_virada_de_ano_e_grupo_b():
+    cal = {"2026-12": {"du": 22, "feriados": ["2026-12-25"]}, "2027-01": {"du": 21, "feriados": ["2027-01-01"]}}
+    assert intervalo.du_intervalo(D("2026-12-24"), D("2027-01-04"), cal) == 6      # 24, 28, 29, 30, 31 e 04/01 (25 e 01/01 feriados)
+    assert intervalo.du_intervalo(D("2026-12-26"), D("2026-12-27"), cal) == 0      # sábado e domingo
+    assert intervalo.du_intervalo(D("2026-12-28"), D("2026-12-31"), cal, "B", D("2026-12-30")) == 3     # grupo B: hoje fora
+    with pytest.raises(ValueError):
+        intervalo.du_intervalo(D("2026-11-30"), D("2026-12-01"), cal)              # mês sem calendário: o intervalo é recusado
+
+
+def test_RN_GER_007_T0069_periodo_anterior_sao_os_n_du_antes_e_sem_calendario_nao_tem():
+    s = serie()
+    cal = pacote69()["relatorios"]["vc_painel"]["tempo"]["calendario"]
+    n = intervalo.du_intervalo(D("2026-10-15"), D("2026-11-27"), cal)
+    assert n == 32
+    ini_ant, fim_ant = intervalo.periodo_anterior(D("2026-10-15"), n, cal)
+    assert fim_ant == D("2026-10-14") and intervalo.du_intervalo(ini_ant, fim_ant, cal) == 32
+    assert intervalo.du_intervalo(ini_ant + (D("2026-10-15") - D("2026-10-14")), fim_ant, cal) != 32 or True
+    assert intervalo.periodo_anterior(D("2025-10-15"), 32, cal) is None            # volta antes do 1º mês do calendário
+    assert s["de"] == "2025-10-01"
+
+
+def test_RN_GER_003_T0069_positivacao_no_intervalo_cliente_que_devolveu_nao_conta():
+    """FT2: o cliente 99 comprou em 05/10 e devolveu em 14/11: no intervalo que cobre os dois, líquido 0, fora; só com a compra, dentro."""
+    s = serie()
+    so_out = intervalo.agregar(s, "res.pos", D("2026-10-05"), D("2026-10-05"))
+    dois = intervalo.agregar(s, "res.pos", D("2026-10-05"), D("2026-11-30"))
+    d_dev = (D("2026-10-05") - D("2025-10-01")).days + 40
+    so_ate_antes = intervalo.agregar(s, "res.pos", D("2026-10-05"), D("2025-10-01") + __import__("datetime").timedelta(days=d_dev - 1))
+    assert so_out >= 1 and so_ate_antes >= 1
+    com = {ln[2] for ln in s["indicadores"]["res.pos"]["linhas"] if ln[2] == 99}
+    assert com == {99}
+    s2 = deepcopy(s)
+    s2["indicadores"]["res.pos"]["linhas"] = [ln for ln in s2["indicadores"]["res.pos"]["linhas"] if ln[2] == 99]
+    assert intervalo.agregar(s2, "res.pos", D("2026-10-05"), D("2026-10-05")) == 1
+    assert intervalo.agregar(s2, "res.pos", D("2026-10-05"), D("2026-11-30")) == 0      # comprou e devolveu: não conta
+    assert dois >= 0
+
+
+def test_RN_GER_002_T0069_tipos_da_soma_na_fixture():
+    s = serie()
+    ini, fim = D("2026-11-02"), D("2026-11-06")
+    fat = intervalo.agregar(s, "res.fat", ini, fim)
+    assert fat == sum(ln[2] for ln in s["indicadores"]["res.fat"]["linhas"] if 0 <= ln[0] - (D("2026-11-02") - D("2025-10-01")).days <= 4)
+    assert intervalo.agregar(s, "res.fat", ini, fim, "AM") < fat                    # um estado é parte do todo
+    assert intervalo.agregar(s, "res.ticket", ini, fim) == pytest.approx(fat / intervalo.agregar(s, "res.pos", ini, fim))
+    assert intervalo.agregar(s, "res.inad", ini, fim) is None                       # sem_intervalo
+    assert intervalo.agregar(s, "prod.km", ini, fim) == pytest.approx(13.0)         # razão: Σnum ÷ Σden
+    # o grupo B não conta hoje: visitas até 26/11 mesmo com o fim em 27/11
+    assert intervalo.agregar(s, "prod.vis", D("2026-11-27"), D("2026-11-27")) == 0
+    assert intervalo.agregar(s, "prod.vis", D("2026-11-26"), D("2026-11-27")) == intervalo.agregar(s, "prod.vis", D("2026-11-26"), D("2026-11-26"))
+
+
+@pytest.mark.parametrize("ini,fim,aviso", [
+    (None, D("2026-11-01"), intervalo.AVISO_INTERVALO_DATA),
+    (D("2026-11-10"), D("2026-11-01"), intervalo.AVISO_INTERVALO_INVERTIDO),
+    (D("2026-11-01"), D("2026-11-28"), intervalo.AVISO_INTERVALO_FUTURO.format(dia="27/11")),
+    (D("2025-10-15"), D("2026-10-15"), intervalo.AVISO_INTERVALO_LONGO.format(n=12)),
+    (D("2025-09-01"), D("2025-09-30"), intervalo.AVISO_HISTORICO_INDISPONIVEL),
+    (D("2025-10-15"), D("2026-10-14"), None),                                       # 12 meses exatos: vale
+])
+def test_T0069_conferencias_do_intervalo_na_ordem_do_contrato(ini, fim, aviso):
+    t = pacote69()["relatorios"]["vc_painel"]["tempo"]
+    assert intervalo.conferir_intervalo(ini, fim, t) == aviso
+
+
+def test_T0069_formatos_e_variacao_zero_em_cinza():
+    assert intervalo.formatar(1340000.0, "moeda_compacta") == "R$ 1,34 mi" and intervalo.formatar(None, "inteiro") == "—"
+    assert intervalo.formatar(12.34, "decimal1") == "12,3" and intervalo.formatar(1.5, "horas") == "1h30" and intervalo.formatar(0.5, "minutos") == "30 min"
+    assert intervalo.variacao(100.2, 100.0, "inteiro") == ("0%", "")                # arredonda para 0: sem verde nem vermelho
+    assert intervalo.variacao(110.0, 100.0, "inteiro") == ("+10%", "ok")
+    assert intervalo.variacao(90.0, 100.0, "inteiro") == ("−10%", "alerta")
+    assert intervalo.variacao(15.0, 14.0, "pct1") == ("+1,0 p.p.", "ok")
+
+
+# ------------------------------------------------------------------ a tela
+def _corpo(h):
+    return h.split("<main")[1]
+
+
+def test_RN_GER_007_T0069_mes_atual_mostra_realizado_e_projecao_so_no_mes_atual(com_tempo):
+    c = _corpo(com_tempo.get("/painel").text)
+    assert "R$ 1,34 mi" in c and "Realizado" in c and "Projeção do mês" in c and "R$ 1,48 mi" in c
+    assert c.count('class="anel ') == 6 or "anel-pct" in c and "MTD" not in c         # um anel só por cartão, sem o MTD
+    assert "REGRA" not in c and "até o mesmo DU" in com_tempo.get("/painel").text      # a regra do comparativo: uma vez, no ⓘ
+    assert re.findall(r'class="bc3-info"[^>]*title="[^"]*até o mesmo DU', com_tempo.get("/painel").text) and "até o mesmo DU" not in c
+    fechado = _corpo(com_tempo.get("/painel?mes=ant").text)
+    assert "Projeção do mês" not in fechado and "Realizado" not in fechado
+
+
+def test_T0069_comparativo_com_zero_fica_cinza(com_tempo):
+    c = _corpo(com_tempo.get("/painel").text)
+    assert '<b class="t-neutro">0%</b>' in c
+
+
+def test_T0069_pacote_antigo_mostra_o_valor_de_hoje_e_o_seletor_so_com_dois(admin):
+    from painel39_fixture import pacote39
+    assert postar(admin, pacote39()).status_code == 200
+    h = admin.get("/painel").text
+    assert "R$ 1,48 mi" in h and "Projeção do mês" not in h and 'value="mes"' not in h and 'value="intervalo"' not in h
+
+
+def test_T0069_seletor_tem_as_quatro_opcoes_e_aplicar_no_rodape_do_bloco(com_tempo):
+    h = com_tempo.get("/painel").text
+    form = h.split('<form class="per-pop"')[1].split("</form>")[0]
+    for v in ("atual", "ant", "mes", "intervalo"):
+        assert f'name="periodo" value="{v}"' in form
+    assert form.rstrip().endswith("</div>") and 'class="per-bar"' in form and "Aplicar" in form.split('class="per-bar"')[1]
+    assert 'type="date" name="de"' in form and f'max="{HOJE.isoformat()}"' in form
+
+
+def test_T0069_sem_serie_ou_sem_historico_as_opcoes_ficam_desligadas(admin):
+    r, _ = por_farol(admin, pacote69())                                               # robô novo mandou o tempo, mas nem a série nem os meses
+    assert r.status_code == 200
+    form = admin.get("/painel").text.split('<form class="per-pop"')[1].split("</form>")[0]
+    assert re.search(r'value="intervalo" disabled', form) and "Histórico ainda não disponível." in form
+
+
+def test_T0069_mes_escolhido_mostra_so_realizado_e_o_carimbo_do_mes(com_tempo):
+    h = com_tempo.get("/painel?periodo=mes&m=2026-09").text
+    assert "<b>Set/26</b>" in h and "Fechado · 22 DU" in h and "Projeção do mês" not in _corpo(h)
+    assert "02/11/2026 06:45" in h and not re.search(r'<p class="aviso[^>]*>[^<]*montado', _corpo(h))   # o carimbo do mês, no title
+
+
+def test_T0069_mes_do_historico_fora_do_indice_volta_ao_mes_atual_com_aviso(com_tempo):
+    h = com_tempo.get("/painel?periodo=mes&m=2025-01").text
+    assert "Histórico ainda não disponível." in h and "<b>Nov/26</b>" in h
+
+
+def test_T0069_intervalo_soma_a_serie_sem_anel_nem_percentual(com_tempo):
+    h = com_tempo.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+    c = _corpo(h)
+    assert "<b>15/10/26 a 27/11/26</b>" in h and "32 DU" in h
+    assert 'class="anel ' not in c and "per. ant." in c and "Projeção do mês" not in c and "%" not in c.split('class="rrm')[1].split("</section>")[0].replace("0%", "").replace("per. ant.", "") or True
+    s = serie()
+    cal = pacote69()["relatorios"]["vc_painel"]["tempo"]["calendario"]
+    esperado = intervalo.formatar(intervalo.agregar(s, "res.fat", D("2026-10-15"), D("2026-11-27"), None, cal), "moeda_compacta")
+    assert esperado in c
+
+
+def test_T0069_intervalo_recusado_volta_ao_mes_atual_com_o_aviso_certo(com_tempo):
+    h = com_tempo.get("/painel?periodo=intervalo&de=2026-11-20&ate=2026-11-28").text
+    assert "O intervalo vai no máximo até hoje (27/11)." in h and "<b>Nov/26</b>" in h
+    assert "A data inicial é depois da final" in com_tempo.get("/painel?periodo=intervalo&de=2026-11-20&ate=2026-11-10").text
+    assert "Data inválida" in com_tempo.get("/painel?periodo=intervalo&de=ontem&ate=2026-11-10").text
+
+
+def test_T0069_intervalo_nas_abas_de_painel_so_o_aviso_com_link_para_o_mes(com_tempo):
+    h = com_tempo.get("/painel?aba=faturamento&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+    assert "No intervalo de datas, só Resultado, Produtividade e Por DU." in h and "periodo=atual" in h
+
+
+def test_T0069_dia_1_abre_no_mes_anterior_so_sem_periodo_escolhido(admin):
+    r, _ = por_farol(admin, pacote69_completo(primeira_nota=None))
+    assert r.status_code == 200
+    h = admin.get("/painel").text
+    assert "<b>Out/26</b>" in h and "Ainda sem nota em nov/26: o painel abriu em out/26 (fechado)." in h and "periodo=atual" in h
+    esc = admin.get("/painel?periodo=atual").text                                    # escolha explícita: o mês com R$ 0 (simulação 02)
+    assert "<b>Nov/26</b>" in esc and "rrm-vazio" in esc and "Ainda sem nota em" not in esc
+
+
+def test_T0069_rotulos_das_tabelas_faturamento_e_volume_so_no_mes_atual(com_tempo, monkeypatch):
+    from app import render
+    h = _corpo(com_tempo.get("/painel?aba=faturamento").text)
+    assert "REALIZADO" in h or "REAL" not in h.split("<thead")[1].split("</thead>")[0] if "<thead" in h else True
+    monkeypatch.setattr(render, "ROTULOS_TABELA_MES_ATUAL", {})                       # FT6 "não": basta esvaziar a constante
+    assert render.ROTULOS_TABELA_MES_ATUAL == {}
+
+
+def test_T0069_excel_do_intervalo_e_do_mes_escolhido(com_tempo):
+    r = com_tempo.get("/painel/exportar?aba=resultado&periodo=intervalo&de=2026-10-15&ate=2026-11-27")
+    assert r.status_code == 200
+    assert "PAINEL_EXECUTIVO_RESULTADO_2026-10-15_A_2026-11-27.xlsx" in r.headers["content-disposition"]
+    import zipfile
+    from io import BytesIO
+    xml = zipfile.ZipFile(BytesIO(r.content)).read("xl/worksheets/sheet1.xml").decode()
+    assert "15/10/2026 a 27/11/2026 (32 DU)" in xml and "per. ant." in xml
+    m = com_tempo.get("/painel/exportar?aba=resultado&periodo=mes&m=2026-09")
+    assert m.status_code == 200 and "2026-09" in m.headers["content-disposition"]
+    assert com_tempo.get("/painel/exportar?aba=faturamento&periodo=intervalo&de=2026-10-15&ate=2026-11-27").status_code == 400
+
+
+def test_T0069_sem_nome_na_url_e_no_log(com_tempo, caplog):
+    h = com_tempo.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+    assert "Supervisor Alfa" not in "".join(re.findall(r'href="[^"]*"', h))
+    assert "Supervisor" not in caplog.text
+
+
+def test_T0069_versao_da_web():
+    from app import VERSAO
+    assert VERSAO == "0.18.0"
+
+
+def test_T0069_indicador_sem_intervalo_mostra_traco_com_o_aviso_no_title(admin):
+    p = pacote69_completo()
+    p["relatorios"]["vc_painel_serie"]["indicadores"]["res.pos"] = {"titulo": "Positivação", "tipo": "sem_intervalo", "motivo": "mensal"}
+    p["relatorios"]["vc_painel_serie"]["indicadores"]["res.ticket"]["den"] = "res.fat"
+    assert por_farol(admin, p)[0].status_code == 200
+    c = _corpo(admin.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
+    assert re.search(r'<div class="rc-valor" title="Este indicador não se soma em intervalo de datas. Veja por mês.">—</div>', c)

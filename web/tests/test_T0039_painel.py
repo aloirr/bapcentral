@@ -174,10 +174,11 @@ def test_T0039_pacote_com_mes_anterior_invalido_chega_e_mostra_o_aviso(admin):
 # ------------------------------------------------------------------ tela (§10.14.2, §10.7.6)
 def test_T0039_seletor_de_mes_usa_o_rotulo_e_o_fechado_leva_selo_e_carimbo_unico(com_painel39):
     atual = com_painel39.get("/painel").text
-    assert re.search(r'aria-label="Mês">\s*<a [^>]*class="on">Nov/26</a><a [^>]*>Out/26</a>', atual)
+    # T-0069: o seletor de período único substitui o "Nov/26 | Out/26" (pacote sem `tempo`: só Mês atual e Mês anterior)
+    assert re.search(r'<summary aria-label="Período"><b>Nov/26</b>', atual) and 'value="ant"' in atual and 'value="mes"' not in atual
     assert "30/11/2026 06:40" in atual and "Fechado" not in atual
     ant = com_painel39.get("/painel?mes=ant").text
-    assert re.search(r'<a [^>]*class="on">Out/26</a>', ant)
+    assert re.search(r'<summary aria-label="Período"><b>Out/26</b>', ant)
     assert "Fechado · 22 DU" in ant                                                   # o mês já está no seletor: o selo é curto
     assert "30/11/2026 06:12" in ant and "30/11/2026 06:40" not in ant                  # um carimbo só: o da montagem
     assert "Mês anterior montado em 30/11 às 06h12." in ant                             # o texto completo vai no title
@@ -398,22 +399,20 @@ def test_RN_GER_006_T0039_supervisor_e_estado_juntos_na_aba_rrm_vale_a_BAP_intei
     assert "_AM" not in r.headers["content-disposition"] and "_SUPERVISOR" not in r.headers["content-disposition"]
 
 
-def test_T0039_troca_de_mes_com_supervisor_mapeia_pelo_nome_sem_pôr_nome_na_url(admin):
+def test_T0039_troca_de_periodo_zera_o_supervisor_e_nao_poe_nome_na_url(admin):
+    """T-0069: o índice do supervisor muda de um mês para o outro; o seletor de período não leva o `sup` (volta a "Todos")."""
     p = pacote39()
     ma = p["relatorios"]["vc_painel"]["mes_anterior"]
     ma["supervisores"] = SUPS[1:]                                  # no mês anterior o primeiro supervisor não existe
     del ma["por_supervisor"][SUPS[0]]
     assert postar(admin, p).status_code == 200
     h = admin.get("/painel?aba=faturamento&sup=1").text            # Beta: índice 1 hoje, índice 0 no mês anterior
-    assert re.search(r'href="/painel\?[^"]*sup=0[^"]*mes=ant"|href="/painel\?[^"]*mes=ant[^"]*sup=0"', h)
-    alfa = admin.get("/painel?aba=faturamento&sup=0").text         # Alfa não existe no mês anterior: o link zera o supervisor
-    assert not re.search(r'href="/painel\?[^"]*mes=ant[^"]*sup=', alfa) and not re.search(r'href="/painel\?[^"]*sup=[^"]*mes=ant', alfa)
-    volta = admin.get("/painel?aba=faturamento&sup=0&mes=ant").text    # Beta no mês anterior: o link do atual leva o índice 1
-    nav = re.search(r'<nav class="bc3-uf" aria-label="Mês">(.*?)</nav>', volta, re.S).group(1)
-    assert "sup=1" in re.search(r'href="([^"]*)"[^>]*>Nov/26', nav).group(1)
-    assert "sup=0" in re.search(r'href="([^"]*)"[^>]*>Out/26', nav).group(1)
+    form = re.search(r'<form class="per-pop".*?</form>', h, re.S).group(0)
+    assert 'name="sup"' not in form and 'name="aba" value="faturamento"' in form
     for nome in SUPS:
-        assert nome.split()[1] not in "".join(re.findall(r'href="[^"]*"', h))
+        assert nome.split()[1] not in "".join(re.findall(r'href="[^"]*"', h)) + form
+    ant = admin.get("/painel?aba=faturamento&sup=0&mes=ant").text    # Beta no mês anterior (índice 0): os links da própria tela guardam o índice dele
+    assert re.search(r'href="/painel\?[^"]*sup=0[^"]*"', ant) and "mes=ant" in ant
 
 
 # ------------------------------------------------------------------ mês fechado: o que o PC devolve, sem projeção (RN-GER-007)

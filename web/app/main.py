@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import VERSAO, acesso, cobranca, config, edicoes, exportar, leitura, marca, pacotes, render, tabelas, visitas
+from . import VERSAO, acesso, cobranca, config, edicoes, exportar, intervalo, leitura, marca, pacotes, render, tabelas, visitas
 from .usuarios import PERFIS, Erro, ErroGravacao, Usuarios, MAX_ERROS, MSG_LISTA_MUDOU
 
 log = logging.getLogger("bap_web")
@@ -333,12 +333,12 @@ def criar_app() -> FastAPI:
         uf = (uf or "").upper()
         return uf if re.fullmatch(r"[A-Z]{2}", uf) else ""
 
-    def visao_painel(rel0, sup: str, mes: str):
+    def visao_painel(rel0, sup: str, mes: str, hist: dict | None = None):
         """O supervisor vem pelo ÍNDICE na lista `supervisores` (o nome não vai à URL: contrato §10.14.4). Só os 6 painéis de
         `PAINEIS_SUP` seguem o supervisor; as abas RRM e os painéis so_bap ficam da BAP inteira."""
         rel = rel0 if isinstance(rel0, dict) else {}
-        ma = rel.get("mes_anterior") if isinstance(rel.get("mes_anterior"), dict) else None
-        fechado = bool(ma) and mes == "ant"
+        ma = hist if isinstance(hist, dict) else (rel.get("mes_anterior") if isinstance(rel.get("mes_anterior"), dict) else None)
+        fechado = bool(ma) and mes == "ant"                 # T-0069: `hist` = o corpo de um mês do histórico, no lugar do mes_anterior
         base = ma if fechado else rel
         sups = [str(x) for x in (base.get("supervisores") or [])]
         vis = base
@@ -377,10 +377,115 @@ def criar_app() -> FastAPI:
                     (base["ano"], base["mes"]) if fechado else (pacotes.mes_do_pacote(rel) or ("", ""))) if x != "")}
         return vis, info
 
+    # T-0069 (contrato §10.14.8 a §10.14.12): o filtro de tempo. A URL leva só o período (nunca nome): `mes=ant` (mês anterior,
+    # como na T-0039), `periodo=atual` (escolha explícita), `periodo=mes&m=AAAA-MM` e `periodo=intervalo&de=..&ate=..`.
+    MESES_NOME = ("Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro",
+                  "Novembro", "Dezembro")
+
+    def rot_curto(r, minusculo=False) -> str:
+        """"NOV/2026" -> "Nov/26" (ou "nov/26"); vazio se o rótulo não tem a forma do contrato."""
+        r = str(r or "")
+        if not (len(r) == 8 and r[3] == "/"):
+            return ""
+        return f"{r[:3].lower() if minusculo else r[:1] + r[1:3].lower()}/{r[-2:]}"
+
+    def pedido_de(request: Request) -> dict:
+        qp = request.query_params
+        return {k: (qp.get(k) or "")[:12] for k in ("mes", "periodo", "m", "mm", "aa", "de", "ate")}
+
+    def periodo_painel(rel0, q: dict) -> dict:
+        """Escolhe o corpo e o período da tela (a web não calcula: só escolhe a visão pronta ou soma a série do PC).
+        Período que não vale volta ao Mês atual, com o aviso do contrato (§10.7.6). Devolve também o seletor."""
+        rel = rel0 if isinstance(rel0, dict) else {}
+        tempo = rel.get("tempo") if isinstance(rel.get("tempo"), dict) else None
+        ma = rel.get("mes_anterior") if isinstance(rel.get("mes_anterior"), dict) else None
+        itens = [i for i in (rel.get("historico_meses") or []) if isinstance(i, dict)] if tempo else []
+        pac = pacotes.mes_do_pacote(rel)
+        p = {"modo": "atual", "pq": {}, "hist": None, "avisos": [], "sem_nota": "", "du": "", "ini": None, "fim": None, "serie": None,
+             "tempo": tempo, "item": None}
+        pedido = q["periodo"] or ("ant" if q["mes"] == "ant" else "")
+        if pedido == "mes" and not q["m"] and q["aa"] and q["mm"].isdigit():
+            q["m"] = f"{q['aa']}-{int(q['mm']):02d}"
+        if not pedido:
+            if tempo and ma and tempo.get("primeira_nota_do_mes") is None:          # FT1: até a 1ª nota, abre no mês anterior
+                pedido = "ant"
+                p["sem_nota"] = pacotes.AVISO_SEM_NOTA_NO_MES.format(
+                    mes_atual=rot_curto(rel.get("rotulo"), True) or "este mês", mes_anterior=rot_curto(ma.get("rotulo"), True) or "o mês anterior")
+            else:
+                pedido = "atual"
+        if pedido == "mes":
+            achou = re.fullmatch(r"(\d{4})-(\d{2})", q["m"])
+            it = next((i for i in itens if achou and (str(i.get("ano")), f"{i.get('mes', 0):02d}") == achou.groups()), None)
+            if it is None:
+                p["avisos"].append(intervalo.AVISO_HISTORICO_INDISPONIVEL)
+                pedido = "atual"
+            elif it.get("rid") is None:
+                pedido = "ant" if ma else "atual"
+            else:
+                corpo = ind.farol(it["rid"]) if ind.entrada(it["rid"]) else None
+                if isinstance(corpo, dict):
+                    p.update(modo="mes", hist=corpo, item=it, pq={"periodo": "mes", "m": q["m"]}, du=f"{it['du']} DU · mês fechado")
+                else:
+                    p["avisos"].append(intervalo.AVISO_HISTORICO_INDISPONIVEL)
+                    pedido = "atual"
+        if pedido == "intervalo":
+            serie = ind.farol(pacotes.RID_SERIE) if tempo and ind.entrada(pacotes.RID_SERIE) else None
+            if not isinstance(serie, dict):
+                p["avisos"].append(intervalo.AVISO_HISTORICO_INDISPONIVEL)
+            elif pac and (serie.get("ano"), serie.get("mes")) != pac:
+                p["avisos"].append(pacotes.AVISO_SERIE_RECUSADA)
+            else:
+                ini, fim = intervalo.ler_data(q["de"]), intervalo.ler_data(q["ate"])
+                aviso = intervalo.conferir_intervalo(ini, fim, tempo)
+                du = 0
+                if not aviso:
+                    try:
+                        du = intervalo.du_intervalo(ini, fim, tempo["calendario"], "A")
+                    except ValueError:                    # dia de mês sem calendário (§10.14.12)
+                        aviso = intervalo.AVISO_HISTORICO_INDISPONIVEL
+                if aviso:
+                    p["avisos"].append(aviso)
+                else:
+                    p.update(modo="intervalo", serie=serie, ini=ini, fim=fim, du=f"{du} DU",
+                             pq={"periodo": "intervalo", "de": ini.isoformat(), "ate": fim.isoformat()})
+            pedido = "atual" if p["modo"] != "intervalo" else pedido
+        if pedido == "ant" and ma and p["modo"] == "atual":
+            m1 = next((i for i in itens if i.get("rid") is None), None)
+            p.update(modo="ant", pq={"mes": "ant"}, du=(f"{m1['du']} DU · mês fechado" if m1 else ""))
+        if p["modo"] == "atual":
+            if q["periodo"] == "atual" or (q["periodo"] or q["mes"]):
+                p["pq"] = {"periodo": "atual"}
+            if tempo:
+                p["du"] = f"{tempo['du']['passados_a']} de {tempo['du']['mes']} DU"
+        # o seletor (a opção que falta dado fica desligada, com o aviso no title)
+        corpo_f = p["hist"] if p["modo"] == "mes" else (ma if p["modo"] == "ant" else None)
+        txt = {"atual": rot_curto(rel.get("rotulo")) or "Mês atual", "ant": rot_curto((ma or {}).get("rotulo")) or "Mês anterior",
+               "mes": rot_curto((corpo_f or {}).get("rotulo")),
+               "intervalo": (f"{p['ini'].strftime('%d/%m/%y')} a {p['fim'].strftime('%d/%m/%y')}" if p["ini"] else "")}[p["modo"]]
+        hoje = date.fromisoformat(tempo["hoje"]) if tempo else None
+        meses_ok = [i for i in itens if i.get("rid") is not None or ma]
+        anos = sorted({i["ano"] for i in meses_ok}, reverse=True)
+        sel_m = (p["item"] or (meses_ok[0] if meses_ok else {}))
+        p["seletor"] = {
+            "modo": p["modo"], "txt": txt, "tem_tempo": bool(tempo), "atual_rot": rot_curto(rel.get("rotulo")) or "Mês atual",
+            "ant_rot": rot_curto((ma or {}).get("rotulo")) or "Mês anterior", "tem_ant": bool(ma),
+            "tem_mes": bool(meses_ok), "tem_int": bool(tempo and ind.entrada(pacotes.RID_SERIE)),
+            "indisp": intervalo.AVISO_HISTORICO_INDISPONIVEL, "anos": anos,
+            "meses": [{"n": i + 1, "nome": nome} for i, nome in enumerate(MESES_NOME)],
+            "mes_sel": sel_m.get("mes"), "ano_sel": sel_m.get("ano"),
+            "de": (p["ini"] or (hoje.replace(day=1) if hoje else date.today())).isoformat(),
+            "ate": (p["fim"] or hoje or date.today()).isoformat(),
+            "max": hoje.isoformat() if hoje else "", "min": ((tempo or {}).get("intervalo") or {}).get("de", "")}
+        return p
+
     @app.get("/painel", response_class=HTMLResponse)
-    async def painel(request: Request, aba: str = "resultado", uf: str = "", sup: str = "", mes: str = ""):
+    async def painel(request: Request, aba: str = "resultado", uf: str = "", sup: str = ""):
         exige(usuario(request), PAINEL_RID)
-        rel, vi = visao_painel(ind.farol(PAINEL_RID), sup, mes)
+        rel0 = ind.farol(PAINEL_RID)
+        p = periodo_painel(rel0, pedido_de(request))
+        rel, vi = visao_painel(rel0, sup, "ant" if p["modo"] in ("ant", "mes") else "", p["hist"])
+        vi.update(pq=p["pq"], sel=p["seletor"], modo=p["modo"], sem_nota=p["sem_nota"], link_mes={}, so_rrm_txt=intervalo.AVISO_INTERVALO_SO_RRM)
+        vi["avisos"] = [*p["avisos"], *vi["avisos"]]
         uf = "" if vi["sup"] else uf_da_url(uf)             # supervisor e estado são exclusivos: com supervisor, a tela e o Excel ignoram o estado
 
         def pg(**kw):
@@ -388,28 +493,38 @@ def criar_app() -> FastAPI:
                 kw["filtros"] = None
                 kw["uf"] = ""
                 kw["ufs_off"] = []
-            q0 = {"uf": kw.get("uf", ""), "sup": vi["sup_i"], "mes": vi["mes"]}
+            q0 = {"uf": kw.get("uf", ""), "sup": vi["sup_i"], **vi["pq"]}
 
             def purl(**o):
                 q = {"aba": kw.get("aba", aba), **q0, **o}
                 return "/painel?" + urlencode({k: v for k, v in q.items() if v})
             ex = urlencode({k: v for k, v in {"aba": kw.get("aba", aba), **q0}.items() if v})
             kw["aviso_sup"] = exportar.AVISO_FILTRO_NAO_VALE if ((vi["sup"] and kw.get("aba", aba) not in PAINEIS_SUP) or (uf and kw.get("ufs_off"))) else ""
+            if p["modo"] == "intervalo" and kw.get("so_rrm"):             # o link para o mês do fim do intervalo (§10.14.12)
+                fim, tp = p["fim"], p["tempo"]
+                pac = pacotes.mes_do_pacote(rel0 or {})
+                vi["link_mes"] = ({"periodo": "atual", "de": "", "ate": ""} if pac == (fim.year, fim.month)
+                                  else {"periodo": "mes", "m": f"{fim.year}-{fim.month:02d}", "de": "", "ate": ""})
             return pagina(request, "painel.html", vi=vi, purl=purl, exportar_url="/painel/exportar?" + ex, **kw)
         abas = render.localizar_abas(rel) if rel else []
         paineis = render.localizar_paineis(rel) if rel else []     # T-0022: as outras 9 abas do PC
         if not abas and not paineis:
             return pagina(request, "painel.html", abas=[], tela=None, tela_f=None, aba=aba, vi=vi)
-        du = render.du_do_painel(abas)                      # U8: os dias úteis ficam na faixa de todas as abas
+        du = p["du"] or render.du_do_painel(abas)           # U8: os dias úteis ficam na faixa de todas as abas
         nav = [{"chave": a["chave"], "curta": render.PAINEL_CURTO.get(a["chave"], a["titulo"]), "so_bap": False}
                for a in abas] + \
-              [{"chave": p["chave"], "curta": render.PAINEL_CURTO.get(p["chave"], p["titulo"]), "so_bap": p["so_bap"]}
-               for p in paineis]
-        p_atual = next((p for p in paineis if p["chave"] == aba), None)
+              [{"chave": q["chave"], "curta": render.PAINEL_CURTO.get(q["chave"], q["titulo"]), "so_bap": q["so_bap"]}
+               for q in paineis]
+        p_atual = next((q for q in paineis if q["chave"] == aba), None)
+        if p_atual and p["modo"] == "intervalo":             # as 9 abas de painel são montadas por mês (§10.14.12)
+            return pg(abas=nav, aba=p_atual["chave"], tela=None, tela_f=None, faixa_ks=[], uf="", du=du, filtros=None, so_rrm=True,
+                      ufs_off=sorted({u for q in paineis for u in q["ufs"]}))
         if p_atual:
             dados = rel["paineis"][p_atual["chave"]]
             escolhido = uf if (not p_atual["so_bap"] and uf in p_atual["ufs"]) else ""
             tela_f = render.farol_para_tela(dados, escolhido or None)
+            if p["modo"] == "atual" and p_atual["chave"] in render.PAINEIS_ROTULOS_TABELA:     # FT6
+                render.rotular_tabelas(tela_f)
             return pg(abas=nav, aba=p_atual["chave"], tela=None, tela_f=tela_f,
                       faixa_ks=render.faixa_painel(tela_f), uf=escolhido, du=du,
                       filtros=None if p_atual["so_bap"] else {"ufs": p_atual["ufs"]},
@@ -421,17 +536,24 @@ def criar_app() -> FastAPI:
         atual = next((a for a in abas if a["chave"] == aba), abas[0])
         escolhido = render.escolher_uf(atual, uf or None)
         tela = render.aba_para_tela(atual, escolhido)
+        if p["modo"] == "intervalo":                         # FT4: sem anel e sem %; o número é a soma da série do PC
+            tela["cartoes"] = render.cartoes_intervalo(tela["brutos"], tela["visao"], p["serie"], p["tempo"], p["ini"], p["fim"], escolhido)
+        elif any(isinstance(c.get("tempo"), dict) for c in tela["brutos"]):
+            tela["como_ler"] = (tela["como_ler"] + " " + render.REGRA_COMPARATIVO).strip() if p["modo"] == "atual" else tela["como_ler"]
+        tela["sem_nota"] = bool(p["modo"] == "atual" and p["tempo"] and p["tempo"].get("primeira_nota_do_mes") is None)
         return pg(abas=nav, aba=atual["chave"], tela=tela, tela_f=None,
                   faixa_ks=[], sub_painel=tela["sub"], du=du,
                   filtros=render.filtros(atual), uf=escolhido or "")
 
     @app.get("/painel/exportar")
-    async def painel_exportar(request: Request, aba: str = "resultado", uf: str = "", sup: str = "", mes: str = ""):
-        """T-0039 (§10.14.3): o Excel da ABA ATUAL no recorte em tela. O estado e o supervisor são conferidos como na tela;
-        o nome do arquivo não leva nome de supervisor."""
+    async def painel_exportar(request: Request, aba: str = "resultado", uf: str = "", sup: str = ""):
+        """T-0039 (§10.14.3) e T-0069 (§10.14.12): o Excel da ABA ATUAL no recorte em tela (mês, mês escolhido ou intervalo). O estado e
+        o supervisor são conferidos como na tela; o nome do arquivo não leva nome de supervisor."""
         u = usuario(request)
         exige(u, PAINEL_RID)
-        rel, vi = visao_painel(ind.farol(PAINEL_RID), sup, mes)
+        rel0 = ind.farol(PAINEL_RID)
+        p = periodo_painel(rel0, pedido_de(request))
+        rel, vi = visao_painel(rel0, sup, "ant" if p["modo"] in ("ant", "mes") else "", p["hist"])
         if aba not in (rel.get("abas") or {}) and aba not in (rel.get("paineis") or {}):
             return JSONResponse({"erro": "aba inválida"}, status_code=400)
         uf = "" if vi["sup"] else uf_da_url(uf)
@@ -440,11 +562,18 @@ def criar_app() -> FastAPI:
         a_pn = next((q for q in render.localizar_paineis(rel) if q["chave"] == aba), None)
         if uf not in (render.filtros(a_rrm)["ufs"] if a_rrm else (a_pn["ufs"] if a_pn and not a_pn["so_bap"] else [])):
             uf = ""                                           # estado que a aba não tem: BAP inteira, como a tela
-        tabs = exportar.painel_para_xlsx(rel, aba, vi, uf, gerado_em=fmt_manaus(vi["montado_iso"] or ind.gerado_em(PAINEL_RID)))
-        so_bap = bool((rel.get("paineis") or {}).get(aba, {}).get("so_bap"))
-        suf = "_SUPERVISOR" if (vi["sup"] and aba in PAINEIS_SUP) else (f"_{uf}" if (uf and not so_bap) else "")
-        return baixar(exportar.xlsx(tabs), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                      f"PAINEL_EXECUTIVO_{aba.upper()}_{vi['ano_mes']}{suf}.xlsx")
+        if p["modo"] == "intervalo":
+            if not a_rrm:                                     # as 9 abas de painel não têm intervalo
+                return JSONResponse({"erro": "o intervalo só vale para as abas Resultado, Produtividade e Por DU"}, status_code=400)
+            tabs = exportar.intervalo_para_xlsx(rel, a_rrm, p, uf, vi["sup"], gerado_em=fmt_manaus(ind.gerado_em(PAINEL_RID)))
+            nome = (f"PAINEL_EXECUTIVO_{aba.upper()}_{p['ini'].isoformat()}_A_{p['fim'].isoformat()}"
+                    + (f"_{uf}" if uf else "") + ".xlsx")
+        else:
+            tabs = exportar.painel_para_xlsx(rel, aba, vi, uf, gerado_em=fmt_manaus(vi["montado_iso"] or ind.gerado_em(PAINEL_RID)))
+            so_bap = bool((rel.get("paineis") or {}).get(aba, {}).get("so_bap"))
+            suf = "_SUPERVISOR" if (vi["sup"] and aba in PAINEIS_SUP) else (f"_{uf}" if (uf and not so_bap) else "")
+            nome = f"PAINEL_EXECUTIVO_{aba.upper()}_{vi['ano_mes']}{suf}.xlsx"
+        return baixar(exportar.xlsx(tabs), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", nome)
 
     def rel_do(rid):
         rel = ind.farol(rid)

@@ -11,7 +11,7 @@ import math
 import re
 import unicodedata
 
-from . import marca, visitas
+from . import intervalo, marca, visitas
 
 R_ANEL = 34
 CIRC = 2 * math.pi * R_ANEL
@@ -75,12 +75,108 @@ def legenda_do_cartao(legenda) -> str:
     return leg if any(ch.isdigit() for ch in leg) else ""
 
 
+# T-0069 (contrato §10.14.8): textos da tela do cartão com `tempo`. Uma constante só para cada rótulo.
+ROTULO_REALIZADO = "Realizado"
+ROTULO_PROJECAO = "Projeção do mês"
+ROTULO_PROJECAO_CURTO = "Proj. do mês"
+ROTULO_PER_ANT = "per. ant."
+# FT5: a regra do comparativo do mês atual aparece UMA vez, no ⓘ do título da página (RN-GER-007)
+REGRA_COMPARATIVO = "Mês atual: comparativo até o mesmo DU (com hoje; visitas e clientes sem hoje)."
+# FT6 (a antiga decisão 5 da simulação; recomendação "sim", ainda sem a confirmação final): os cabeçalhos das tabelas de
+# Faturamento e Volume, só no mês atual. Para voltar ao que o PC manda, basta esvaziar a constante: ROTULOS_TABELA_MES_ATUAL = {}
+ROTULOS_TABELA_MES_ATUAL = {"REAL": "REALIZADO", "PROJEÇÃO": "PROJEÇÃO DO MÊS"}
+PAINEIS_ROTULOS_TABELA = ("faturamento", "volume")
+
+
+def rotular_tabelas(tela_f: dict | None) -> None:
+    """FT6: troca o cabeçalho "REAL"/"PROJEÇÃO" das tabelas do painel pelo do mês atual. Só a palavra inteira, só o rótulo."""
+    for b in (tela_f or {}).get("blocos") or []:
+        if b.get("tipo") != "tabela":
+            continue
+        for c in b.get("cols") or []:
+            c["nome"] = ROTULOS_TABELA_MES_ATUAL.get(c["nome"], c["nome"])
+
+
+def _faixa_tempo(comp) -> list[dict]:
+    """O comparativo do `tempo` na forma da faixa. Variação que arredonda para 0 fica em cinza (tom vazio, classe neutro)."""
+    out = []
+    for k in (comp or [])[:3]:
+        var = "0%" if k.get("var") == "igual" else str(k.get("var", ""))
+        out.append(_faixa([k.get("rotulo", ""), var, k.get("tom", ""), k.get("texto", "—")]))
+    return out
+
+
 def cartao(c: dict) -> dict:
-    return {"titulo": str(c.get("titulo", "")).upper(), "valor": c.get("valor", ""),
-            "legenda": legenda_do_cartao(c.get("legenda")),
-            "aneis": [_anel(a) for a in c.get("aneis") or []],
-            "faixa": [_faixa(f) for f in (c.get("faixa") or [])[:3]],
-            "estados": _barras(c.get("estados")), "ajuda": c.get("ajuda") or ""}
+    """Um cartão RRM. Com `tempo` (T-0069): o número é o realizado; a projeção só no mês atual; um anel só (`ating`); o
+    comparativo do `tempo`. Sem `tempo` (pacote antigo), como na T-0039."""
+    t = c.get("tempo") if isinstance(c.get("tempo"), dict) else None
+    out = {"titulo": str(c.get("titulo", "")).upper(), "valor": c.get("valor", ""),
+           "legenda": legenda_do_cartao(c.get("legenda")), "chave": str(c.get("chave") or ""),
+           "aneis": [_anel(a) for a in c.get("aneis") or []],
+           "faixa": [_faixa(f) for f in (c.get("faixa") or [])[:3]],
+           "estados": _barras(c.get("estados")), "ajuda": c.get("ajuda") or "", "proj": "", "proj_rot": "", "per_ant": None,
+           "aviso_valor": "", "real_rot": ROTULO_REALIZADO}
+    if not t:
+        return out
+    out["titulo"] = str(t.get("titulo") or c.get("titulo", "")).upper()
+    out["valor"] = t["realizado"]["texto"]
+    periodo = str(t.get("periodo") or "").strip(" ·")
+    pr = t.get("projecao")
+    if pr:
+        out["proj"] = pr["texto"]
+        out["proj_rot"] = f"{ROTULO_PROJECAO_CURTO} ({periodo})" if periodo else ROTULO_PROJECAO
+        out["legenda"] = f"{ROTULO_REALIZADO} · {out['proj_rot']} {out['proj']}"
+    else:
+        out["legenda"] = periodo
+    meta = t.get("meta") or {}
+    out["aneis"] = [_anel(["MÊS", t["ating"], meta.get("texto", "")])] if t.get("ating") is not None else []
+    out["faixa"] = _faixa_tempo(t.get("comparativo"))
+    if out["estados"]:
+        out["estados"]["legenda"] = ""                  # a legenda das barras vai uma vez para o ⓘ do título (simulação 01)
+    return out
+
+
+def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, fim, uf: str | None) -> list[dict]:
+    """Os cartões do intervalo de datas (§10.14.12): o número é a soma da série (`intervalo.agregar`), sem anel, sem % e sem
+    projeção (FT4); o comparativo é um só, "per. ant." (os N DU imediatamente antes). A web não decide regra: tipo, grupo
+    e formato vêm da série."""
+    from datetime import date
+    cal = tempo["calendario"]
+    ate_b = date.fromisoformat(serie["ate_b"]) if serie.get("ate_b") else None
+    de_serie = date.fromisoformat(serie["de"])
+    out = []
+    for c in cartoes:
+        base = cartao({**c, "tempo": None, "aneis": [], "faixa": [], "legenda": ""})
+        chave = f"{visao}.{c.get('chave', '')}"
+        ind = (serie.get("indicadores") or {}).get(chave)
+        base["titulo"] = str((ind or {}).get("titulo") or (c.get("tempo") or {}).get("titulo") or c.get("titulo", "")).upper()
+        if not isinstance(ind, dict):
+            base["valor"] = "—"
+            base["estados"] = None
+            out.append(base)
+            continue
+        fmt, grupo = ind.get("formato", "inteiro"), ind.get("grupo", "A")
+        v = intervalo.agregar(serie, chave, ini, fim, uf, cal)
+        base["valor"] = intervalo.formatar(v, fmt)
+        if v is None:
+            base["aviso_valor"] = intervalo.AVISO_INTERVALO_SEM_INDICADOR
+        else:
+            n = intervalo.du_intervalo(ini, fim, cal, grupo, ate_b)
+            ant = intervalo.periodo_anterior(ini, n, cal)
+            if ant and ant[0] >= de_serie:
+                va = intervalo.agregar(serie, chave, ant[0], ant[1], uf, cal)
+                var, tom = intervalo.variacao(v, va, fmt, ind.get("bom", True))
+                if var:
+                    base["per_ant"] = {"rot": ROTULO_PER_ANT, "var": var, "tom": tom, "real": intervalo.formatar(va, fmt)}
+        if grupo == "B" and ate_b and fim > ate_b:
+            base["legenda"] = f"até {ate_b.strftime('%d/%m')}"
+        bs = []
+        for b in ((c.get("estados") or {}).get("barras") or []):
+            bv = intervalo.agregar(serie, chave, ini, fim, b[0], cal)
+            bs.append([b[0], bv, intervalo.formatar(bv, fmt), "", ""])
+        base["estados"] = _barras({"barras": bs}) if bs and v is not None else None
+        out.append(base)
+    return out
 
 
 CHAVES_ABAS = (("resultado", "res"), ("produtividade", "prod"), ("por_dia_util", "du"))   # = painel_rrm.VISOES; fonte única (pacotes.ABAS usa esta)
@@ -188,7 +284,7 @@ def aba_para_tela(aba: dict, uf: str | None = None) -> dict:
         cartoes = ((aba.get("recortes") or {}).get("uf") or {}).get(uf, {}).get("cartoes") or []
         sub = f"{uf} · estado = filial da nota · {sub}" if sub else f"{uf} · estado = filial da nota"
     return {"sub": sub, "uf": uf,
-            "cartoes": [cartao(c) for c in cartoes],
+            "cartoes": [cartao(c) for c in cartoes], "brutos": cartoes, "visao": v,
             "como_ler": como_ler, "avisos": d.get("avisos") or []}
 
 
