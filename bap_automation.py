@@ -7922,7 +7922,7 @@ def tempo_do_estado_web(cartao, uf: str, visao: str, serie, topo,
         du = t.get("du")
         pj = None
         ndm = (topo.get("du") or {}).get("mes")
-        if (corre and visao != "du" and chave in _prm._COM_PROJECAO  # noqa: SLF001
+        if (corre and visao != "du" and t.get("projecao") is not None
                 and real is not None and du and ndm):
             pj = _rn.projecao_ritmo(real, du / ndm)
         comp = _prm.comparativo_ate_du(
