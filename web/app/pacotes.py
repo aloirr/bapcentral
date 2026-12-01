@@ -796,6 +796,8 @@ def validar_serie(s) -> str | None:
             return "tipo, grupo ou formato"
         if ind.get("de") is not None and _data(ind["de"]) is None:
             return "de do indicador"
+        if ind.get("bom", "maior") not in ("maior", "menor"):
+            return "bom"
         if tipo in ("divisao", "por_du"):
             for ref in ((ind.get("num"), ind.get("den")) if tipo == "divisao" else (ind.get("base"),)):
                 if ref not in inds:

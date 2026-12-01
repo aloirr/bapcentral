@@ -99,35 +99,30 @@ def rotular_tabelas(tela_f: dict | None, mes_atual: bool = True) -> None:
             c["nome"] = troca.get(c["nome"], c["nome"])
 
 
-# FT6: o cabeçalho das abas Faturamento e Volume usa o número do cartão do Resultado (um número só por indicador)
-PAINEL_CARTAO = {"faturamento": "fat", "volume": "pecas"}
-ROTULO_CAB_REALIZADO = "REALIZADO"
-ROTULO_CAB_PROJECAO = "PROJEÇÃO DO MÊS"
+# FT6 (RN-GER-021, 7a): o cabeçalho das abas Faturamento e Volume. A web só troca os RÓTULOS dos cartões que o PC manda; nenhum
+# número é inventado nem recalculado (o "Real" e a "Projeção" do Faturamento e o "Volume" e a "Projeção" do Volume vêm do PC).
+# aba -> {rótulo do PC (começo): rótulo da tela}. No mês atual: REALIZADO e PROJEÇÃO DO MÊS; nos outros períodos só REALIZADO.
+ROTULOS_CABECALHO = {"faturamento": {"Real": "REALIZADO", "Projeção": "PROJEÇÃO DO MÊS"},
+                     "volume": {"Volume": "REALIZADO", "Projeção": "PROJEÇÃO DO MÊS"}}
+ROTULO_PROJECAO_PC = "Projeção"
 
 
-def cabecalho_ft6(tela_f: dict | None, corpo: dict, aba: str, uf: str | None, mes_atual: bool) -> None:
-    """FT6: "REALIZADO" (e, só no mês atual, "PROJEÇÃO DO MÊS") no lugar do "Real ... projeção do mês" do cabeçalho, com os
-    números do `tempo` do cartão do Resultado (BAP ou estado): o mesmo indicador tem um número só. Sem o cartão, fica como veio."""
-    chave = PAINEL_CARTAO.get(aba)
-    if not chave or not tela_f:
-        return
-    res = (corpo.get("abas") or {}).get("resultado") or {}
-    try:
-        cards = (((res.get("recortes") or {}).get("uf") or {}).get(uf, {}).get("cartoes") if uf
-                 else res["painel"]["blocos"][0]["dados"].get("res")) or []
-    except (KeyError, IndexError, TypeError):
-        return
-    t = next((c.get("tempo") for c in cards if isinstance(c, dict) and c.get("chave") == chave and isinstance(c.get("tempo"), dict)), None)
-    if not t:
+def cabecalho_ft6(tela_f: dict | None, aba: str, mes_atual: bool) -> None:
+    """FT6: troca o rótulo do cabeçalho (o começo do rótulo do PC; "Real · até 27/11" vira "REALIZADO · até 27/11") e, fora do mês
+    atual, tira o cartão "Projeção" (o mês fechado só tem o realizado)."""
+    troca = ROTULOS_CABECALHO.get(aba)
+    if not troca or not tela_f:
         return
     novo = []
     for k in tela_f["kpis"]:
-        if k["rot"].strip().lower() != "real":
-            novo.append(k)
+        rot = k["rot"].strip()
+        if rot == ROTULO_PROJECAO_PC and not mes_atual:
             continue
-        novo.append({**k, "rot": ROTULO_CAB_REALIZADO, "valor": t["realizado"]["texto"], "detalhe": ""})
-        if mes_atual and t.get("projecao"):
-            novo.append({**k, "rot": ROTULO_CAB_PROJECAO, "valor": t["projecao"]["texto"], "detalhe": ""})
+        for de, para in troca.items():
+            if rot == de or rot.startswith(de + " "):
+                k = {**k, "rot": para + rot[len(de):]}
+                break
+        novo.append(k)
     tela_f["kpis"] = novo
 
 
@@ -201,7 +196,7 @@ def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, 
             ant = intervalo.periodo_anterior(ini, n, cal)
             if ant and ant[0] >= de_serie:
                 va = intervalo.agregar(serie, chave, ant[0], ant[1], uf, cal)
-                var, tom = intervalo.variacao(v, va, fmt, ind.get("bom", True))
+                var, tom = intervalo.variacao(v, va, fmt, ind.get("bom", "maior") == "maior")      # contrato §10.14.10: "maior" (padrão) ou "menor"; com "menor" a queda é verde
                 if var:
                     base["per_ant"] = {"rot": ROTULO_PER_ANT, "var": var, "tom": tom, "real": intervalo.formatar(va, fmt)}
         if grupo == "B" and ate_b and fim > ate_b:

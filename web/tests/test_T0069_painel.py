@@ -201,7 +201,7 @@ def test_RN_GER_002_T0069_tipos_da_soma_na_fixture():
     assert intervalo.agregar(s, "res.fat", ini, fim, "AM") < fat                    # um estado é parte do todo
     assert intervalo.agregar(s, "res.ticket", ini, fim) == pytest.approx(fat / intervalo.agregar(s, "res.pos", ini, fim))
     assert intervalo.agregar(s, "res.inad", ini, fim) is None                       # sem_intervalo
-    assert intervalo.agregar(s, "prod.km", ini, fim) == pytest.approx(13.0)         # razão: Σnum ÷ Σden
+    assert intervalo.agregar(s, "res.markup", ini, fim) == pytest.approx(18.0)        # razão: Σnum ÷ Σden
     # o grupo B não conta hoje: visitas até 26/11 mesmo com o fim em 27/11
     assert intervalo.agregar(s, "prod.vis", D("2026-11-27"), D("2026-11-27")) == 0
     assert intervalo.agregar(s, "prod.vis", D("2026-11-26"), D("2026-11-27")) == intervalo.agregar(s, "prod.vis", D("2026-11-26"), D("2026-11-26"))
@@ -375,14 +375,24 @@ def _rotulos_da_faixa(c):
     return [m for m in re.findall(r'<span class="fr">([^<]*)</span> <b class="t-', c)]
 
 
-def test_RN_GER_007_T0069_produtividade_do_mes_atual_tem_os_4_cartoes_e_anel_de_projecao(com_tempo):
-    c = _corpo(com_tempo.get("/painel?aba=produtividade").text)
-    for t in ("VISITAS", "VISITAS POR DIA ÚTIL", "CLIENTES VISITADOS", "KM POR CLIENTE"):
-        assert f">{t}<" in c
+def test_RN_GER_007_T0069_produtividade_do_mes_atual_tem_os_cartoes_do_pacote_real_e_anel_de_projecao(com_tempo):
+    """Os cartões são os que o `painel_rrm.calcular` manda (mesma ordem); o anel de Visitas é projeção ÷ meta (405 ÷ 440 = 92%)."""
+    from painel69_fixture import CARTOES
+    h = com_tempo.get("/painel?aba=produtividade").text
+    c = _corpo(h)
+    titulos = re.findall(r'<div class="rc-rot">([^<]*)</div>', c)
+    assert titulos == [t.upper() for _, v, t, *_ in CARTOES if v == "prod"]
     assert "Proj. do mês (até 26/11)" in c and "<b>405</b>" in c           # 366 ÷ 19 DU fechados × 21 (grupo B, hoje fora)
-    assert "92%" in c and "440" in c                                          # anel = projeção ÷ meta (405 ÷ 440), não real ÷ meta
-    assert "83%" not in c                                                     # 366 ÷ 440 seria o real ÷ meta
-    assert not re.search(r'class="rot-b[^"]*">[^<]+<', c)                                                   # as barras de Produtividade não levam %
+    assert "92%" in c and "83%" not in c                                      # anel = projeção ÷ meta, não real ÷ meta (366 ÷ 440)
+    assert not re.search(r'class="rot-b[^"]*">[^<]+<', c)                     # as barras de Produtividade não levam %
+
+
+def test_T0069_resultado_e_por_du_tem_os_mesmos_cartoes_e_a_ordem_do_pacote_real(com_tempo):
+    from painel69_fixture import CARTOES
+    for aba, vis in (("resultado", "res"), ("por_dia_util", "du")):
+        c = _corpo(com_tempo.get(f"/painel?aba={aba}").text)
+        assert re.findall(r'<div class="rc-rot">([^<]*)</div>', c) == [t.upper() for _, v, t, *_ in CARTOES if v == vis]
+    assert [c[0] for c in CARTOES if c[1] == "res"] == ["fat", "pos", "ped", "ticket", "pecas", "markup", "desc", "top30", "cad", "inad"]
 
 
 def test_RN_GER_007_T0069_projecao_do_grupo_a_usa_os_du_com_hoje(com_tempo):
@@ -431,19 +441,28 @@ def test_T0069_faixa_vazia_so_quando_algum_cartao_tem_comparativo(com_tempo):
     assert 'class="rc-faixa vazia"' not in c and 'class="rc-faixa"' not in c
 
 
-@pytest.mark.parametrize("aba,chave", [("faturamento", "fat"), ("volume", "pecas")])
-def test_RN_GER_021_T0069_cabecalho_das_abas_tem_o_mesmo_numero_do_cartao_do_resultado(com_tempo, aba, chave):
-    """FT6 + número do Diretor = farol: o cabeçalho de Faturamento/Volume é o realizado e a projeção do cartão do Resultado."""
-    import json
-    corpo = json.loads(__import__("app.pacotes", fromlist=["x"]).json_compacto(pacote69_completo()["relatorios"]["vc_painel"]))
-    card = next(c for c in corpo["abas"]["resultado"]["painel"]["blocos"][0]["dados"]["res"] if c["chave"] == chave)
-    real, proj = card["tempo"]["realizado"]["texto"], card["tempo"]["projecao"]["texto"]
-    h = com_tempo.get(f"/painel?aba={aba}").text
-    cab = h.split('<div class="bc3-ks">')[1].split("</header>")[0]
-    assert f"<small>REALIZADO</small><b>{real}</b>" in cab and f"<small>PROJEÇÃO DO MÊS</small><b>{proj}</b>" in cab
-    assert "projeção do mês" not in cab and "real do mês" not in cab
-    ant = com_tempo.get(f"/painel?aba={aba}&mes=ant").text.split('<div class="bc3-ks">')[1].split("</header>")[0]
-    assert "<small>REALIZADO</small>" in ant and "PROJEÇÃO" not in ant and "real do mês" not in ant and "<small>REAL</small>" not in ant
+def _cab(h):
+    return h.split('<div class="bc3-ks">')[1].split("</header>")[0]
+
+
+def test_RN_GER_021_T0069_cabecalho_do_faturamento_so_troca_os_rotulos_e_bate_com_o_cartao_do_resultado(com_tempo):
+    """FT6: o PC manda `Real` e `Projeção`; a web só troca os rótulos. E o número é o do cartão do Resultado (número do Diretor = farol)."""
+    corpo = __import__("json").loads(__import__("app.pacotes", fromlist=["x"]).json_compacto(pacote69_completo()["relatorios"]["vc_painel"]))
+    card = next(c for c in corpo["abas"]["resultado"]["painel"]["blocos"][0]["dados"]["res"] if c["chave"] == "fat")
+    cab = _cab(com_tempo.get("/painel?aba=faturamento").text)
+    assert f"<small>REALIZADO · até 27/11</small><b>{card['tempo']['realizado']['texto']}</b>" in cab
+    assert f"<small>PROJEÇÃO DO MÊS</small><b>{card['tempo']['projecao']['texto']}</b>" in cab
+    assert "Real ·" not in cab and ">Projeção<" not in cab and "real do mês" not in cab and "projeção do mês" not in cab
+    ant = _cab(com_tempo.get("/painel?aba=faturamento&mes=ant").text)
+    assert "<small>REALIZADO</small>" in ant and "PROJEÇÃO" not in ant and "mês fechado" not in ant and "<small>Real</small>" not in ant
+
+
+def test_RN_GER_021_T0069_cabecalho_do_volume_segue_o_volume_do_pc_so_com_rotulos_novos(com_tempo):
+    """O PC manda `Volume` (unidades líquidas) e `Projeção`: a web não inventa número, só troca os rótulos."""
+    cab = _cab(com_tempo.get("/painel?aba=volume").text)
+    assert "<small>REALIZADO</small><b>8.940</b>" in cab and "<small>PROJEÇÃO DO MÊS</small><b>9.387</b>" in cab and "R$" not in cab
+    ant = _cab(com_tempo.get("/painel?aba=volume&periodo=mes&m=2026-09").text)
+    assert "<small>REALIZADO</small><b>9.380</b>" in ant and "PROJEÇÃO" not in ant
 
 
 def test_T0069_filiais_das_abas_faturamento_e_volume_sao_bap_am_ma_pa(com_tempo):
@@ -458,7 +477,23 @@ def test_T0069_selo_do_intervalo_e_o_mesmo_do_fechado(com_tempo):
     assert '<span class="bc3-selo ok" title="Intervalo de datas">32 DU</span>' in h
 
 
-def test_T0069_periodo_anterior_difere_do_periodo_e_volume_e_em_unidades(com_tempo):
+def test_T0069_periodo_anterior_difere_do_periodo(com_tempo):
     c = _corpo(com_tempo.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
-    assert len(re.findall(r'per\. ant\.</span> <b class="t-(?:ok|alerta)">[+−]\d+%', c)) >= 3          # faturamento, peças, pedidos... mudam
-    assert "PEÇAS VENDIDAS" in c and "R$" not in c.split("PEÇAS VENDIDAS")[1].split("</article>")[0]
+    assert len(re.findall(r'per\. ant\.</span> <b class="t-(?:ok|alerta)">[+−]\d+%', c)) >= 3          # faturamento, peças... mudam
+
+
+@pytest.mark.parametrize("bom,esperado", [("maior", "ok"), ("menor", "alerta")])
+def test_T0069_bom_maior_ou_menor_decide_o_tom_do_per_ant(admin, bom, esperado):
+    """Contrato §10.14.10: `bom` é "maior" (padrão) ou "menor". Subida com "menor" é vermelha; com "maior", verde."""
+    p = pacote69_completo()
+    p["relatorios"]["vc_painel_serie"]["indicadores"]["res.fat"]["bom"] = bom
+    assert por_farol(admin, p)[0].status_code == 200
+    c = _corpo(admin.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
+    card = c.split("FATURAMENTO LÍQUIDO")[1].split("</article>")[0]
+    assert f'class="t-{esperado}">+' in card                                   # o período vende mais que o anterior (fixture com tendência)
+
+
+def test_T0069_bom_invalido_recusa_a_serie():
+    s = serie()
+    s["indicadores"]["res.fat"]["bom"] = "talvez"
+    assert pacotes.validar_serie(s)
