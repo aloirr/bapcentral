@@ -1441,6 +1441,88 @@ def programados_por_dia(raiz, de: date, ate: date) -> dict:
 
 
 # =========================================================================
+# Visitas por dia (T-0069, RN-GER-021 e RN-GER-007): a serie do Painel
+# Executivo, com o MESMO criterio do "VISIT." do Farol de Visita.
+# =========================================================================
+def pseudonimo_cliente(cod) -> str:
+    """Codigo pseudonimo do cliente (sem nome/CNPJ): 'c' + 10 hex do SHA-256
+    do codigo de 6 digitos. Estavel entre dias, igual em qualquer maquina."""
+    import hashlib                                      # noqa: PLC0415
+    k = re.sub(r"\D", "", _texto(cod))[:6].zfill(6)
+    return "c" + hashlib.sha256(k.encode("ascii")).hexdigest()[:10]
+
+
+def clientes_do_espelho(raiz, de: date, ate: date, regs) -> dict:
+    """{(cod Protheus 6, dia): {cod cliente 6}} dos clientes VISITADOS no
+    Espelho da Maxima (na rota ou fora; o programado nao visitado nao conta),
+    o mesmo conjunto do Farol de Visita (relatorios_nucleo._visitados_e_compras).
+    `regs` = as linhas de `registros` (para casar o codigo Maxima do dia)."""
+    ad = aderencia_planner(raiz, de, ate) if regs else {}
+    chaves = {(l["cod"], l["data"]): l for l in regs}
+    saida: dict = {}
+    for c in (ad or {}).get("clientes") or []:
+        if c["situacao"] == SIT_NAO or not c.get("cod_cliente"):
+            continue
+        l = chaves.get((c["cod_max"], c["data"]))
+        cp = _cod6(l.get("cod_protheus")) if l and l.get("cod_protheus") \
+            else ""
+        if cp:
+            saida.setdefault((cp, c["data"]), set()).add(
+                re.sub(r"\D", "", _texto(c["cod_cliente"])).zfill(6))
+    return saida
+
+
+def visitas_por_dia(regs, clientes=None, de: date | None = None,
+                    ate: date | None = None, hoje: date | None = None,
+                    uf_da_filial=None, so_ativos: bool = True,
+                    com_ids: bool = True) -> list[dict]:
+    """
+    Funcao pura. O "VISIT." do Farol de Visita (Espelho + cadastro novo +
+    prospeccao) POR DIA, supervisor e estado, para a serie do Painel
+    Executivo (RN-GER-021) - a soma do mes bate com o farol.
+      regs: as linhas do dia com o cadastro e a prospeccao ja somados em
+            `visitas` (relatorios_nucleo.com_cadastro_como_visita sobre
+            `registros`) - a mesma lista que o Farol soma na coluna VISIT.
+      clientes: {(cod Protheus 6, dia): iteravel de codigos de cliente}
+            dos visitados (clientes_do_espelho + cadastros do dia); None =
+            so a contagem de visitas (clientes = 0).
+      de/ate: periodo (inclusive); None = sem limite.
+      hoje: o dia de hoje (Manaus; padrao = agora em Manaus). RN-GER-007:
+            visitas NAO contam hoje - sai o dia >= hoje.
+      uf_da_filial: callable(nome da filial) -> UF (estado = filial da nota,
+            RN-GER-006); None = UF "".
+      so_ativos: so vendedor ATIVO no Planner do mes, como o Farol.
+      com_ids: False = so a contagem em `clientes`, sem `ids`.
+    Devolve [{"dia": date, "supervisor": str, "uf": str, "visitas": int,
+    "clientes": int, "ids": [pseudonimos ordenados]}], ordenado por dia,
+    supervisor e uf. Nunca nome, CNPJ ou telefone de cliente."""
+    if hoje is None:
+        hoje = datetime.now(FUSO_MANAUS).date()
+    clientes = clientes or {}
+    grupos: dict = {}
+    for l in regs or ():
+        d = l["data"]
+        if d >= hoje or (de and d < de) or (ate and d > ate):
+            continue
+        if so_ativos and not l.get("ativo"):
+            continue
+        uf = _texto(uf_da_filial(l.get("filial_nome"))) if uf_da_filial \
+            else ""
+        g = grupos.setdefault((d, _texto(l.get("supervisor")), uf),
+                              {"visitas": 0, "ids": set()})
+        g["visitas"] += int(l.get("visitas") or 0)
+        cp = _cod6(l["cod_protheus"]) if l.get("cod_protheus") else ""
+        for cod in clientes.get((cp, d), ()) if cp else ():
+            g["ids"].add(pseudonimo_cliente(cod))
+    saida = []
+    for (d, sup, uf), g in sorted(grupos.items()):
+        saida.append({"dia": d, "supervisor": sup, "uf": uf,
+                      "visitas": g["visitas"], "clientes": len(g["ids"]),
+                      "ids": sorted(g["ids"]) if com_ids else []})
+    return saida
+
+
+# =========================================================================
 # Visitas na nuvem (T-0045, ADR 0004, contrato visitas-nuvem.md)
 # Funcoes puras: sem I/O (fora o filtrar_espelho), fuso de Manaus.
 # =========================================================================
