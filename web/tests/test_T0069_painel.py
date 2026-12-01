@@ -201,7 +201,7 @@ def test_RN_GER_002_T0069_tipos_da_soma_na_fixture():
     assert intervalo.agregar(s, "res.fat", ini, fim, "AM") < fat                    # um estado é parte do todo
     assert intervalo.agregar(s, "res.ticket", ini, fim) == pytest.approx(fat / intervalo.agregar(s, "res.pos", ini, fim))
     assert intervalo.agregar(s, "res.inad", ini, fim) is None                       # sem_intervalo
-    assert intervalo.agregar(s, "res.markup", ini, fim) == pytest.approx(18.0)        # razão: Σnum ÷ Σden
+    assert 17.0 < intervalo.agregar(s, "res.markup", ini, fim) < 19.0        # razão: Σnum ÷ Σden × escala 100
     # o grupo B não conta hoje: visitas até 26/11 mesmo com o fim em 27/11
     assert intervalo.agregar(s, "prod.vis", D("2026-11-27"), D("2026-11-27")) == 0
     assert intervalo.agregar(s, "prod.vis", D("2026-11-26"), D("2026-11-27")) == intervalo.agregar(s, "prod.vis", D("2026-11-26"), D("2026-11-26"))
@@ -364,13 +364,13 @@ def test_T0069_versao_da_web():
     assert VERSAO == "0.18.0"
 
 
-def test_T0069_indicador_sem_intervalo_mostra_traco_com_o_aviso_no_title(admin):
+def test_T0069_indicador_que_vira_sem_intervalo_sai_do_cartao_e_entra_no_aviso(admin):
     p = pacote69_completo()
     p["relatorios"]["vc_painel_serie"]["indicadores"]["res.pos"] = {"titulo": "Positivação", "tipo": "sem_intervalo", "motivo": "mensal"}
     p["relatorios"]["vc_painel_serie"]["indicadores"]["res.ticket"]["den"] = "res.fat"
     assert por_farol(admin, p)[0].status_code == 200
     c = _corpo(admin.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
-    assert re.search(r'<div class="rc-valor" title="Este indicador não se soma em intervalo de datas. Veja por mês.">—</div>', c)
+    assert "POSITIVAÇÃO" not in c and intervalo.AVISO_INTERVALO_SEM_INDICADOR in c
 
 
 def _rotulos_da_faixa(c):
@@ -519,14 +519,30 @@ def test_T0069_volume_em_unidades_no_grafico_e_na_tabela_e_projecao_com_o_tipo_d
     assert "REALIZADO" in ant and "PROJEÇÃO" not in ant.split('<section class="graficos')[1]
 
 
-def test_T0069_cartao_sem_intervalo_so_titulo_e_traco_sem_area_de_barras(com_tempo):
-    """RD-0333: no intervalo, os indicadores `sem_intervalo` (% Conversão, % 1ª visita) ficam só com o título e o "—", numa grade
-    própria e na altura do conteúdo; os cartões com barras ficam na outra."""
-    c = _corpo(com_tempo.get("/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
-    com, sem = c.split('<section class="rrm rrm-sem">')
-    sem = sem.split("</section>")[0]
-    assert sem.count('<article class="rc rc-sem-barras">') == 2 and "% CONVERSÃO NOS VISITADOS" in sem and "% 1ª VISITA" in sem
-    assert "rc-barras" not in sem and "rc-faixa" not in sem and sem.count(">—<") == 2
-    assert "rc-barras" in com and "rc-sem-barras" not in com and "% CONVERSÃO" not in com
+def test_T0069_indicadores_sem_intervalo_saem_e_um_aviso_so_diz_isso(com_tempo):
+    """Decisão do gerente: no intervalo, os cartões sem valor (% Conversão, % 1ª visita) SAEM e um aviso único fica na área de alertas
+    (o texto é o `AVISO_INTERVALO_SEM_INDICADOR` do contrato §10.7.6)."""
+    h = com_tempo.get("/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+    c = _corpo(h)
+    assert "% CONVERSÃO NOS VISITADOS" not in c and "% 1ª VISITA" not in c and ">—<" not in c
+    assert c.count(intervalo.AVISO_INTERVALO_SEM_INDICADOR) == 1 and '<p class="aviso atencao">' + intervalo.AVISO_INTERVALO_SEM_INDICADOR in c
+    assert "rrm-sem" not in c
     mes = _corpo(com_tempo.get("/painel?aba=produtividade").text)
-    assert "rrm-sem" not in mes and mes.index("% CONVERSÃO NOS VISITADOS") < mes.index("% FORA DE ROTA")     # fora do intervalo: a ordem do PC
+    assert "% CONVERSÃO NOS VISITADOS" in mes and intervalo.AVISO_INTERVALO_SEM_INDICADOR not in mes      # fora do intervalo, como o PC manda
+
+
+def test_T0069_barras_com_maximo_zero_ficam_com_altura_zero():
+    """Bug de foto 07 (era fixture): se o máximo da série é 0, nenhuma barra sobe (sem divisão por zero nem altura cheia)."""
+    from app import render
+    b = render._barras({"barras": [["AM", 0.0, "0%", "", ""], ["MA", 0.0, "0%", "", ""], ["PA", 0, "0%", "", ""]]})
+    assert [x["alt"] for x in b["barras"]] == [0, 0, 0] and all(x["sem_barra"] for x in b["barras"])
+    b = render._barras({"barras": [["AM", 14.0, "14%", "", ""], ["MA", 7.0, "7%", "", ""], ["PA", 0.0, "0%", "", ""]]})
+    assert b["barras"][0]["alt"] > b["barras"][1]["alt"] > b["barras"][2]["alt"] == 0
+
+
+def test_T0069_intervalo_cada_estado_tem_o_seu_valor_e_per_ant_difere_de_zero(com_tempo):
+    c = _corpo(com_tempo.get("/painel?aba=resultado&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
+    fora = c.split("MARKUP")[1].split("</article>")[0]
+    vals = re.findall(r'<div class="txt-b">([^<]*)</div>', fora)
+    assert len(set(vals)) == 3 and "0,0%" not in vals                         # um valor por estado, nunca ~0% de uma razão de 18%
+    assert re.search(r'per\. ant\.</span> <b class="t-(?:ok|alerta)">[+−]', fora)

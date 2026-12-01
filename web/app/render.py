@@ -190,6 +190,7 @@ def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, 
         if not isinstance(ind, dict):
             base["valor"] = "—"
             base["estados"] = None
+            base["sem_valor"] = True
             out.append(base)
             continue
         fmt, grupo = ind.get("formato", "inteiro"), ind.get("grupo", "A")
@@ -197,6 +198,7 @@ def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, 
         base["valor"] = intervalo.formatar(v, fmt)
         if v is None:
             base["aviso_valor"] = intervalo.AVISO_INTERVALO_SEM_INDICADOR
+            base["sem_valor"] = True
         else:
             n = intervalo.du_intervalo(ini, fim, cal, grupo, ate_b)
             ant = intervalo.periodo_anterior(ini, n, cal)

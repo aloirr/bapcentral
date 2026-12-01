@@ -251,12 +251,13 @@ def serie() -> dict:
         for u, sh in enumerate(SHARE.values()):
             ind["res.fat"]["linhas"].append([n, u, round(70_000 * sh * tend + (n % 7) * 100, 2)])
             ind["res.pecas"]["linhas"].append([n, u, round(29_000 * sh * tend + (n % 5) * 50, 2)])
-            ind["prod.vis"]["linhas"].append([n, u, (9, 7, 4)[u]])
-            ind["res.markup"]["linhas"].append([n, u, 18.0 * 100, 100.0])        # num = venda − custo, den = custo (escala 100)
-            ind["res.desc"]["linhas"].append([n, u, 12.0, 100.0])
-            ind["prod.fora"]["linhas"].append([n, u, 14.0, 100.0])
+            ind["prod.vis"]["linhas"].append([n, u, round((9, 7, 4)[u] * tend, 2)])
+            e = (1.03, 0.98, 0.95)[u] * (0.92 + 0.08 * n / dias)             # cada estado tem o seu valor e o período anterior difere
+            ind["res.markup"]["linhas"].append([n, u, round(18.0 * e, 3), 100.0])        # num = venda − custo, den = custo (escala 100)
+            ind["res.desc"]["linhas"].append([n, u, round(12.0 * e, 3), 100.0])
+            ind["prod.fora"]["linhas"].append([n, u, round(14.0 * e, 3), 100.0])
             for k, v in (("jorn", 7.6), ("ini", 8.3), ("ult", 16.8), ("alm", 1.4), ("tma", 0.30), ("tmd", 0.22)):
-                ind[f"prod.{k}"]["linhas"].append([n, u, v * (12 + u), 12.0 + u])
+                ind[f"prod.{k}"]["linhas"].append([n, u, round(v * e * (12 + u), 4), 12.0 + u])
         for j in range(6):
             ind["res.pos"]["linhas"].append([n, (n + j) % 3, 1 + (n * 6 + j) % 200, 500.0 + n % 5])
             ind["res.ped"]["linhas"].append([n, (n + j) % 3, 1 + n * 6 + j, 500.0 + n % 5])
@@ -268,10 +269,10 @@ def serie() -> dict:
     ind["res.ped"].update(meta("Pedidos faturados", "A", "inteiro", tipo="distintos_positivos"))
     ind["res.pecas"].update(meta("Faturamento de peças", "A", "moeda_compacta", tipo="soma"))
     ind["res.ticket"] = meta("Ticket por cliente", "A", "moeda_compacta", tipo="divisao", num="res.fat", den="res.pos")
-    ind["res.markup"].update(meta("Markup", "A", "pct1", tipo="razao", escala=1))
-    ind["res.desc"].update(meta("Desconto comercial", "A", "pct1", tipo="razao", escala=1, bom="menor"))
+    ind["res.markup"].update(meta("Markup", "A", "pct1", tipo="razao", escala=100))
+    ind["res.desc"].update(meta("Desconto comercial", "A", "pct1", tipo="razao", escala=100, bom="menor"))
     ind["prod.vis"].update(meta("Visitas", "B", "inteiro", tipo="soma"))
-    ind["prod.fora"].update(meta("% Fora de rota", "B", "pct0", tipo="razao", escala=1, bom="menor"))
+    ind["prod.fora"].update(meta("% Fora de rota", "B", "pct0", tipo="razao", escala=100, bom="menor"))
     for k, t, f, b in (("jorn", "Jornada líquida", "horas", "maior"), ("ini", "1º cliente", "horas", "menor"), ("ult", "Último cliente", "horas", "maior"),
                        ("alm", "Intervalo de almoço", "horas", "menor"), ("tma", "TMA · atendimento", "minutos", "menor"),
                        ("tmd", "TMD · deslocamento", "minutos", "menor")):
