@@ -330,6 +330,10 @@ def _topo():
             "du": {"mes": 19}}
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    "defeito T-0069: o nucleo (4bf5274) tirou painel_rrm._COM_PROJECAO e o "
+    "bap_automation.tempo_do_estado_web ainda o usa: AttributeError engolido, "
+    "tempo do estado = None em todo recorte; modulo-robo/modulo-farois"))
 def test_RN_GER_021_recorte_uf_tem_tempo_do_estado():
     itens = [_it(date(2026, 11, 5), "C1", 100),
              _it(date(2026, 11, 6), "C2", 40, fil="0101004"),

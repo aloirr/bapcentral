@@ -481,3 +481,13 @@ def test_RN_GER_007_tempo_projecao_igual_ao_valor_nos_cartoes_de_volume(
     assert t["versao_tempo"] == 1 and len(t["calendario"]) == 14
     assert t["du"]["fechados_b"] <= t["du"]["passados_a"] <= t["du"]["mes"]
     assert "_serie_painel" in r
+
+
+def test_RN_GER_021_comparativo_grupo_b_no_1o_du_sem_100_por_cento():
+    # FT5: no 1o DU o grupo B tem 0 DU fechados: o comparativo sai "—",
+    # sem −100% (nada de mes de comparacao ate o DU 0)
+    s = _serie([_it(date(2026, 10, 5), "C1", 100)])
+    r = pr.comparativo_ate_du(s, "res.pecas", 0.0, [(2026, 10)], ["out"], 0,
+                              FER, str, pr.v_pct)[0]
+    assert r["ate_du"] == 0 and r["texto"] == "—" and r["var"] == ""
+    assert r["tom"] == "" and r["valor"] is None
