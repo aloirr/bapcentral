@@ -16,7 +16,7 @@
       {% if vi and vi.sel and (vi.sel.tem_ant or vi.sel.tem_tempo) %}{% set sl = vi.sel %}
       {# T-0069: um seletor de período só (FT1 a FT5): Mês atual, Mês anterior, Mês escolhido e Intervalo de datas; "Aplicar" na barra do próprio bloco #}
       <details class="per-sel"><summary aria-label="Período"><b>{{ sl.txt }}</b></summary>
-      <form class="per-pop" method="get" action="/painel"><input type="hidden" name="aba" value="{{ aba }}">{% if uf %}<input type="hidden" name="uf" value="{{ uf }}">{% endif %}
+      <form class="per-pop" method="get" action="/painel"><input type="hidden" name="aba" value="{{ aba }}">{% if uf %}<input type="hidden" name="uf" value="{{ uf }}">{% endif %}{% if vi.sup_i %}<input type="hidden" name="sup" value="{{ vi.sup_i }}"><input type="hidden" name="o" value="{{ vi.origem }}">{% endif %}
         <label class="per-op{{ ' on' if sl.modo == 'atual' }}"><input type="radio" name="periodo" value="atual"{{ ' checked' if sl.modo == 'atual' }}><span class="per-nome">Mês atual</span><small>{{ sl.atual_rot }}</small></label>
         {% if sl.tem_ant %}<label class="per-op{{ ' on' if sl.modo == 'ant' }}"><input type="radio" name="periodo" value="ant"{{ ' checked' if sl.modo == 'ant' }}><span class="per-nome">Mês anterior</span><small>{{ sl.ant_rot }}</small></label>{% endif %}
         {% if sl.tem_tempo %}

@@ -399,8 +399,8 @@ def test_RN_GER_006_T0039_supervisor_e_estado_juntos_na_aba_rrm_vale_a_BAP_intei
     assert "_AM" not in r.headers["content-disposition"] and "_SUPERVISOR" not in r.headers["content-disposition"]
 
 
-def test_T0039_troca_de_periodo_zera_o_supervisor_e_nao_poe_nome_na_url(admin):
-    """T-0069: o índice do supervisor muda de um mês para o outro; o seletor de período não leva o `sup` (volta a "Todos")."""
+def test_T0069_troca_de_periodo_mantem_o_supervisor_pelo_nome_sem_pôr_nome_na_url(admin):
+    """O supervisor escolhido continua escolhido ao trocar de período: o índice da origem vira nome só na memória do servidor."""
     p = pacote39()
     ma = p["relatorios"]["vc_painel"]["mes_anterior"]
     ma["supervisores"] = SUPS[1:]                                  # no mês anterior o primeiro supervisor não existe
@@ -408,11 +408,15 @@ def test_T0039_troca_de_periodo_zera_o_supervisor_e_nao_poe_nome_na_url(admin):
     assert postar(admin, p).status_code == 200
     h = admin.get("/painel?aba=faturamento&sup=1").text            # Beta: índice 1 hoje, índice 0 no mês anterior
     form = re.search(r'<form class="per-pop".*?</form>', h, re.S).group(0)
-    assert 'name="sup"' not in form and 'name="aba" value="faturamento"' in form
+    assert 'name="sup" value="1"' in form and 'name="o" value="atual"' in form
     for nome in SUPS:
         assert nome.split()[1] not in "".join(re.findall(r'href="[^"]*"', h)) + form
-    ant = admin.get("/painel?aba=faturamento&sup=0&mes=ant").text    # Beta no mês anterior (índice 0): os links da própria tela guardam o índice dele
-    assert re.search(r'href="/painel\?[^"]*sup=0[^"]*"', ant) and "mes=ant" in ant
+    ant = admin.get("/painel?aba=faturamento&periodo=ant&sup=1&o=atual").text       # Beta no mês anterior: índice 0
+    assert 'name="sup" value="0"' in ant and 'name="o" value="ant"' in ant and "Supervisor Beta" in ant
+    volta = admin.get("/painel?aba=faturamento&periodo=atual&sup=0&o=ant").text      # de volta ao atual: índice 1
+    assert 'name="sup" value="1"' in volta
+    alfa = admin.get("/painel?aba=faturamento&periodo=ant&sup=0&o=atual").text       # Alfa não existe no mês anterior: Todos + aviso
+    assert 'name="o"' not in alfa and "Sem dados deste supervisor nesta aba." in alfa
 
 
 # ------------------------------------------------------------------ mês fechado: o que o PC devolve, sem projeção (RN-GER-007)

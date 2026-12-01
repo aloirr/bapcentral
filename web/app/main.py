@@ -478,13 +478,36 @@ def criar_app() -> FastAPI:
             "max": hoje.isoformat() if hoje else "", "min": ((tempo or {}).get("intervalo") or {}).get("de", "")}
         return p
 
+    def mapear_sup(rel0, p: dict, sup: str, origem: str) -> tuple[str, str]:
+        """T-0069: o supervisor escolhido continua escolhido ao trocar de período. O índice `sup` é da lista do período de ORIGEM
+        (`o` na URL: atual, ant ou mes:AAAA-MM); aqui ele vira o nome só na memória e volta como índice da lista do período novo.
+        Nome nunca vai à URL. Sem o supervisor no período novo: "Todos" e o aviso de sempre."""
+        if not origem or not re.fullmatch(r"[0-9]{1,2}", sup):
+            return sup, ""
+        rel = rel0 if isinstance(rel0, dict) else {}
+        if origem.startswith("mes:"):
+            it = next((i for i in (rel.get("historico_meses") or []) if isinstance(i, dict) and origem == f"mes:{i.get('ano')}-{i.get('mes', 0):02d}"), None)
+            fonte = (ind.farol(it["rid"]) if it and it.get("rid") and ind.entrada(it["rid"]) else rel.get("mes_anterior")) if it else None
+        else:
+            fonte = rel.get("mes_anterior") if origem == "ant" else rel
+        alvo = p["hist"] if p["modo"] == "mes" else (rel.get("mes_anterior") if p["modo"] == "ant" else rel)
+        lista = [str(x) for x in ((fonte or {}).get("supervisores") or [])]
+        if int(sup) >= len(lista):
+            return "", ""
+        nome = lista[int(sup)]
+        destino = [str(x) for x in ((alvo or {}).get("supervisores") or [])]
+        return (str(destino.index(nome)), "") if nome in destino else ("", SEM_DADO_SUPERVISOR)
+
     @app.get("/painel", response_class=HTMLResponse)
     async def painel(request: Request, aba: str = "resultado", uf: str = "", sup: str = ""):
         exige(usuario(request), PAINEL_RID)
         rel0 = ind.farol(PAINEL_RID)
         p = periodo_painel(rel0, pedido_de(request))
+        sup, aviso_sup = mapear_sup(rel0, p, sup, (request.query_params.get("o") or "")[:12])
+        if aviso_sup:
+            p["avisos"].append(aviso_sup)
         rel, vi = visao_painel(rel0, sup, "ant" if p["modo"] in ("ant", "mes") else "", p["hist"])
-        vi.update(pq=p["pq"], sel=p["seletor"], modo=p["modo"], sem_nota=p["sem_nota"], link_mes={}, so_rrm_txt=intervalo.AVISO_INTERVALO_SO_RRM)
+        vi.update(origem=("ant" if p["modo"] == "ant" else f"mes:{p['pq']['m']}" if p["modo"] == "mes" else "atual"), pq=p["pq"], sel=p["seletor"], modo=p["modo"], sem_nota=p["sem_nota"], link_mes={}, so_rrm_txt=intervalo.AVISO_INTERVALO_SO_RRM)
         vi["avisos"] = [*p["avisos"], *vi["avisos"]]
         uf = "" if vi["sup"] else uf_da_url(uf)             # supervisor e estado são exclusivos: com supervisor, a tela e o Excel ignoram o estado
 
@@ -553,6 +576,7 @@ def criar_app() -> FastAPI:
         exige(u, PAINEL_RID)
         rel0 = ind.farol(PAINEL_RID)
         p = periodo_painel(rel0, pedido_de(request))
+        sup, _ = mapear_sup(rel0, p, sup, (request.query_params.get("o") or "")[:12])
         rel, vi = visao_painel(rel0, sup, "ant" if p["modo"] in ("ant", "mes") else "", p["hist"])
         if aba not in (rel.get("abas") or {}) and aba not in (rel.get("paineis") or {}):
             return JSONResponse({"erro": "aba inválida"}, status_code=400)
