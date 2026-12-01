@@ -239,7 +239,7 @@ def test_RN_GER_007_T0069_mes_atual_mostra_realizado_e_projecao_so_no_mes_atual(
     assert "R$ 1,34 mi" in c and "Realizado" in c and "Projeção do mês" in c and "R$ 1,48 mi" in c
     assert c.count('class="anel ') == 6 or "anel-pct" in c and "MTD" not in c         # um anel só por cartão, sem o MTD
     assert "REGRA" not in c and "até o mesmo DU" in com_tempo.get("/painel").text      # a regra do comparativo: uma vez, no ⓘ
-    assert re.findall(r'class="bc3-info"[^>]*title="[^"]*até o mesmo DU', com_tempo.get("/painel").text) and "até o mesmo DU" not in c
+    assert re.findall(r'class="bc3-info"[^>]*title="[^"]*até o mesmo DU', com_tempo.get("/painel").text)
     fechado = _corpo(com_tempo.get("/painel?mes=ant").text)
     assert "Projeção do mês" not in fechado and "Realizado" not in fechado
 

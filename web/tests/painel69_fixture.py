@@ -51,10 +51,15 @@ def tempo_cartao(c: dict, fechado: bool) -> dict:
         k["mes"] = k["mes"] if k["mes"] >= 1 else 12
         k["ate_data"] = None if fechado else f"2026-{k['mes']:02d}-28"
     meta = (c["aneis"][-1] if c["aneis"] else None)
-    return {"titulo": tit, "realizado": _val(1340000.0, "R$ 1,34 mi" if not fechado else c["valor"]),
-            "projecao": None if fechado or "proj" not in c["titulo"] else _val(1410000.0, c["valor"]),
+    real = {"fat": "R$ 1,34 mi", "pos": "149", "ped": "163", "vis": "310"}.get(c.get("chave", ""), c["valor"])
+    if c["titulo"].startswith("Faturamento por DU"):
+        real = "R$ 66 mil"
+    tem_proj = not fechado and c.get("chave") in ("fat", "pos", "ped", "vis") and not c["titulo"].startswith("Faturamento por DU")
+    b = tem_proj and c["chave"] == "vis"
+    return {"titulo": tit, "realizado": _val(1340000.0, c["valor"] if fechado else real),
+            "projecao": _val(1410000.0, "405" if b else c["valor"]) if tem_proj else None,
             "meta": _val(1500000.0, meta[2]) if meta else None, "ating": float(meta[1]) if meta else None,
-            "grupo": "A", "du": 22 if fechado else 20, "periodo": "", "comparativo": comp}
+            "grupo": "B" if b else "A", "du": 22 if fechado else (19 if b else 20), "periodo": " · até 26/11" if b else "", "comparativo": comp}
 
 
 def _chaves(cartoes: list, visao: str) -> None:

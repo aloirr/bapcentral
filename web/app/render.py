@@ -129,7 +129,7 @@ def cartao(c: dict) -> dict:
     else:
         out["legenda"] = periodo
     meta = t.get("meta") or {}
-    out["aneis"] = [_anel(["MÊS", t["ating"], meta.get("texto", "")])] if t.get("ating") is not None else []
+    out["aneis"] = [_anel(["MÊS", t["ating"], str(meta.get("texto", "")).removeprefix("R$ ")])] if t.get("ating") is not None else []
     out["faixa"] = _faixa_tempo(t.get("comparativo"))
     if out["estados"]:
         out["estados"]["legenda"] = ""                  # a legenda das barras vai uma vez para o ⓘ do título (simulação 01)
