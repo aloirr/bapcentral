@@ -24,6 +24,7 @@ REGRAS (03/10/2026):
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -20146,16 +20147,30 @@ def serie_painel(ctx, de, ate, rng=None) -> dict:
     pos_uf = {u: i for i, u in enumerate(ufs)}
     fat, pec = defaultdict(float), defaultdict(float)
     cli, ped = defaultdict(float), defaultdict(float)
+    mk, ds = defaultdict(lambda: [0.0, 0.0]), defaultdict(lambda: [0.0, 0.0])
+    tem_custo = hasattr(ctx, "comercial")
     for it in ctx.tabela["itens"]:
         d = it.get("dt_nf")
         if not d or d < de or d > ate or not _conta_valida(it):
-            continue
+            continue                                    # RN-GER-005
         v = _liquido(it)
         if v is None:
             continue
         dia = (d - de).days
         u = pos_uf.get(uf_da_filial(it.get("filial")), 4)
         fat[(dia, u)] += v
+        if it["tipo"] == "VND":
+            if tem_custo:
+                # a mesma regra do vc_markup: so a venda com custo
+                cu, su, _o = _custo_do_item(ctx, it)
+                custo = (cu + su) * (it.get("qtd") or 0)
+                if custo:
+                    mk[(dia, u)][0] += it["valor"] - custo
+                    mk[(dia, u)][1] += custo
+            tab = (it.get("p_tab") or 0) * (it.get("qtd") or 0)
+            tab = tab if (it.get("p_tab") or 0) > 0 else it["valor"]
+            ds[(dia, u)][0] += tab - it["valor"]
+            ds[(dia, u)][1] += tab
         if _eh_pecas(ctx, it["cod"]):
             pec[(dia, u)] += v
         cli[(dia, u, it["cliente"])] += v
@@ -20169,6 +20184,9 @@ def serie_painel(ctx, de, ate, rng=None) -> dict:
         return [[k[0], k[1], k[2], round(v, 2)]
                 for k, v in sorted(m.items(), key=lambda kv: kv[0][:2]
                                    + (str(kv[0][2]),))]
+    def razao(m):
+        return [[k[0], k[1], round(a, 2), round(b, 2)]
+                for k, (a, b) in sorted(m.items())]
     ind = {
         "res.fat": {"titulo": "Faturamento líquido", "tipo": "soma",
                     "grupo": "A", "formato": "moeda_compacta",
@@ -20186,6 +20204,12 @@ def serie_painel(ctx, de, ate, rng=None) -> dict:
         "res.pecas": {"titulo": "Faturamento de peças", "tipo": "soma",
                       "grupo": "B", "formato": "moeda_compacta",
                       "linhas": soma(pec)},
+        "res.markup": {"titulo": "Markup", "tipo": "razao", "escala": 100,
+                       "grupo": "A", "formato": "pct1",
+                       "linhas": razao(mk)},
+        "res.desc": {"titulo": "Desconto comercial", "tipo": "razao",
+                     "escala": 100, "grupo": "A", "formato": "pct1",
+                     "linhas": razao(ds)},
         "res.inad": {"titulo": "Inadimplência", "tipo": "sem_intervalo",
                      "motivo": "foto"},
         "res.top30": {"titulo": "TOP 30 que comprou",
@@ -20209,3 +20233,33 @@ def serie_painel(ctx, de, ate, rng=None) -> dict:
              "ate_b": (ate - timedelta(days=1)).isoformat(),
              "ufs": ufs, "indicadores": ind}
     return pseudonimizar_serie(serie, rng)
+
+
+_CHAVES_CORPO_MES = ("abas", "paineis", "avisos", "supervisores",
+                     "por_supervisor")
+
+
+def corpo_mes_historico(corpo, ano, mes, montado_em) -> dict:
+    """§10.14.11 (puro): o corpo de um mes fechado do historico = o mesmo
+    corpo do `mes_anterior` (abas, paineis, avisos, supervisores,
+    por_supervisor) com ano, mes, fechado, rotulo, montado_em e titulo.
+    Sem projecao nos cartoes, sem `mes_anterior` nem `historico_meses`."""
+    rotulo = f"{MESES_CURTOS[mes]}/{ano}"
+    saida = {"titulo": f"Painel Executivo · {rotulo}", "ano": ano,
+             "mes": mes, "fechado": True, "rotulo": rotulo,
+             "montado_em": montado_em}
+    for k in _CHAVES_CORPO_MES:
+        if k in corpo:
+            saida[k] = copy.deepcopy(corpo[k])
+
+    def sem_proj(o):
+        if isinstance(o, dict):
+            if isinstance(o.get("tempo"), dict):
+                o["tempo"]["projecao"] = None
+            for v in o.values():
+                sem_proj(v)
+        elif isinstance(o, list):
+            for v in o:
+                sem_proj(v)
+    sem_proj(saida)
+    return saida

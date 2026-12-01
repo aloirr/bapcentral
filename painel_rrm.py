@@ -942,3 +942,65 @@ def _cartao_pil(d, x, y, w, h, c, pal, F, P):
     if est.get("legenda"):
         d.text((x + w - pad, y + h - P(10)), "● " + est["legenda"],
                font=F(8), fill=(107, 112, 117), anchor="rm")
+
+
+# ---- T-0069 (RN-GER-021): o `tempo` do cartao (contrato §10.14.8) ----------
+_TIPOS_VOLUME = ("soma", "distintos_positivos", "distintos")
+
+
+def _num_tempo(valor, fmt):
+    return {"valor": valor, "texto": fmt(valor) if valor is not None
+            else "—"}
+
+
+def tempo_do_cartao(chave, real, proj, meta, ating, grupo, du, periodo,
+                    comparativo, fmt, titulo) -> dict:
+    """Puro. Monta o `tempo` do cartao: realizado separado da projecao.
+    `proj` so no mes atual e so onde a RN-GER-007 tem projecao (None = sem).
+    `titulo` vem sem o sufixo ' · proj.'; o periodo do grupo B vai no fim."""
+    titulo = titulo.replace(" · proj.", "")
+    if periodo and periodo not in titulo:
+        titulo += periodo
+    return {"titulo": titulo,
+            "realizado": _num_tempo(real, fmt),
+            "projecao": None if proj is None else _num_tempo(proj, fmt),
+            "meta": meta if meta is None or isinstance(meta, dict)
+            else _num_tempo(meta, fmt),
+            "ating": None if ating is None else round(ating, 1),
+            "grupo": grupo if grupo in ("A", "B") else
+            ("B" if chave in _rn().GRUPO_B_CARTOES else "A"),
+            "du": du, "periodo": periodo or "",
+            "comparativo": list(comparativo or [])}
+
+
+def comparativo_ate_du(serie, chave, real, meses_comp, rotulos, du,
+                       calendario, fmt, var_fn, uf=None) -> list:
+    """FT5 (puro): o comparativo do mes atual. Nos indicadores de volume,
+    o realizado do mes de comparacao ate o MESMO DU (grupo A conta hoje,
+    grupo B nao: o `du` ja vem do grupo do cartao); nas razoes, medias e
+    no que nao esta na serie, o mes inteiro (ate_du None). Variacao que
+    arredonda para 0 tem tom ''."""
+    rn = _rn()
+    ind = (serie or {}).get("indicadores", {}).get(chave) or {}
+    volume = ind.get("tipo") in _TIPOS_VOLUME
+    out = []
+    for (ano, mes), rot in zip(meses_comp, rotulos):
+        ini = date(ano, mes, 1)
+        fim = date(ano + (mes == 12), mes % 12 + 1, 1) - timedelta(days=1)
+        ate_du, ate_data = None, None
+        if volume and du:
+            ate_data = rn.data_do_du(ano, mes, du, calendario)
+            ate_du = du
+            fim = ate_data
+        val = None
+        if ind and ind.get("tipo") != "sem_intervalo":
+            val = rn.agregar_serie(serie, chave, ini, fim, uf, calendario)
+        txt, tom = var_fn(real, val) if val is not None else ("", "")
+        if txt == "igual" or txt in ("0%", "+0%", "−0%"):
+            tom = ""
+        out.append({"rotulo": rot, "ano": ano, "mes": mes,
+                    "ate_du": ate_du,
+                    "ate_data": ate_data.isoformat() if ate_data else None,
+                    "valor": val, "texto": fmt(val) if val is not None
+                    else "—", "var": txt, "tom": tom})
+    return out

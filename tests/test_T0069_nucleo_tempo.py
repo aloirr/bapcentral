@@ -136,3 +136,104 @@ def test_serie_sem_codigo_do_erp_e_pseudonimo_muda_a_cada_pacote():
     assert s1["indicadores"]["res.pos"]["linhas"][0][2] != \
         s2["indicadores"]["res.pos"]["linhas"][0][2]
     assert 1 <= s1["indicadores"]["res.pos"]["linhas"][0][2] <= 10_000_000
+
+
+# ---- painel_rrm: tempo e comparativo (FT5) --------------------------------
+import painel_rrm as pr
+
+
+def _itens_comp():
+    # out: 100 no DU 1 (01/10) e 50 em 30/10; nov: 80 em 03/11
+    return [_it(date(2026, 10, 1), "C1", 100, ped="A"),
+            _it(date(2026, 10, 30), "C2", 50, ped="B"),
+            _it(date(2026, 11, 3), "C3", 80, ped="C")]
+
+
+def test_RN_GER_021_comparativo_ate_o_mesmo_du_volume():
+    s = _serie(_itens_comp())
+    r = pr.comparativo_ate_du(s, "res.fat", 80.0, [(2026, 10)], ["out"], 1,
+                              FER, lambda v: f"{v:.0f}", pr.v_pct)
+    c = r[0]
+    assert c["ate_du"] == 1 and c["ate_data"] == "2026-10-01"
+    assert c["valor"] == 100.0           # so o dia 01/10, nao o mes cheio
+    assert c["var"] == "−20%" and c["tom"] == "alerta"
+
+
+def test_RN_GER_021_comparativo_razao_usa_mes_inteiro_e_zero_fica_cinza():
+    s = _serie(_itens_comp())
+    r = pr.comparativo_ate_du(s, "res.ticket", 75.0, [(2026, 10)], ["out"],
+                              1, FER, lambda v: f"{v:.0f}", pr.v_pct)[0]
+    assert r["ate_du"] is None and r["ate_data"] is None
+    assert r["valor"] == 75.0 and r["tom"] == ""      # 0%: cinza
+
+
+def test_RN_GER_007_comparativo_mes_curto_usa_mes_inteiro():
+    s = _serie(_itens_comp())
+    r = pr.comparativo_ate_du(s, "res.fat", 1.0, [(2026, 10)], ["out"], 40,
+                              FER, str, pr.v_pct)[0]
+    assert r["ate_data"] == "2026-10-31" and r["valor"] == 150.0
+
+
+def test_RN_GER_007_tempo_realizado_e_projecao_grupo_a_conta_hoje():
+    t = pr.tempo_do_cartao("fat", 1340000.0, 1410000.0, 1500000.0, 94.04,
+                           "A", 20, "", [], pr.reais,
+                           "Faturamento líquido · proj.")
+    assert t["titulo"] == "Faturamento líquido"
+    assert t["realizado"]["valor"] == 1340000.0
+    assert t["projecao"]["valor"] == 1410000.0 and t["ating"] == 94.0
+
+
+def test_RN_GER_007_tempo_grupo_b_sem_hoje_com_periodo():
+    t = pr.tempo_do_cartao("pecas", 10.0, 12.0, None, None, "B", 19,
+                           " · até 26/11", [], pr.br, "Peças")
+    assert t["grupo"] == "B" and t["du"] == 19
+    assert t["titulo"].endswith(" · até 26/11") and t["meta"] is None
+
+
+def test_tempo_no_mes_fechado_sem_projecao():
+    corpo = {"abas": [{"dados": {"res": [{"tempo": {
+        "projecao": {"valor": 1}}}]}}], "avisos": []}
+    r = rn.corpo_mes_historico(corpo, 2026, 9, "2026-11-02T06:45:00-04:00")
+    assert r["fechado"] is True and r["rotulo"] == "SET/2026"
+    assert r["titulo"] == "Painel Executivo · SET/2026"
+    assert r["abas"][0]["dados"]["res"][0]["tempo"]["projecao"] is None
+    assert corpo["abas"][0]["dados"]["res"][0]["tempo"]["projecao"] \
+        == {"valor": 1}                   # nao mexe no original
+    assert "mes_anterior" not in r
+
+
+def test_RN_GER_005_conta_000040_fora_de_toda_a_serie():
+    itens = [_it(date(2026, 11, 5), "C1", 100, ped="A"),
+             _it(date(2026, 11, 5), "C9", 900, ped="Z", vend="000040")]
+    s = _serie(itens)
+    a, b = date(2026, 11, 1), date(2026, 11, 30)
+    for k in ("res.fat", "res.pos", "res.ped", "res.pecas"):
+        assert rn.agregar_serie(s, k, a, b) in (100, 1, 0)
+    assert rn.agregar_serie(s, "res.fat", a, b) == 100
+    assert rn.agregar_serie(s, "res.pos", a, b) == 1
+    assert rn.agregar_serie(s, "res.ped", a, b) == 1
+    assert rn.agregar_serie(s, "res.desc", a, b) == 0.0   # sem 900 na base
+
+
+def test_markup_da_serie_usa_custo_do_item_como_o_vc_markup(monkeypatch):
+    itens = [_it(date(2026, 11, 5), "C1", 150, ped="A"),
+             _it(date(2026, 11, 6), "C2", 90, ped="B"),   # sem custo: fora
+             _it(date(2026, 11, 7), "C9", 500, ped="Z", vend="000040")]
+    for it in itens:
+        it["qtd"] = 2
+    ctx = Ctx(itens)
+    ctx.comercial = {}
+    custos = {"C1": (50.0, 0.0, "CD"), "C2": (0.0, 0.0, ""),
+              "C9": (10.0, 0.0, "CD")}
+    visto = []
+
+    def fake(c, it):
+        visto.append(it["cliente"])
+        return custos[it["cliente"]]
+    monkeypatch.setattr(rn, "_custo_do_item", fake)
+    s = rn.serie_painel(ctx, date(2026, 11, 1), date(2026, 11, 30),
+                        random.Random(1))
+    assert "C9" not in visto                       # 000040 nem chega ao custo
+    # custo = (50+0)*2 = 100; markup = (150-100)/100 = 50%
+    assert rn.agregar_serie(s, "res.markup", date(2026, 11, 1),
+                            date(2026, 11, 30)) == 50.0
