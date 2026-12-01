@@ -370,7 +370,7 @@ def test_T0069_indicador_que_vira_sem_intervalo_sai_do_cartao_e_entra_no_aviso(a
     p["relatorios"]["vc_painel_serie"]["indicadores"]["res.ticket"]["den"] = "res.fat"
     assert por_farol(admin, p)[0].status_code == 200
     c = _corpo(admin.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
-    assert "POSITIVAÇÃO" not in c and intervalo.AVISO_INTERVALO_SEM_INDICADOR in c
+    assert "POSITIVAÇÃO" not in c and intervalo.AVISO_INTERVALO_SEM_INDICADORES in c
 
 
 def _rotulos_da_faixa(c):
@@ -525,10 +525,11 @@ def test_T0069_indicadores_sem_intervalo_saem_e_um_aviso_so_diz_isso(com_tempo):
     h = com_tempo.get("/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
     c = _corpo(h)
     assert "% CONVERSÃO NOS VISITADOS" not in c and "% 1ª VISITA" not in c and ">—<" not in c
-    assert c.count(intervalo.AVISO_INTERVALO_SEM_INDICADOR) == 1 and '<p class="aviso atencao">' + intervalo.AVISO_INTERVALO_SEM_INDICADOR in c
+    assert c.count(intervalo.AVISO_INTERVALO_SEM_INDICADORES) == 1 and '<p class="aviso atencao">' + intervalo.AVISO_INTERVALO_SEM_INDICADORES in c
+    assert intervalo.AVISO_INTERVALO_SEM_INDICADOR not in c
     assert "rrm-sem" not in c
     mes = _corpo(com_tempo.get("/painel?aba=produtividade").text)
-    assert "% CONVERSÃO NOS VISITADOS" in mes and intervalo.AVISO_INTERVALO_SEM_INDICADOR not in mes      # fora do intervalo, como o PC manda
+    assert "% CONVERSÃO NOS VISITADOS" in mes and intervalo.AVISO_INTERVALO_SEM_INDICADORES not in mes      # fora do intervalo, como o PC manda
 
 
 def test_T0069_barras_com_maximo_zero_ficam_com_altura_zero():
@@ -546,3 +547,14 @@ def test_T0069_intervalo_cada_estado_tem_o_seu_valor_e_per_ant_difere_de_zero(co
     vals = re.findall(r'<div class="txt-b">([^<]*)</div>', fora)
     assert len(set(vals)) == 3 and "0,0%" not in vals                         # um valor por estado, nunca ~0% de uma razão de 18%
     assert re.search(r'per\. ant\.</span> <b class="t-(?:ok|alerta)">[+−]', fora)
+
+
+def test_T0069_aviso_singular_so_para_indicador_que_soma_mas_nao_tem_dado_no_inicio(admin):
+    """O `de` do indicador cai depois do início escolhido: o cartão fica com "—" e o aviso singular no title (nunca o plural)."""
+    p = pacote69_completo()
+    p["relatorios"]["vc_painel_serie"]["indicadores"]["prod.vis"]["de"] = "2026-11-01"
+    assert por_farol(admin, p)[0].status_code == 200
+    h = admin.get("/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+    c = _corpo(h)
+    assert f'<div class="rc-valor" title="{intervalo.AVISO_INTERVALO_SEM_INDICADOR}">—</div>' in c
+    assert "VISITAS<" in c and '<p class="aviso atencao">' + intervalo.AVISO_INTERVALO_SEM_INDICADOR not in c

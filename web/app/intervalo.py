@@ -22,7 +22,8 @@ AVISO_INTERVALO_INVERTIDO = "A data inicial é depois da final. Ajuste o interva
 AVISO_INTERVALO_FUTURO = "O intervalo vai no máximo até hoje ({dia})."
 AVISO_INTERVALO_LONGO = "O intervalo vai até {n} meses. Encurte as datas."
 AVISO_HISTORICO_INDISPONIVEL = "Histórico ainda não disponível."
-AVISO_INTERVALO_SEM_INDICADOR = "Este indicador não se soma em intervalo de datas. Veja por mês."
+AVISO_INTERVALO_SEM_INDICADORES = "Estes indicadores não se somam em intervalo de datas. Veja por mês."   # aba com cartão `sem_intervalo` (§10.7.6)
+AVISO_INTERVALO_SEM_INDICADOR = "Este indicador não se soma em intervalo de datas. Veja por mês."      # indicador que soma mas sem dado no início (`de`)
 AVISO_INTERVALO_SO_RRM = "No intervalo de datas, só Resultado, Produtividade e Por DU. Escolha um mês para ver esta aba."
 
 

@@ -563,7 +563,7 @@ def criar_app() -> FastAPI:
             todos = render.cartoes_intervalo(tela["brutos"], tela["visao"], p["serie"], p["tempo"], p["ini"], p["fim"], escolhido)
             tela["cartoes"] = [c for c in todos if not c.get("sem_valor")]       # sem valor no intervalo: o cartão sai e um aviso só diz isso
             if len(tela["cartoes"]) < len(todos):
-                vi["avisos"] = [*vi["avisos"], intervalo.AVISO_INTERVALO_SEM_INDICADOR]
+                vi["avisos"] = [*vi["avisos"], intervalo.AVISO_INTERVALO_SEM_INDICADORES]
         elif any(isinstance(c.get("tempo"), dict) for c in tela["brutos"]):
             tela["como_ler"] = (tela["como_ler"] + " " + render.REGRA_COMPARATIVO).strip() if p["modo"] == "atual" else tela["como_ler"]
         tela["sem_nota"] = bool(p["modo"] == "atual" and p["tempo"] and p["tempo"].get("primeira_nota_do_mes") is None)
