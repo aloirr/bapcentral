@@ -819,7 +819,8 @@ Visita não tem recorte por estado (RN-GER-006: a tabela não traz a UF do clien
 | `AVISO_INTERVALO_FUTURO` | a web (§10.14.12, conferência 3; FT3) | `O intervalo vai no máximo até hoje ({DD}/{MM}).` (o `tempo.hoje`) |
 | `AVISO_INTERVALO_LONGO` | a web (§10.14.12, conferência 4; FT3) | `O intervalo vai até {n} meses. Encurte as datas.` `{n}` = `tempo.intervalo.meses_max` (12) |
 | `AVISO_HISTORICO_INDISPONIVEL` | a web: intervalo antes do histórico (§10.14.12, conferência 5), opção desligada no seletor (`title`) e mês do índice sem farol (§10.14.11) | `Histórico ainda não disponível.` |
-| `AVISO_INTERVALO_SEM_INDICADOR` | a web, no `title` do "—" de um indicador `sem_intervalo` ou sem dado no início do intervalo (§10.14.10, §10.14.12) | `Este indicador não se soma em intervalo de datas. Veja por mês.` |
+| `AVISO_INTERVALO_SEM_INDICADOR` | a web, no `title` do "—" de um indicador que se soma em intervalo mas não tem dado no início dele (`de` do indicador depois do `ini`, §10.14.10). O `sem_intervalo` não usa mais este aviso (ver o plural) | `Este indicador não se soma em intervalo de datas. Veja por mês.` |
+| `AVISO_INTERVALO_SEM_INDICADORES` | a web, **só no intervalo de datas**, **uma vez por aba** RRM que tenha algum indicador `sem_intervalo` (§10.14.10, §10.14.12), na área de alertas. Os cartões `sem_intervalo` **saem da tela** no intervalo (% Conversão, % 1ª visita e os outros), e a grade se refaz com os que ficam (regra 12). Decisão do gerente, achado do revisor-ux | `Estes indicadores não se somam em intervalo de datas. Veja por mês.` |
 | `AVISO_INTERVALO_SO_RRM` | a web, no lugar do corpo das 9 abas de painel no intervalo (§10.14.12), com o link para o mês do fim do intervalo | `No intervalo de datas, só Resultado, Produtividade e Por DU. Escolha um mês para ver esta aba.` |
 | `AVISO_TEMPO_RECUSADO` | a web, em `avisos` do `vc_painel` (ou do mês), ao ignorar um `tempo` inválido (§10.14.14) | `Filtro de tempo incompleto nesta atualização (dados inválidos). Veja no PC.` |
 | `AVISO_SERIE_RECUSADA` | a web, em `avisos` do `vc_painel`, ao recusar o `vc_painel_serie` (§10.14.10, §10.14.14) | `Intervalo de datas fora desta atualização (dados inválidos). Veja no PC.` |
@@ -2061,7 +2062,7 @@ Um farol auxiliar (fora do menu, §10.14.15), enviado pelo `POST /api/pacote/<lo
 | `distintos` | `[dia, uf, id]` | quantos `id` distintos (clientes visitados) |
 | `divisao` | — | valor de `num` ÷ valor de `den`, os dois no mesmo intervalo e estado; `den` 0 ou `None` → `None` (ticket = faturamento ÷ positivação) |
 | `por_du` | — | valor de `base` ÷ DU do intervalo (do grupo do indicador; §10.14.12); 0 DU → `None` |
-| `sem_intervalo` | — | sempre `None` ("—" na tela) |
+| `sem_intervalo` | — | sempre `None` (no intervalo, o cartão sai da tela, §10.14.12) |
 
 - **`id` é pseudônimo:** inteiro de 1 a 10.000.000, sorteado pelo robô **a cada pacote** (`secrets.SystemRandom`), um espaço para clientes e outro para pedidos. A tabela de volta fica só na memória do robô durante a rodada; nunca vai a disco, log, pacote ou recado. Nunca código do ERP, nome ou CNPJ (regra 6).
 - **Estado:** a filial da nota (RN-GER-006), como no RRM; visitas e produtividade: o estado do supervisor (Farol de Visita), como no RRM. O total da BAP inteira usa todas as linhas, inclusive as de `""`.
@@ -2122,7 +2123,7 @@ relatorios["vc_painel"]["historico_meses"] = [
 | var, tom | como no §10.14.8 (0% → cinza) |
 | sem dado | `ini_ant` < `de` do indicador ou da série: "—", sem var |
 
-- `sem_intervalo`: o cartão mostra "—", com `AVISO_INTERVALO_SEM_INDICADOR` no `title` do número.
+- `sem_intervalo`: o cartão **sai da tela** no intervalo, e a aba mostra `AVISO_INTERVALO_SEM_INDICADORES` uma vez, na área de alertas (§10.7.6). Indicador que se soma mas não tem dado no início do intervalo (`de` do indicador): o cartão fica, com "—" e `AVISO_INTERVALO_SEM_INDICADOR` no `title` do número.
 - **As 9 abas de painel** (Resumo, Faturamento, Volume, Visitas, Positivação, Itens, Markup, Preço, Inadimplência) são montadas por mês: no intervalo, cada uma mostra só `AVISO_INTERVALO_SO_RRM` (com o link para o mês do `fim`). As 3 abas RRM funcionam.
 - **Supervisor no intervalo:** como no mês (§10.14.1), o RRM é da BAP inteira, com `AVISO_FILTRO_NAO_VALE`. **Estado no intervalo:** `uf` na soma.
 - **Excel do intervalo** (§10.14.3, mesmo botão): a folha de cartões leva RÓTULO = `titulo`, VALOR = o texto do realizado, DETALHE = `"per. ant. <var> (<texto>)"`; uma folha "Por estado" com ESTADO e uma coluna por cartão (realizado). O cabeçalho diz o período `"15/10/2026 a 27/11/2026 (32 DU)"`, o filtro e o `gerado_em`. O nome do arquivo: `PAINEL_EXECUTIVO_<ABA>_<AAAA-MM-DD>_A_<AAAA-MM-DD>[_<UF>].xlsx`.
