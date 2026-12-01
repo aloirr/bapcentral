@@ -206,6 +206,7 @@ CSS = """
 .rc-topo,.rc-faixa{background:var(--ok-claro)}
 .rc-faixa b{font-weight:600}
 .rc-faixa b.t-neutro{color:var(--suave)}
+.rc-leg b.t-ok,.rc-leg b.t-alerta{font-weight:600}
 .rc-leg b.t-ok{color:var(--ok)}.rc-leg b.t-alerta{color:var(--al)}
 @media(max-width:700px){
   .per-sel summary{min-height:var(--alvo);width:100%;box-sizing:border-box}
