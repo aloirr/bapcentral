@@ -233,7 +233,7 @@ def test_lateral_com_lista_que_rola_e_pe_sempre_visivel(admin):
     lado = admin.get("/senha").text.split('class="bc3-lado"')[1].split("</aside>")[0]
     assert lado.index('class="bc3-nav"') < lado.index("</nav>") < lado.index('class="bc3-eu"')
     css = (Path(__file__).resolve().parents[1] / "app" / "static" / "estilo.css").read_text(encoding="utf-8")
-    assert ".bc3-nav{flex:1 1 auto;min-height:0;overflow-y:auto" in css and ".rc-faixa b{font-weight:700;white-space:nowrap}" in css
+    assert ".bc3-nav{flex:1 1 auto;min-height:0;overflow-y:auto" in css and ".rc-faixa b{font-weight:600;white-space:nowrap}" in css
 
 
 def test_T0052_css_do_celular_desfaz_as_reservas_e_o_valor_tem_teto_de_22px():
