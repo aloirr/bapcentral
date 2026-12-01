@@ -3,11 +3,12 @@ de referencia do PC (`relatorios_nucleo.agregar_serie`) e a da web
 (`web/app/intervalo.agregar`), e entre os formatos de numero.
 
 A web mora em `web/` (o Render so enxerga essa pasta), entao o modulo e
-carregado pelo caminho do arquivo. Sem `web/app/intervalo.py` no branch, os
+importado como pacote (`web/` no sys.path). Sem `web/app/intervalo.py` no branch, os
 testes ficam pulados (pytest.skip com o motivo). `BAP_WEB_INTERVALO` aponta
-outro arquivo (conferencia local contra o branch da web). Dados ficticios."""
-import importlib.util
+a raiz de outro checkout (conferencia local contra o branch da web). Dados ficticios."""
+import importlib
 import os
+import sys
 import random
 from datetime import date, timedelta
 from pathlib import Path
@@ -21,15 +22,23 @@ import relatorios_nucleo as rn
 RAIZ = Path(__file__).resolve().parent.parent
 
 
-def _web():
-    arq = Path(os.environ.get("BAP_WEB_INTERVALO")
-               or RAIZ / "web" / "app" / "intervalo.py")
-    if not arq.exists():
+@pytest.fixture()
+def web():
+    """`app.intervalo` da web, importado como pacote (`web/` no sys.path),
+    como os outros testes da web; sai do sys.path e do sys.modules no fim.
+    `BAP_WEB_INTERVALO` = a raiz de outro checkout (o worktree da web)."""
+    base = Path(os.environ.get("BAP_WEB_INTERVALO") or RAIZ) / "web"
+    if not (base / "app" / "intervalo.py").exists():
         pytest.skip("web/app/intervalo.py ainda nao esta neste branch")
-    spec = importlib.util.spec_from_file_location("intervalo_web", arq)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    antes = set(sys.modules)
+    sys.path.insert(0, str(base))
+    try:
+        yield importlib.import_module("app.intervalo")
+    finally:
+        sys.path.remove(str(base))
+        for k in set(sys.modules) - antes:
+            if k == "app" or k.startswith("app."):
+                del sys.modules[k]
 
 
 DE, ATE = date(2025, 10, 1), date(2026, 11, 27)
@@ -107,8 +116,7 @@ def _intervalos(rng, k=20):
     return saida
 
 
-def test_RN_GER_021_paridade_agregar_nucleo_e_web():
-    web = _web()
+def test_RN_GER_021_paridade_agregar_nucleo_e_web(web):
     s, cal = _serie_ficticia(), _calendario()
     tipos = {ind["tipo"] for ind in s["indicadores"].values()}
     assert tipos == set(web.TIPOS)                  # os 7 tipos na fixture
@@ -147,8 +155,7 @@ _VALORES = (None, 0, 0.4, 7, 999.5, 1234.56, 99_999.4, 100_000,
             1_534_000.0, -2_480.75)
 
 
-def test_RN_GER_021_paridade_formatos_nucleo_e_web():
-    web = _web()
+def test_RN_GER_021_paridade_formatos_nucleo_e_web(web):
     assert set(_PC) == set(web.FORMATOS)
     for formato, fmt_pc in _PC.items():
         for v in _VALORES:
