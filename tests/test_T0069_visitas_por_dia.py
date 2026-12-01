@@ -41,3 +41,53 @@ def test_RN_GER_021_visitas_por_dia_clientes_pseudonimos_sem_dado_pessoal():
 def test_RN_GER_021_pseudonimo_cliente_estavel():
     assert vn.pseudonimo_cliente("000100") == vn.pseudonimo_cliente("100".zfill(6))
     assert vn.pseudonimo_cliente("000100") != vn.pseudonimo_cliente("000101")
+
+
+# ---- conferencia real: base congelada (RN-GER-021, item 9) -----------------
+# O montar regrava RELATORIOS/painel_diretor_hist.json (congelado): a fixture
+# guarda os bytes e restaura no fim, passe ou falhe.
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+import relatorios_nucleo as rn
+
+RAIZ = Path(__file__).resolve().parent.parent
+_HIST = RAIZ / "RELATORIOS" / "painel_diretor_hist.json"
+
+
+@pytest.fixture
+def hist_intocado():
+    antes = _HIST.read_bytes() if _HIST.exists() else None
+    try:
+        yield
+    finally:
+        if antes is None:
+            if _HIST.exists():
+                _HIST.unlink()
+        elif not _HIST.exists() or _HIST.read_bytes() != antes:
+            _HIST.write_bytes(antes)
+
+
+def _cartao_prod(r, chave):
+    for p in r["paineis"][:3]:
+        b = p["painel"]["blocos"][0]
+        if b["visao"] == "prod":
+            return {c["chave"]: c for c in b["dados"]["prod"]}[chave]
+    raise KeyError("prod")
+
+
+@pytest.mark.parametrize("mes", (10, 9))
+def test_RN_GER_021_9_serie_de_visitas_bate_com_o_farol_de_visita(
+        hist_intocado, mes):
+    r = rn.montar("vc_painel", RAIZ, hoje=date(2026, 11, 27),
+                  params={"ANO": "2026", "MÊS": str(mes)})
+    s = r["_serie_painel"]
+    assert "prod.vis" in s["indicadores"], "serie sem visitas"
+    ini = date(2026, mes, 1)
+    fim = date(2026, mes + 1, 1) - timedelta(1)
+    t = _cartao_prod(r, "vis")["tempo"]
+    assert t["projecao"] is None                       # mes fechado
+    assert t["realizado"]["valor"] == rn.agregar_serie(s, "prod.vis",
+                                                       ini, fim)
