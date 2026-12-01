@@ -7602,7 +7602,7 @@ def _gravar_cache_mes_anterior_web(pasta, raiz, hoje, bloco: dict) -> None:
 WEB_PAINEL_HISTORICO = True             # os meses M-2 a M-13 (cache por mes)
 WEB_PAINEL_SERIE = True                 # o farol vc_painel_serie
 WEB_PAINEL_HIST_MARCA = "t0069-1"       # marca nova = refaz os meses
-WEB_PAINEL_HIST_MESES = 12              # M-2 a M-13 (o M-1 e o mes_anterior)
+# M-2 a M-13 = painel_rrm.MESES_HISTORICO - 1 (o M-1 e o mes_anterior)
 WEB_PAINEL_HIST_NOVOS = 1               # meses novos por rodada
 WEB_PAINEL_HIST_TENTATIVAS = 2          # montagens com falha tambem gastam
 WEB_MANTER_HORAS = 26                   # idade maxima do lote do `manter`
@@ -7629,7 +7629,8 @@ def meses_historico_web(ano: int, mes: int) -> list:
     """Funcao pura: [(ano, mes)] de M-2 a M-13 do mes do pacote, do mais
     novo ao mais velho (o M-1 e o `mes_anterior`)."""
     saida = []
-    for i in range(2, WEB_PAINEL_HIST_MESES + 2):
+    import painel_rrm as _prm                           # noqa: PLC0415
+    for i in range(2, _prm.MESES_HISTORICO + 1):
         t = int(ano) * 12 + (int(mes) - 1) - i
         saida.append((t // 12, t % 12 + 1))
     return saida
@@ -7860,7 +7861,8 @@ def historico_meses_do_lote(mes_anterior, meses, calendario=None) -> list:
                       "du": d, "fechado": True,
                       "montado_em": x["montado_em"],
                       "rid": x.get("rid") or rid_mes_historico_web(a, m)})
-    return saida[:13]
+    import painel_rrm as _prm                           # noqa: PLC0415
+    return saida[:_prm.MESES_HISTORICO]
 
 
 def serie_sem_meses_web(serie: dict, calendario: dict) -> dict:
@@ -7915,13 +7917,12 @@ def tempo_do_estado_web(cartao, uf: str, visao: str, serie, topo,
         corre = (hoje.year, hoje.month) == (int(ano), int(mes))
         ini = date(int(ano), int(mes), 1)
         fim = (date.fromisoformat(topo["dados_ate_a"]) if corre else
-               date(int(ano) + (int(mes) == 12), int(mes) % 12 + 1, 1)
-               - timedelta(days=1))
+               _rn._fim_do_mes(int(ano), int(mes)))   # noqa: SLF001
         real = _rn.agregar_serie(serie, ck, ini, fim, uf, cal)
         du = t.get("du")
         pj = None
         ndm = (topo.get("du") or {}).get("mes")
-        if (corre and visao != "du" and chave in _prm._COM_PROJECAO  # noqa: SLF001
+        if (corre and visao != "du" and t.get("projecao") is not None
                 and real is not None and du and ndm):
             pj = _rn.projecao_ritmo(real, du / ndm)
         comp = _prm.comparativo_ate_du(
