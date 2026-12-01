@@ -666,7 +666,12 @@ def calcular(ctx, ano, mes, dd=None, dc=None) -> dict:
                       ate_a, ndp, ndp_a, ndm, proj, metas,
                       dd.get("_ndp_vis") or ndp)
     except Exception as erro:               # noqa: BLE001
-        saida["avisos"].append(f"Filtro de tempo: {erro}")
+        saida["avisos"].append("Filtro de tempo indisponível neste período.")
+        if getattr(ctx, "log", None):
+            try:
+                ctx.log(f"Filtro de tempo: {type(erro).__name__}")
+            except Exception:                           # noqa: BLE001
+                pass
     return saida
 
 
@@ -993,8 +998,13 @@ def comparativo_ate_du(serie, chave, real, meses_comp, rotulos, du,
     out = []
     for (ano, mes), rot in zip(meses_comp, rotulos):
         ini = date(ano, mes, 1)
-        fim = date(ano + (mes == 12), mes % 12 + 1, 1) - timedelta(days=1)
+        fim = rn._fim_do_mes(ano, mes)
         ate_du, ate_data = None, None
+        if volume and du == 0:          # 1o DU do mes, grupo B (FT5)
+            out.append({"rotulo": rot, "ano": ano, "mes": mes, "ate_du": 0,
+                        "ate_data": None, "valor": None, "texto": "—",
+                        "var": "", "tom": ""})
+            continue
         if volume and du:
             ate_data = rn.data_do_du(ano, mes, du, calendario)
             ate_du = du
@@ -1027,8 +1037,8 @@ _FMT_TEMPO = {
 _VAR_TEMPO = {"markup": v_pp, "desc": v_pp, "convv": v_pp, "prim": v_pp,
               "fora": v_pp, "top30": v_n, "jorn": v_min, "ini": v_min,
               "ult": v_min, "alm": v_min, "tma": v_min, "tmd": v_min}
-_COM_PROJECAO = ("fat", "pos", "ped", "pecas", "cad", "vis")
 _MENOR_MELHOR = ("desc", "fora", "ini", "alm", "tmd", "inad")
+_CACHE_SERIE = {}                            # 1 serie por rodada
 MESES_HISTORICO = 13                         # M-1 a M-13 (contrato §10.14.9)
 
 
@@ -1062,7 +1072,18 @@ def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
                  for i in range(MESES_HISTORICO, -1, -1)]
     calendario = rn.calendario_planner(ctx.raiz, meses_cal)
     de = date(*_soma_meses(ano, mes, -MESES_HISTORICO), 1)
-    serie = rn.serie_painel(ctx, de, ate_a, ate_b=ate)
+    # a serie nao depende do recorte (UF, supervisor): uma por rodada
+    itens_ = ctx.tabela["itens"]
+    chave = (str(ctx.raiz), de, ate_a, ate, ctx.hoje, len(itens_),
+             round(sum(it.get("valor") or 0 for it in itens_), 2))
+    if _CACHE_SERIE.get("chave") != chave:
+        _CACHE_SERIE.clear()
+        _CACHE_SERIE.update(chave=chave, crua=rn.serie_painel_crua(
+            ctx, de, ate_a, ate_b=ate))
+    import secrets                                      # noqa: PLC0415
+    # a crua fica no cache; o sorteio e novo a cada chamada
+    serie = rn.pseudonimizar_serie(_CACHE_SERIE["crua"],
+                                   secrets.SystemRandom())
     saida["_serie"] = serie
     saida["_topo_tempo"] = topo_tempo(ctx, ano, mes, ndp, ndp_a, ndm, ate,
                                       ate_a, calendario)
@@ -1079,8 +1100,8 @@ def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
                 n_ = n_du.get(k) or (ndp if grupo == "B" else ndp_a)
                 real = real / n_ if (real is not None and n_) else None
                 du_c = n_ if corre else ndm
-            elif corre and k in _COM_PROJECAO:
-                pj = proj(k)
+            elif corre:
+                pj = proj(k)        # so tem o que o calcular projeta
             mes_ring = next((a for a in c["aneis"] if a[0] in ("MÊS",)), None)
             meta = None
             if mes_ring and visao != "du":
