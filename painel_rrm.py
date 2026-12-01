@@ -1062,7 +1062,7 @@ def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
                  for i in range(MESES_HISTORICO, -1, -1)]
     calendario = rn.calendario_planner(ctx.raiz, meses_cal)
     de = date(*_soma_meses(ano, mes, -MESES_HISTORICO), 1)
-    serie = rn.serie_painel(ctx, de, ate_a)
+    serie = rn.serie_painel(ctx, de, ate_a, ate_b=ate)
     saida["_serie"] = serie
     saida["_topo_tempo"] = topo_tempo(ctx, ano, mes, ndp, ndp_a, ndm, ate,
                                       ate_a, calendario)

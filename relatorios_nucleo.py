@@ -20149,7 +20149,7 @@ def pseudonimizar_serie(serie, rng) -> dict:
     return saida
 
 
-def serie_painel(ctx, de, ate, rng=None) -> dict:
+def serie_painel(ctx, de, ate, rng=None, ate_b=None) -> dict:
     """§10.14.10: a serie diaria somavel por estado (filial da nota), so dos
     itens de venda/devolucao (sem internos e sem a conta 000040). Ids de
     cliente e pedido saem pseudonimos (rng; padrao secrets.SystemRandom),
@@ -20279,7 +20279,7 @@ def serie_painel(ctx, de, ate, rng=None) -> dict:
     serie = {"titulo": "Painel Executivo · série diária",
              "versao_serie": SERIE_VERSAO, "ano": ate.year, "mes": ate.month,
              "de": de.isoformat(), "ate": ate.isoformat(),
-             "ate_b": (ate - timedelta(days=1)).isoformat(),
+             "ate_b": (ate_b or (ate - timedelta(days=1))).isoformat(),
              "ufs": ufs, "indicadores": ind}
     return pseudonimizar_serie(serie, rng)
 
