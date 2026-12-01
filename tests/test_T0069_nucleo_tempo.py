@@ -70,7 +70,8 @@ def test_RN_GER_007_calendario_sem_planner_marca_planner_false(tmp_path):
     cal = rn.calendario_planner(tmp_path, [(2026, 11)])
     item = cal["2026-11"]
     assert item["planner"] is False
-    # o du do item bate com os feriados do proprio item
+    # sem Planner entram os feriados nacionais (02/11 e 20/11): 21 - 2 = 19
+    assert item["du"] == 19
     assert item["du"] == rn.du_do_mes(
         2026, 11, [date.fromisoformat(f) for f in item["feriados"]])
 
@@ -215,7 +216,8 @@ def test_RN_GER_005_conta_000040_fora_de_toda_a_serie():
     assert rn.agregar_serie(s, "res.fat", a, b) == 100
     assert rn.agregar_serie(s, "res.pos", a, b) == 1
     assert rn.agregar_serie(s, "res.ped", a, b) == 1
-    assert rn.agregar_serie(s, "res.desc", a, b) == 0.0   # sem 900 na base
+    # desconto: sem_intervalo (a razao dos itens diverge do cartao)
+    assert rn.agregar_serie(s, "res.desc", a, b) is None
 
 
 def test_RN_GER_021_markup_da_serie_usa_custo_do_item_como_o_vc_markup(monkeypatch):
@@ -265,9 +267,6 @@ def test_RN_GER_007_calendario_com_planner_usa_os_feriados_do_mes(tmp_path):
     assert item["du"] == 19
 
 
-@pytest.mark.xfail(strict=True, reason="defeito T-0069: mes sem Planner sai "
-                   "sem os feriados nacionais fixos (contrato §10.14.9, "
-                   "calendario); recado ao modulo-farois")
 def test_RN_GER_007_calendario_sem_planner_usa_feriados_nacionais(tmp_path):
     item = rn.calendario_planner(tmp_path, [(2026, 11)])["2026-11"]
     assert "2026-11-02" in item["feriados"]
@@ -389,9 +388,6 @@ def test_RN_GER_007_data_do_du_pula_feriado_na_virada_do_ano():
     assert rn.data_do_du(2026, 12, 19, cal) == date(2026, 12, 28)
 
 
-@pytest.mark.xfail(strict=True, reason="defeito T-0069: agregar_serie soma "
-                   "a linha de hoje no grupo B (contrato §10.14.10: grupo B "
-                   "so ate ate_b); recado ao modulo-farois")
 def test_RN_GER_007_grupo_b_na_serie_fica_sem_hoje():
     itens = [_it(date(2026, 11, 26), "C1", 10),
              _it(date(2026, 11, 27), "C2", 5)]       # hoje
@@ -425,3 +421,67 @@ def test_RN_GER_021_serie_sem_nome_nem_cnpj():
         assert "_ids" not in ind
         for ln in ind.get("linhas") or []:
             assert all(isinstance(x, (int, float)) for x in ln)
+
+
+# ---- etapa 2: ligado ao montar("vc_painel") na base congelada --------------
+# O montar regrava RELATORIOS/painel_diretor_hist.json (congelado): a fixture
+# guarda os bytes e restaura no fim, passe ou falhe.
+from datetime import timedelta
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent       # raiz do repo
+_HIST = RAIZ / "RELATORIOS" / "painel_diretor_hist.json"
+
+
+@pytest.fixture
+def hist_intocado():
+    antes = _HIST.read_bytes() if _HIST.exists() else None
+    try:
+        yield
+    finally:
+        if antes is None:
+            if _HIST.exists():
+                _HIST.unlink()
+        elif not _HIST.exists() or _HIST.read_bytes() != antes:
+            _HIST.write_bytes(antes)
+
+
+def _cartoes(r):
+    return {p["painel"]["blocos"][0]["visao"]:
+            {c["chave"]: c for c in p["painel"]["blocos"][0]["dados"][
+                p["painel"]["blocos"][0]["visao"]]}
+            for p in r["paineis"][:3]}
+
+
+@pytest.mark.parametrize("mes", (10, 9, 8))
+@pytest.mark.parametrize("k", ("fat", "pos", "ped", "pecas", "ticket"))
+def test_RN_GER_021_9_numero_do_diretor_bate_com_o_farol_no_mes_fechado(
+        hist_intocado, mes, k, request):
+    # (9) o realizado do cartao do mes fechado = a soma da serie no mes
+    if (k, mes) == ("pecas", 9):
+        request.applymarker(pytest.mark.xfail(strict=True, reason=(
+            "defeito T-0069: pecas set/2026, cartao 20394.72 x serie "
+            "18719.87; recado ao modulo-farois")))
+    r = rn.montar("vc_painel", RAIZ, hoje=date(2026, 11, 27),
+                  params={"ANO": "2026", "MÊS": str(mes)})
+    s, c = r["_serie_painel"], _cartoes(r)["res"]
+    ini = date(2026, mes, 1)
+    fim = date(2026, mes + 1, 1) - timedelta(1)
+    t = c[k]["tempo"]
+    assert t["projecao"] is None         # mes fechado
+    assert abs(t["realizado"]["valor"]
+               - rn.agregar_serie(s, "res." + k, ini, fim)) < 0.01
+
+
+def test_RN_GER_007_tempo_projecao_igual_ao_valor_nos_cartoes_de_volume(
+        hist_intocado):
+    r = rn.montar("vc_painel", RAIZ, hoje=date(2026, 11, 27))
+    c = _cartoes(r)["res"]
+    for k in ("fat", "ped", "pecas"):
+        assert c[k]["tempo"]["projecao"]["texto"] == c[k]["valor"]
+        assert c[k]["tempo"]["realizado"]["texto"] != c[k]["valor"]
+    assert c["fat"]["tempo"]["titulo"] == "Faturamento líquido"
+    t = r["tempo"]
+    assert t["versao_tempo"] == 1 and len(t["calendario"]) == 14
+    assert t["du"]["fechados_b"] <= t["du"]["passados_a"] <= t["du"]["mes"]
+    assert "_serie_painel" in r

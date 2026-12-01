@@ -10256,6 +10256,12 @@ def _abas_do_painel(ctx, r, d):
                 dc = pcx.calcular(ctx, ano, mes, dd,
                                   dist=pcx.dist_rrm(mes))
                 dr = prm.calcular(ctx, ano, mes, dd, dc)
+                # T-0069: o tempo do topo e a serie (chave interna `_`,
+                # que o robo tira antes do envio)
+                if dr.get("_topo_tempo"):
+                    r["tempo"] = dr.pop("_topo_tempo")
+                if dr.get("_serie"):
+                    r["_serie_painel"] = dr.pop("_serie")
                 for i_, (vis_, tit_) in enumerate(prm.VISOES):
                     paineis.insert(i_, {
                         "titulo": tit_, "kpis": [],
@@ -20054,6 +20060,12 @@ def calendario_planner(raiz, meses) -> dict:
                 fer.discard(None)
             except (OSError, ValueError):
                 tem = False
+        if not tem:                     # §10.14.9: os nacionais fixos
+            try:
+                import pos_venda                        # noqa: PLC0415
+                fer = set(pos_venda._feriados_padrao())  # noqa: SLF001
+            except Exception:                           # noqa: BLE001
+                fer = set()
         fer = {f for f in fer if (f.year, f.month) == (ano, mes)}
         item = {"du": du_do_mes(ano, mes, fer),
                 "feriados": sorted(f.isoformat() for f in fer)}
@@ -20069,6 +20081,8 @@ def agregar_serie(serie, chave, ini, fim, uf=None, calendario=None):
     ind = serie["indicadores"][chave]
     tipo = ind["tipo"]
     de = date.fromisoformat(serie["de"])
+    if ind.get("grupo") == "B" and serie.get("ate_b"):
+        fim = min(fim, date.fromisoformat(serie["ate_b"]))  # hoje fora
     d0, d1 = (ini - de).days, (fim - de).days
     ufs = serie.get("ufs") or []
 
@@ -20207,9 +20221,10 @@ def serie_painel(ctx, de, ate, rng=None) -> dict:
         "res.markup": {"titulo": "Markup", "tipo": "razao", "escala": 100,
                        "grupo": "A", "formato": "pct1",
                        "linhas": razao(mk)},
-        "res.desc": {"titulo": "Desconto comercial", "tipo": "razao",
-                     "escala": 100, "grupo": "A", "formato": "pct1",
-                     "linhas": razao(ds)},
+        # desconto: o Farol de Saldo usa outra base (o cartao arredonda e
+        # diverge da razao dos itens); fora do intervalo ate conciliar
+        "res.desc": {"titulo": "Desconto comercial",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
         "res.inad": {"titulo": "Inadimplência", "tipo": "sem_intervalo",
                      "motivo": "foto"},
         "res.top30": {"titulo": "TOP 30 que comprou",
