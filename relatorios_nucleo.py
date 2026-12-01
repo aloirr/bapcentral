@@ -9000,6 +9000,12 @@ def _mom(vals):
                      for a, b in zip(vals, vals[1:])]
 
 
+def _periodo_corrente(hoje, ano, mes) -> bool:
+    """T-0069: so o mes (ou o ano) que esta correndo tem projecao; o mes
+    fechado (anterior, historico) mostra so o realizado."""
+    return ano == hoje.year and (not mes or mes == hoje.month)
+
+
 def painel_executivo(ctx):
     """
     PAINEL EXECUTIVO (reuniao), desenhado no Claude Design: cartoes (meta,
@@ -9341,7 +9347,9 @@ def painel_executivo(ctx):
     rot_m = [MESES_CURTOS[int(m[5:])] for m in meses]
     proj_m = [l[9] for l in lm]
     claro = "#A9DBA9"
-    g_fat = {"titulo": f"Faturamento projetado · {ano}", "rotulos": rot_m,
+    g_fat = {"titulo": (f"Faturamento projetado · {ano}"
+                        if _periodo_corrente(hoje, ano, mes)
+                        else f"Faturamento · {ano}"), "rotulos": rot_m,
              "series": [{"nome": "R$", "cor": VERDE, "valores": proj_m,
                          "cores": [claro if m == corre and f_corre > 1
                                    else VERDE for m in meses]}],
@@ -9883,7 +9891,9 @@ def _abas_do_painel(ctx, r, d):
                    + pm[m]["vol_ped"]) if m == corre else pm[m]["vol"]
                   for m in meses]
     _ = vol_m
-    g_vol = {"titulo": f"Volume (unidades, projetado) · {ano}",
+    g_vol = {"titulo": (f"Volume (unidades, projetado) · {ano}"
+                        if _periodo_corrente(hoje, ano, mes)
+                        else f"Volume (unidades) · {ano}"),
              "rotulos": rot_m,
              "series": [{"nome": "unidades", "cor": VERDE,
                          "valores": vol_m_proj,
@@ -20228,32 +20238,32 @@ def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
                 for k, (a, b) in sorted(m.items())]
     ind = {
         "res.fat": {"titulo": "Faturamento líquido", "tipo": "soma",
-                    "grupo": "A", "formato": "moeda_compacta",
+                    "grupo": None, "formato": "moeda_compacta",
                     "linhas": soma(fat)},
         "res.pos": {"titulo": "Positivação", "tipo": "distintos_positivos",
-                    "grupo": "A", "formato": "inteiro", "_ids": "cli",
+                    "grupo": None, "formato": "inteiro", "_ids": "cli",
                     "linhas": ids(cli)},
         "res.ped": {"titulo": "Pedidos faturados",
-                    "tipo": "distintos_positivos", "grupo": "A",
+                    "tipo": "distintos_positivos", "grupo": None,
                     "formato": "inteiro", "_ids": "ped",
                     "linhas": ids(ped)},
         "res.ticket": {"titulo": "Ticket por cliente", "tipo": "divisao",
-                       "num": "res.fat", "den": "res.pos", "grupo": "A",
+                       "num": "res.fat", "den": "res.pos", "grupo": None,
                        "formato": "moeda_compacta"},
         "res.pecas": {"titulo": "Faturamento de peças", "tipo": "soma",
-                      "grupo": "B", "formato": "moeda_compacta",
+                      "grupo": None, "formato": "moeda_compacta",
                       "linhas": soma(pec)},
         "res.markup": {"titulo": "Markup", "tipo": "razao", "escala": 100,
-                       "grupo": "A", "formato": "pct1",
+                       "grupo": None, "formato": "pct1",
                        "linhas": razao(mk)},
         # desconto: o Farol de Saldo usa outra base (o cartao arredonda e
         # diverge da razao dos itens); fora do intervalo ate conciliar
         "res.desc": {"titulo": "Desconto comercial",
                      "tipo": "sem_intervalo", "motivo": "mensal"},
-        **({"prod.vis": {"titulo": "Visitas", "tipo": "soma", "grupo": "B",
+        **({"prod.vis": {"titulo": "Visitas", "tipo": "soma", "grupo": None,
                          "formato": "inteiro", "linhas": vis_l},
             "prod.visitados": {"titulo": "Clientes visitados",
-                               "tipo": "distintos", "grupo": "B",
+                               "tipo": "distintos", "grupo": None,
                                "formato": "inteiro", "_ids": "vis",
                                "linhas": vis_c},
             "prod.convv": {"titulo": "% Conversão nos visitados",
@@ -20261,7 +20271,7 @@ def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
             "prod.prim": {"titulo": "% 1ª visita",
                           "tipo": "sem_intervalo", "motivo": "mensal"},
             "du.vis": {"titulo": "Visitas por DU", "tipo": "por_du",
-                       "base": "prod.vis", "grupo": "B",
+                       "base": "prod.vis", "grupo": None,
                        "formato": "decimal1"}} if visitas_ok else {}),
         "res.inad": {"titulo": "Inadimplência", "tipo": "sem_intervalo",
                      "motivo": "foto"},
@@ -20270,14 +20280,14 @@ def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
         "res.cad": {"titulo": "Cadastros com compra",
                     "tipo": "sem_intervalo", "motivo": "mensal"},
         "du.fat": {"titulo": "Faturamento por DU", "tipo": "por_du",
-                   "base": "res.fat", "grupo": "A",
+                   "base": "res.fat", "grupo": None,
                    "formato": "moeda_compacta"},
         "du.pos": {"titulo": "Positivação por DU", "tipo": "por_du",
-                   "base": "res.pos", "grupo": "A", "formato": "decimal1"},
+                   "base": "res.pos", "grupo": None, "formato": "decimal1"},
         "du.ped": {"titulo": "Pedidos faturados por DU", "tipo": "por_du",
-                   "base": "res.ped", "grupo": "A", "formato": "decimal1"},
+                   "base": "res.ped", "grupo": None, "formato": "decimal1"},
         "du.pecas": {"titulo": "Faturamento de peças por DU",
-                     "tipo": "por_du", "base": "res.pecas", "grupo": "B",
+                     "tipo": "por_du", "base": "res.pecas", "grupo": None,
                      "formato": "moeda_compacta"},
     }
     serie = {"titulo": "Painel Executivo · série diária",
