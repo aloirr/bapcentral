@@ -1,0 +1,40 @@
+diff --git a/tests/test_T0069_nucleo_tempo.py b/tests/test_T0069_nucleo_tempo.py
+index 8ac5ea1..ea197c8 100644
+--- a/tests/test_T0069_nucleo_tempo.py
++++ b/tests/test_T0069_nucleo_tempo.py
+@@ -491,3 +491,35 @@ def test_RN_GER_021_comparativo_grupo_b_no_1o_du_sem_100_por_cento():
+                               FER, str, pr.v_pct)[0]
+     assert r["ate_du"] == 0 and r["texto"] == "—" and r["var"] == ""
+     assert r["tom"] == "" and r["valor"] is None
++
++
++def _titulos_dos_graficos(r):
++    t = []
++
++    def walk(o):
++        if isinstance(o, dict):
++            if "rotulos" in o and "titulo" in o:
++                t.append(o["titulo"])
++            for v in o.values():
++                walk(v)
++        elif isinstance(o, (list, tuple)):
++            for v in o:
++                walk(v)
++    walk(r["paineis"])
++    return t
++
++
++def test_RN_GER_021_RN_GER_007_titulo_do_grafico_sem_projetado_no_mes_fechado(
++        hist_intocado):
++    # RN-GER-007: projecao so no mes corrente; RN-GER-021 (2): mes fechado
++    # mostra so o realizado, e o titulo do grafico diz isso
++    atual = _titulos_dos_graficos(
++        rn.montar("vc_painel", RAIZ, hoje=date(2026, 11, 27)))
++    assert "Volume (unidades, projetado) · 2026" in atual
++    assert "Faturamento projetado · 2026" in atual
++    fech = _titulos_dos_graficos(
++        rn.montar("vc_painel", RAIZ, hoje=date(2026, 11, 27),
++                  params={"ANO": "2026", "MÊS": "10"}))
++    assert "Volume (unidades) · 2026" in fech
++    assert "Faturamento · 2026" in fech
++    assert not any("projetado" in x for x in fech)

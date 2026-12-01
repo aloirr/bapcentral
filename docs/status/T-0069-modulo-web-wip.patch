@@ -1,0 +1,149 @@
+diff --git a/web/app/intervalo.py b/web/app/intervalo.py
+index c135484..944364d 100644
+--- a/web/app/intervalo.py
++++ b/web/app/intervalo.py
+@@ -22,7 +22,24 @@ AVISO_INTERVALO_INVERTIDO = "A data inicial é depois da final. Ajuste o interva
+ AVISO_INTERVALO_FUTURO = "O intervalo vai no máximo até hoje ({dia})."
+ AVISO_INTERVALO_LONGO = "O intervalo vai até {n} meses. Encurte as datas."
+ AVISO_HISTORICO_INDISPONIVEL = "Histórico ainda não disponível."
+-AVISO_INTERVALO_SEM_INDICADORES = "Estes indicadores não se somam em intervalo de datas. Veja por mês."   # aba com cartão `sem_intervalo` (§10.7.6)
++AVISO_INTERVALO_SEM_INDICADORES = "{indicadores} não se somam em intervalo de datas. Veja por mês."   # aba com cartão `sem_intervalo` (§10.7.6)
++
++
++AVISO_INTERVALO_SEM_INDICADOR_UM = "{indicador} não se soma em intervalo de datas. Veja por mês."       # um só cartão `sem_intervalo` na aba (contrato acf061d)
++
++
++def aviso_sem_intervalo(titulos: list[str]) -> str:
++    """O aviso único da aba: com 1 título, singular; com 2 ou mais, plural com os títulos separados por vírgula e "e" antes do último."""
++    if len(titulos) == 1:
++        return AVISO_INTERVALO_SEM_INDICADOR_UM.format(indicador=titulos[0])
++    return AVISO_INTERVALO_SEM_INDICADORES.format(indicadores=lista_e(titulos))
++
++
++def lista_e(titulos: list[str]) -> str:
++    """"a", "a e b", "a, b e c": os títulos separados por vírgula e com "e" antes do último."""
++    t = [str(x) for x in titulos]
++    return t[0] if len(t) == 1 else ", ".join(t[:-1]) + " e " + t[-1] if t else ""
++
+ AVISO_INTERVALO_SEM_INDICADOR = "Este indicador não se soma em intervalo de datas. Veja por mês."      # indicador que soma mas sem dado no início (`de`)
+ AVISO_INTERVALO_SO_RRM = "No intervalo de datas, só Resultado, Produtividade e Por DU. Escolha um mês para ver esta aba."
+ 
+diff --git a/web/app/main.py b/web/app/main.py
+index 5ef0a0b..0376cc7 100644
+--- a/web/app/main.py
++++ b/web/app/main.py
+@@ -562,8 +562,9 @@ def criar_app() -> FastAPI:
+         if p["modo"] == "intervalo":                         # FT4: sem anel e sem %; o número é a soma da série do PC
+             todos = render.cartoes_intervalo(tela["brutos"], tela["visao"], p["serie"], p["tempo"], p["ini"], p["fim"], escolhido)
+             tela["cartoes"] = [c for c in todos if not c.get("sem_valor")]       # sem valor no intervalo: o cartão sai e um aviso só diz isso
+-            if len(tela["cartoes"]) < len(todos):
+-                vi["avisos"] = [*vi["avisos"], intervalo.AVISO_INTERVALO_SEM_INDICADORES]
++            fora = [c["titulo_orig"] for c in todos if c.get("sem_valor")]
++            if fora:                                  # um aviso só, com os títulos dos cartões que saíram (contrato §10.7.6)
++                vi["avisos"] = [*vi["avisos"], intervalo.aviso_sem_intervalo(fora)]
+         elif any(isinstance(c.get("tempo"), dict) for c in tela["brutos"]):
+             tela["como_ler"] = (tela["como_ler"] + " " + render.REGRA_COMPARATIVO).strip() if p["modo"] == "atual" else tela["como_ler"]
+         tela["sem_nota"] = bool(p["modo"] == "atual" and p["tempo"] and p["tempo"].get("primeira_nota_do_mes") is None)
+diff --git a/web/app/render.py b/web/app/render.py
+index c72e5ce..b0c67db 100644
+--- a/web/app/render.py
++++ b/web/app/render.py
+@@ -186,7 +186,8 @@ def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini,
+         base = cartao({**c, "tempo": None, "aneis": [], "faixa": [], "legenda": ""})
+         chave = f"{visao}.{c.get('chave', '')}"
+         ind = (serie.get("indicadores") or {}).get(chave)
+-        base["titulo"] = str((ind or {}).get("titulo") or (c.get("tempo") or {}).get("titulo") or c.get("titulo", "")).upper()
++        base["titulo_orig"] = str((ind or {}).get("titulo") or (c.get("tempo") or {}).get("titulo") or c.get("titulo", ""))
++        base["titulo"] = base["titulo_orig"].upper()
+         if not isinstance(ind, dict):
+             base["valor"] = "—"
+             base["estados"] = None
+diff --git a/web/tests/painel69_fixture.py b/web/tests/painel69_fixture.py
+index aa5abe0..64e435c 100644
+--- a/web/tests/painel69_fixture.py
++++ b/web/tests/painel69_fixture.py
+@@ -255,7 +255,7 @@ def serie() -> dict:
+             e = (1.03, 0.98, 0.95)[u] * (0.92 + 0.08 * n / dias)             # cada estado tem o seu valor e o período anterior difere
+             ind["res.markup"]["linhas"].append([n, u, round(18.0 * e, 3), 100.0])        # num = venda − custo, den = custo (escala 100)
+             ind["res.desc"]["linhas"].append([n, u, round(12.0 * e, 3), 100.0])
+-            ind["prod.fora"]["linhas"].append([n, u, round(14.0 * e, 3), 100.0])
++            ind["prod.fora"]["linhas"].append([n, u, 0.0 if u == 2 else round(14.0 * e, 3), 100.0])      # o PA com 0%: a barra tem altura 0
+             for k, v in (("jorn", 7.6), ("ini", 8.3), ("ult", 16.8), ("alm", 1.4), ("tma", 0.30), ("tmd", 0.22)):
+                 ind[f"prod.{k}"]["linhas"].append([n, u, round(v * e * (12 + u), 4), 12.0 + u])
+         for j in range(6):
+@@ -329,6 +329,9 @@ def _com_projecao(paineis: dict, atual: bool = True) -> None:
+         pn["kpis"] = deepcopy(ks)
+         for r in (pn.get("recortes") or {}).values():
+             r["kpis"] = [_kpi("Real" if k == "faturamento" else "Volume", r["kpis"][0]["valor"], "ok")]
++    for b in ((paineis.get("faturamento") or {}).get("painel") or {}).get("blocos") or []:
++        if b.get("tipo") == "barras":                                      # núcleo a358fb5: "Faturamento · {ano}" no mês fechado
++            b["grafico"]["titulo"] = "Faturamento projetado · 2026" if atual else "Faturamento · 2026"
+     _volume_em_unidades(paineis.get("volume"), atual)
+     if not atual:
+         return
+@@ -352,7 +355,7 @@ def _volume_em_unidades(pn: dict | None, atual: bool) -> None:
+     for b in (pn.get("painel") or {}).get("blocos") or []:
+         if b.get("tipo") == "barras":
+             g = b["grafico"]
+-            g["titulo"] = "Volume (unidades, projetado) · 2026"
++            g["titulo"] = "Volume (unidades, projetado) · 2026" if atual else "Volume (unidades) · 2026"      # núcleo a358fb5: sem "projetado" no mês fechado
+             g["formato"] = "num"
+             g["series"] = [{"nome": "unidades", "cor": "#62BB47", "valores": [8200, 9100, 8700, 9900, 9387] if atual else [8100, 8200, 9100, 8700, 9380]}]
+         elif b.get("tipo") == "tabela":
+diff --git a/web/tests/test_T0069_painel.py b/web/tests/test_T0069_painel.py
+index fe0d37b..a52e3f7 100644
+--- a/web/tests/test_T0069_painel.py
++++ b/web/tests/test_T0069_painel.py
+@@ -370,7 +370,7 @@ def test_T0069_indicador_que_vira_sem_intervalo_sai_do_cartao_e_entra_no_aviso(a
+     p["relatorios"]["vc_painel_serie"]["indicadores"]["res.ticket"]["den"] = "res.fat"
+     assert por_farol(admin, p)[0].status_code == 200
+     c = _corpo(admin.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
+-    assert "POSITIVAÇÃO" not in c and intervalo.AVISO_INTERVALO_SEM_INDICADORES in c
++    assert "POSITIVAÇÃO" not in c and "Positivação não se soma em intervalo de datas. Veja por mês." in c and "não se somam" not in c
+ 
+ 
+ def _rotulos_da_faixa(c):
+@@ -525,11 +525,13 @@ def test_T0069_indicadores_sem_intervalo_saem_e_um_aviso_so_diz_isso(com_tempo):
+     h = com_tempo.get("/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+     c = _corpo(h)
+     assert "% CONVERSÃO NOS VISITADOS" not in c and "% 1ª VISITA" not in c and ">—<" not in c
+-    assert c.count(intervalo.AVISO_INTERVALO_SEM_INDICADORES) == 1 and '<p class="aviso atencao">' + intervalo.AVISO_INTERVALO_SEM_INDICADORES in c
++    aviso = intervalo.AVISO_INTERVALO_SEM_INDICADORES.format(indicadores="% Conversão nos visitados e % 1ª visita")
++    assert aviso == "% Conversão nos visitados e % 1ª visita não se somam em intervalo de datas. Veja por mês."
++    assert c.count(aviso) == 1 and '<p class="aviso atencao">' + aviso in c
+     assert intervalo.AVISO_INTERVALO_SEM_INDICADOR not in c
+     assert "rrm-sem" not in c
+     mes = _corpo(com_tempo.get("/painel?aba=produtividade").text)
+-    assert "% CONVERSÃO NOS VISITADOS" in mes and intervalo.AVISO_INTERVALO_SEM_INDICADORES not in mes      # fora do intervalo, como o PC manda
++    assert "% CONVERSÃO NOS VISITADOS" in mes and "não se somam em intervalo" not in mes      # fora do intervalo, como o PC manda
+ 
+ 
+ def test_T0069_barras_com_maximo_zero_ficam_com_altura_zero():
+@@ -558,3 +560,27 @@ def test_T0069_aviso_singular_so_para_indicador_que_soma_mas_nao_tem_dado_no_ini
+     c = _corpo(h)
+     assert f'<div class="rc-valor" title="{intervalo.AVISO_INTERVALO_SEM_INDICADOR}">—</div>' in c
+     assert "VISITAS<" in c and '<p class="aviso atencao">' + intervalo.AVISO_INTERVALO_SEM_INDICADOR not in c
++
++
++def test_T0069_lista_dos_indicadores_do_aviso_com_virgula_e_e():
++    assert intervalo.lista_e(["A"]) == "A" and intervalo.lista_e(["A", "B"]) == "A e B" and intervalo.lista_e(["A", "B", "C"]) == "A, B e C"
++
++
++def test_T0069_fixture_do_intervalo_tem_estado_com_zero_e_barra_de_altura_zero(com_tempo):
++    c = _corpo(com_tempo.get("/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text)
++    fora = c.split("% FORA DE ROTA")[1].split("</article>")[0]
++    assert re.findall(r'<div class="txt-b">([^<]*)</div>', fora)[-1] == "0%"
++    assert fora.count('<div class="barra"') == 2                               # AM e MA têm barra; o PA (0%) só o rótulo, altura 0
++    assert pacote69_completo()["relatorios"]["vc_painel_serie"]["indicadores"]["prod.fora"]["linhas"][2][2] == 0.0
++
++
++def test_T0069_titulos_dos_graficos_do_mes_fechado_sem_projetado(com_tempo):
++    fech = com_tempo.get("/painel?aba=volume&mes=ant").text
++    assert "Volume (unidades) · 2026" in fech and "projetado" not in fech.split("Volume (unidades) · 2026")[1].split("</h3>")[0]
++    assert "Faturamento · 2026" in com_tempo.get("/painel?aba=faturamento&mes=ant").text
++
++
++def test_T0069_aviso_da_aba_um_titulo_singular_dois_ou_mais_plural():
++    assert intervalo.aviso_sem_intervalo(["Positivação"]) == "Positivação não se soma em intervalo de datas. Veja por mês."
++    assert intervalo.aviso_sem_intervalo(["A", "B"]) == "A e B não se somam em intervalo de datas. Veja por mês."
++    assert intervalo.aviso_sem_intervalo(["A", "B", "C"]) == "A, B e C não se somam em intervalo de datas. Veja por mês."
