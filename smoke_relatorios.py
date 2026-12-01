@@ -1106,6 +1106,7 @@ if _alvo and _den:
     # (08/10) A ZONA TEM UM SUPERVISOR SO: a zona extra que ja e da equipe
     # de outro supervisor (ou extra de outro, cadastrada antes) nao vale -
     # e o Planner nao deixa gravar
+    import copy  # noqa: E402
     import tempfile as _tf_z  # noqa: E402
     _pcz = json.loads((AQUI / "planner_config.json").read_text("utf-8"))
     _sz = [p for p in _pcz["pessoas"] if p["cargo"] == "SUPERVISOR"
@@ -1121,6 +1122,19 @@ if _alvo and _den:
             _arq_z.write_text(json.dumps(_pcz), "utf-8")
             _zz = _mn.zonas_dos_supervisores(_arq_z)
         _ia = _zz.get(_sa["nome"].strip().upper(), {})
+
+        def _sup_unico_pela_zona(cfg0, zona_id, cod_sup):
+            # RN-ROT-004: com equipe na zona, o supervisor a mao e ignorado
+            # (a aba 3 trava o campo); aplicar_zona nao acusa conflito e
+            # nenhum supervisor fica com a zona em zonas_supervisor
+            cfg = copy.deepcopy(cfg0)
+            z = next(x for x in cfg["zonas"] if x["id"] == zona_id)
+            at = copy.deepcopy(_pn.atendimento_da_zona(z))
+            if _pn.aplicar_zona(cfg, zona_id, at, supervisor=cod_sup) != []:
+                return False
+            return not any(zona_id in (p.get("zonas_supervisor") or [])
+                           for p in cfg["pessoas"]
+                           if p.get("cargo") == "SUPERVISOR")
         _czz = {z["id"]: z.get("codigo") or z["id"] for z in _pcz["zonas"]}
         checar(_zb and not ({_czz[z] for z in _zb[:2]} & _ia.get("extras",
                                                                   set()))
@@ -1128,8 +1142,7 @@ if _alvo and _den:
                                                        for z in _zb[:2]}
                and len(_pn.conflitos_de_zona_supervisor(
                    _pcz, _sa["cod_protheus"], _zb[:2])) == len(_zb[:2])
-               and "conflitos_de_zona_supervisor" in (
-                   AQUI / "bap_planner.py").read_text("utf-8"),
+               and _sup_unico_pela_zona(_pcz, _zb[0], _sa["cod_protheus"]),
                "Supervisor: cada zona tem um supervisor só (a extra de outro "
                "não vale e o Planner não grava)")
 
