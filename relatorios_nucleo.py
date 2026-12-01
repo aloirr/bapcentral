@@ -9000,6 +9000,12 @@ def _mom(vals):
                      for a, b in zip(vals, vals[1:])]
 
 
+def _periodo_corrente(hoje, ano, mes) -> bool:
+    """T-0069: so o mes (ou o ano) que esta correndo tem projecao; o mes
+    fechado (anterior, historico) mostra so o realizado."""
+    return ano == hoje.year and (not mes or mes == hoje.month)
+
+
 def painel_executivo(ctx):
     """
     PAINEL EXECUTIVO (reuniao), desenhado no Claude Design: cartoes (meta,
@@ -9341,7 +9347,9 @@ def painel_executivo(ctx):
     rot_m = [MESES_CURTOS[int(m[5:])] for m in meses]
     proj_m = [l[9] for l in lm]
     claro = "#A9DBA9"
-    g_fat = {"titulo": f"Faturamento projetado · {ano}", "rotulos": rot_m,
+    g_fat = {"titulo": (f"Faturamento projetado · {ano}"
+                        if _periodo_corrente(hoje, ano, mes)
+                        else f"Faturamento · {ano}"), "rotulos": rot_m,
              "series": [{"nome": "R$", "cor": VERDE, "valores": proj_m,
                          "cores": [claro if m == corre and f_corre > 1
                                    else VERDE for m in meses]}],
@@ -9883,7 +9891,9 @@ def _abas_do_painel(ctx, r, d):
                    + pm[m]["vol_ped"]) if m == corre else pm[m]["vol"]
                   for m in meses]
     _ = vol_m
-    g_vol = {"titulo": f"Volume (unidades, projetado) · {ano}",
+    g_vol = {"titulo": (f"Volume (unidades, projetado) · {ano}"
+                        if _periodo_corrente(hoje, ano, mes)
+                        else f"Volume (unidades) · {ano}"),
              "rotulos": rot_m,
              "series": [{"nome": "unidades", "cor": VERDE,
                          "valores": vol_m_proj,
