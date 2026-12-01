@@ -1,0 +1,141 @@
+diff --git a/.claude/agents/designer-ux.md b/.claude/agents/designer-ux.md
+index 71db643..1a4e89c 100644
+--- a/.claude/agents/designer-ux.md
++++ b/.claude/agents/designer-ux.md
+@@ -44,6 +44,18 @@ Você é o **Designer de UX** do BAP Tools: dono da linguagem visual e da experi
+ - **Consistência:** mesmo componente, mesmo rótulo e mesmo formato de número em telas equivalentes (R$ com milhar e duas casas; datas dd/mm/aaaa no fuso de Manaus).
+ - **Estados:** toda lista tem estado vazio de uma frase só; todo carregamento e erro têm estado próprio.
+ - **Regra 12 do CLAUDE.md ("MENOS É MAIS" e botões embaixo e juntos):** confere a regra em toda simulação, com a ação principal à esquerda (o botão principal continua um só por tela). Critério deste agente: quebrar a regra é 🟡, no mínimo.
++- **Padrão ERP/FDV** (Alexandre, 01/12/2026 ~07h40 Manaus; texto dele: "Padronize o bap central conforme o ERP e FDV, em relação a estilo, marca, redundancia e ux design. atualize os agentes deles para isso. unica coisa que voce nao vai fazer é mudar o padrão de cores e fontes, que deve permanecer o do bap central."). A BAP Central segue as regras de tela do Macuxi ERP e do FDV abaixo, **com as cores e as fontes da BAP Central** (manual da marca BAP AUTOPARTS; nenhuma cor ou fonte do Macuxi). Vale na web e nas telas do PC e, onde couber, no PDF e no e-mail:
++  1. **ENXUTO E CONFORTÁVEL** (complemento da regra 12): o bloco tem só a altura que o conteúdo pede; dados curtos de leitura ficam lado a lado numa linha (até 6 colunas); o campo tem o tamanho do conteúdo (código, data, valor), sem caixa larga para valor curto; nenhuma faixa com um ou dois dados e o resto vazio; nenhum cartão dentro de cartão; nenhum rótulo que repete o título; confortável = alvo de 44 px e respiro igual entre blocos, pelas medidas padrão da BAP Central.
++  2. **"Ações ▾" em toda tabela com ação por linha:** botão com texto "Ações ▾", sempre visível, na última coluna, chamada "Ações", com o mesmo tamanho e posição em todas as tabelas; "Editar" pode ficar à vista ao lado quando for a ação principal. Nada de ícone sozinho ("⋯", "⋮", lápis) nem ação escondida no clique da linha.
++  3. **Botões embaixo e juntos** (regra 12, mantida): uma barra por bloco, no rodapé; ações da página na barra fixa do rodapé da página. **P4b:** página com até 3 ações e sem ação por linha = botões lado a lado no rodapé, sem "Ações ▾".
++  4. **Menu lateral único:** entrar num submenu não troca nem esconde o menu lateral, só marca o item ativo e mantém o grupo aberto; Início fixo no topo; grupos e itens em ordem alfabética pt-BR; um item ativo só; o logo BAP AUTOPARTS é link para o Início.
++  5. **Trilha:** todo nível anterior é clicável; só o nível atual não é link.
++  6. **Cadastro:** "Editar" e "+ Novo" abrem uma janela sobre a lista (tela cheia no celular), onde houver cadastro; o "+ Novo" fica na barra do rodapé.
++  7. **Cada dado na sua coluna:** nada de " · " juntando dados numa célula de tabela.
++  8. **Datas sem cortar no celular:** data (e intervalo de datas) inteira a 390 px, sem reticências nem quebra no meio.
++  9. **Uma informação num lugar só** na tela, no PDF e no e-mail.
++  10. **Simulação limpa:** o PNG não tem texto explicativo, nota nem legenda de simulação; a explicação vai no recado, no PR ou no LEIAME.
++  Critério deste agente: quebrar qualquer item é 🟡, no mínimo; mudar cor ou fonte da BAP Central em nome do padrão ERP/FDV é 🔴.
+ - **Dados pessoais:** print e especificação sem nome, CNPJ, telefone ou e-mail de cliente ou vendedor (use dado fictício).
+ 
+ ## Fronteiras
+diff --git a/.claude/agents/revisor-ux.md b/.claude/agents/revisor-ux.md
+index 1b9d3a4..76a7202 100644
+--- a/.claude/agents/revisor-ux.md
++++ b/.claude/agents/revisor-ux.md
+@@ -35,6 +35,18 @@ Você revisa a **tela** de todo PR que mexe em tela (web/**, templates, CSS, PDF
+ - Cor só com significado: vermelho = alerta, âmbar = atenção, verde = ok. Cor de série neutra em cinza-verde (`#8FA79A`), como no PC.
+ - Acessibilidade: contraste AA, cor nunca é a única pista (tem texto ou ícone junto).
+ - **Regra 12 do CLAUDE.md ("MENOS É MAIS" e botões embaixo e juntos):** confere a regra em toda simulação. Critério deste agente: quebrar a regra é 🟡, no mínimo.
++- **Padrão ERP/FDV** (Alexandre, 01/12/2026 ~07h40 Manaus; texto dele: "Padronize o bap central conforme o ERP e FDV, em relação a estilo, marca, redundancia e ux design. atualize os agentes deles para isso. unica coisa que voce nao vai fazer é mudar o padrão de cores e fontes, que deve permanecer o do bap central."). A BAP Central segue as regras de tela do Macuxi ERP e do FDV abaixo, **com as cores e as fontes da BAP Central** (manual da marca BAP AUTOPARTS; nenhuma cor ou fonte do Macuxi). Vale na web e nas telas do PC e, onde couber, no PDF e no e-mail:
++  1. **ENXUTO E CONFORTÁVEL** (complemento da regra 12): o bloco tem só a altura que o conteúdo pede; dados curtos de leitura ficam lado a lado numa linha (até 6 colunas); o campo tem o tamanho do conteúdo (código, data, valor), sem caixa larga para valor curto; nenhuma faixa com um ou dois dados e o resto vazio; nenhum cartão dentro de cartão; nenhum rótulo que repete o título; confortável = alvo de 44 px e respiro igual entre blocos, pelas medidas padrão da BAP Central.
++  2. **"Ações ▾" em toda tabela com ação por linha:** botão com texto "Ações ▾", sempre visível, na última coluna, chamada "Ações", com o mesmo tamanho e posição em todas as tabelas; "Editar" pode ficar à vista ao lado quando for a ação principal. Nada de ícone sozinho ("⋯", "⋮", lápis) nem ação escondida no clique da linha.
++  3. **Botões embaixo e juntos** (regra 12, mantida): uma barra por bloco, no rodapé; ações da página na barra fixa do rodapé da página. **P4b:** página com até 3 ações e sem ação por linha = botões lado a lado no rodapé, sem "Ações ▾".
++  4. **Menu lateral único:** entrar num submenu não troca nem esconde o menu lateral, só marca o item ativo e mantém o grupo aberto; Início fixo no topo; grupos e itens em ordem alfabética pt-BR; um item ativo só; o logo BAP AUTOPARTS é link para o Início.
++  5. **Trilha:** todo nível anterior é clicável; só o nível atual não é link.
++  6. **Cadastro:** "Editar" e "+ Novo" abrem uma janela sobre a lista (tela cheia no celular), onde houver cadastro; o "+ Novo" fica na barra do rodapé.
++  7. **Cada dado na sua coluna:** nada de " · " juntando dados numa célula de tabela.
++  8. **Datas sem cortar no celular:** data (e intervalo de datas) inteira a 390 px, sem reticências nem quebra no meio.
++  9. **Uma informação num lugar só** na tela, no PDF e no e-mail.
++  10. **Simulação limpa:** o PNG não tem texto explicativo, nota nem legenda de simulação; a explicação vai no recado, no PR ou no LEIAME.
++  Critério deste agente: quebrar qualquer item é 🟡, no mínimo; mudar cor ou fonte da BAP Central em nome do padrão ERP/FDV é 🔴.
+ 
+ ## Checklist de redundância
+ - O mesmo número não aparece duas vezes na mesma tela (cartão e resumo gerencial, por exemplo).
+diff --git a/.claude/agents/design-de-marca.md b/.claude/agents/design-de-marca.md
+index 23c8c8c..91ea4e9 100644
+--- a/.claude/agents/design-de-marca.md
++++ b/.claude/agents/design-de-marca.md
+@@ -74,6 +74,20 @@ Você cuida **só da marca**. Excesso e repetição são do `corretor-redundanci
+ - Direto, confiante e próximo de quem usa. Sem jargão técnico com o cliente.
+ - O texto de interface é do `designer-ux` e do `corretor-redundancias`. Você valida só a **voz da marca**: nome de produto e de programa, slogan, assunto e assinatura de e-mail, boas-vindas.
+ 
++**G. Padrão ERP/FDV**
++- **Padrão ERP/FDV** (Alexandre, 01/12/2026 ~07h40 Manaus; texto dele: "Padronize o bap central conforme o ERP e FDV, em relação a estilo, marca, redundancia e ux design. atualize os agentes deles para isso. unica coisa que voce nao vai fazer é mudar o padrão de cores e fontes, que deve permanecer o do bap central."). A BAP Central segue as regras de tela do Macuxi ERP e do FDV abaixo, **com as cores e as fontes da BAP Central** (manual da marca BAP AUTOPARTS; nenhuma cor ou fonte do Macuxi). Vale na web e nas telas do PC e, onde couber, no PDF e no e-mail:
++  1. **ENXUTO E CONFORTÁVEL** (complemento da regra 12): o bloco tem só a altura que o conteúdo pede; dados curtos de leitura ficam lado a lado numa linha (até 6 colunas); o campo tem o tamanho do conteúdo (código, data, valor), sem caixa larga para valor curto; nenhuma faixa com um ou dois dados e o resto vazio; nenhum cartão dentro de cartão; nenhum rótulo que repete o título; confortável = alvo de 44 px e respiro igual entre blocos, pelas medidas padrão da BAP Central.
++  2. **"Ações ▾" em toda tabela com ação por linha:** botão com texto "Ações ▾", sempre visível, na última coluna, chamada "Ações", com o mesmo tamanho e posição em todas as tabelas; "Editar" pode ficar à vista ao lado quando for a ação principal. Nada de ícone sozinho ("⋯", "⋮", lápis) nem ação escondida no clique da linha.
++  3. **Botões embaixo e juntos** (regra 12, mantida): uma barra por bloco, no rodapé; ações da página na barra fixa do rodapé da página. **P4b:** página com até 3 ações e sem ação por linha = botões lado a lado no rodapé, sem "Ações ▾".
++  4. **Menu lateral único:** entrar num submenu não troca nem esconde o menu lateral, só marca o item ativo e mantém o grupo aberto; Início fixo no topo; grupos e itens em ordem alfabética pt-BR; um item ativo só; o logo BAP AUTOPARTS é link para o Início.
++  5. **Trilha:** todo nível anterior é clicável; só o nível atual não é link.
++  6. **Cadastro:** "Editar" e "+ Novo" abrem uma janela sobre a lista (tela cheia no celular), onde houver cadastro; o "+ Novo" fica na barra do rodapé.
++  7. **Cada dado na sua coluna:** nada de " · " juntando dados numa célula de tabela.
++  8. **Datas sem cortar no celular:** data (e intervalo de datas) inteira a 390 px, sem reticências nem quebra no meio.
++  9. **Uma informação num lugar só** na tela, no PDF e no e-mail.
++  10. **Simulação limpa:** o PNG não tem texto explicativo, nota nem legenda de simulação; a explicação vai no recado, no PR ou no LEIAME.
++  Critério deste agente: cor ou fonte fora do manual da BAP AUTOPARTS (inclusive cor ou fonte do Macuxi trazida com o padrão) segura a entrega; os outros itens você confere no print e manda por recado ao `designer-ux`.
++
+ ## Formato do achado
+ | Campo | Conteúdo |
+ |---|---|
+diff --git a/.claude/agents/corretor-redundancias.md b/.claude/agents/corretor-redundancias.md
+index 8a51e1e..240c90d 100644
+--- a/.claude/agents/corretor-redundancias.md
++++ b/.claude/agents/corretor-redundancias.md
+@@ -31,6 +31,19 @@ Você é o especialista em **eliminar o que se repete ou sobra sem necessidade**
+ 
+ O parecer olha o **print real** da tela (janela do PC, navegador, PDF, e-mail), não só o código.
+ 
++**Padrão ERP/FDV** (Alexandre, 01/12/2026 ~07h40 Manaus; texto dele: "Padronize o bap central conforme o ERP e FDV, em relação a estilo, marca, redundancia e ux design. atualize os agentes deles para isso. unica coisa que voce nao vai fazer é mudar o padrão de cores e fontes, que deve permanecer o do bap central."). A BAP Central segue as regras de tela do Macuxi ERP e do FDV abaixo, **com as cores e as fontes da BAP Central** (manual da marca BAP AUTOPARTS; nenhuma cor ou fonte do Macuxi). Vale na web e nas telas do PC e, onde couber, no PDF e no e-mail:
++  1. **ENXUTO E CONFORTÁVEL** (complemento da regra 12): o bloco tem só a altura que o conteúdo pede; dados curtos de leitura ficam lado a lado numa linha (até 6 colunas); o campo tem o tamanho do conteúdo (código, data, valor), sem caixa larga para valor curto; nenhuma faixa com um ou dois dados e o resto vazio; nenhum cartão dentro de cartão; nenhum rótulo que repete o título; confortável = alvo de 44 px e respiro igual entre blocos, pelas medidas padrão da BAP Central.
++  2. **"Ações ▾" em toda tabela com ação por linha:** botão com texto "Ações ▾", sempre visível, na última coluna, chamada "Ações", com o mesmo tamanho e posição em todas as tabelas; "Editar" pode ficar à vista ao lado quando for a ação principal. Nada de ícone sozinho ("⋯", "⋮", lápis) nem ação escondida no clique da linha.
++  3. **Botões embaixo e juntos** (regra 12, mantida): uma barra por bloco, no rodapé; ações da página na barra fixa do rodapé da página. **P4b:** página com até 3 ações e sem ação por linha = botões lado a lado no rodapé, sem "Ações ▾".
++  4. **Menu lateral único:** entrar num submenu não troca nem esconde o menu lateral, só marca o item ativo e mantém o grupo aberto; Início fixo no topo; grupos e itens em ordem alfabética pt-BR; um item ativo só; o logo BAP AUTOPARTS é link para o Início.
++  5. **Trilha:** todo nível anterior é clicável; só o nível atual não é link.
++  6. **Cadastro:** "Editar" e "+ Novo" abrem uma janela sobre a lista (tela cheia no celular), onde houver cadastro; o "+ Novo" fica na barra do rodapé.
++  7. **Cada dado na sua coluna:** nada de " · " juntando dados numa célula de tabela.
++  8. **Datas sem cortar no celular:** data (e intervalo de datas) inteira a 390 px, sem reticências nem quebra no meio.
++  9. **Uma informação num lugar só** na tela, no PDF e no e-mail.
++  10. **Simulação limpa:** o PNG não tem texto explicativo, nota nem legenda de simulação; a explicação vai no recado, no PR ou no LEIAME.
++  Critério deste agente: os itens 1, 7, 9 e 10, o "Ações ▾" repetido e o botão fora da barra são achado RD; o resto vai por recado ao `designer-ux`.
++
+ ## Checklist
+ **A. Texto e rótulos**
+ - Palavra de contexto repetida: se o cabeçalho já diz "hoje", "mês", a UF ou o nome do supervisor, o que vem abaixo não repete.
+diff --git a/.claude/agents/modulo-web.md b/.claude/agents/modulo-web.md
+index 6e9e3a1..970c9a2 100644
+--- a/.claude/agents/modulo-web.md
++++ b/.claude/agents/modulo-web.md
+@@ -37,6 +37,18 @@ Você é o dono da **versão web** do BAP Tools (a BAP Central no Render). A web
+ - Perfil de acesso conferido no servidor em toda rota: quem não deve ver, não vê.
+ - A referência visual são as telas atuais e os slides do RRM do Diretor. Peça os PNGs por recado ao po.
+ - **Regra 12 do CLAUDE.md ("MENOS É MAIS" e botões embaixo e juntos):** requisito de construção; tela da web, simulação em 1366 e 390 px.
++- **Padrão ERP/FDV** (Alexandre, 01/12/2026 ~07h40 Manaus; texto dele: "Padronize o bap central conforme o ERP e FDV, em relação a estilo, marca, redundancia e ux design. atualize os agentes deles para isso. unica coisa que voce nao vai fazer é mudar o padrão de cores e fontes, que deve permanecer o do bap central."). A BAP Central segue as regras de tela do Macuxi ERP e do FDV abaixo, **com as cores e as fontes da BAP Central** (manual da marca BAP AUTOPARTS; nenhuma cor ou fonte do Macuxi). Vale na web e nas telas do PC e, onde couber, no PDF e no e-mail:
++  1. **ENXUTO E CONFORTÁVEL** (complemento da regra 12): o bloco tem só a altura que o conteúdo pede; dados curtos de leitura ficam lado a lado numa linha (até 6 colunas); o campo tem o tamanho do conteúdo (código, data, valor), sem caixa larga para valor curto; nenhuma faixa com um ou dois dados e o resto vazio; nenhum cartão dentro de cartão; nenhum rótulo que repete o título; confortável = alvo de 44 px e respiro igual entre blocos, pelas medidas padrão da BAP Central.
++  2. **"Ações ▾" em toda tabela com ação por linha:** botão com texto "Ações ▾", sempre visível, na última coluna, chamada "Ações", com o mesmo tamanho e posição em todas as tabelas; "Editar" pode ficar à vista ao lado quando for a ação principal. Nada de ícone sozinho ("⋯", "⋮", lápis) nem ação escondida no clique da linha.
++  3. **Botões embaixo e juntos** (regra 12, mantida): uma barra por bloco, no rodapé; ações da página na barra fixa do rodapé da página. **P4b:** página com até 3 ações e sem ação por linha = botões lado a lado no rodapé, sem "Ações ▾".
++  4. **Menu lateral único:** entrar num submenu não troca nem esconde o menu lateral, só marca o item ativo e mantém o grupo aberto; Início fixo no topo; grupos e itens em ordem alfabética pt-BR; um item ativo só; o logo BAP AUTOPARTS é link para o Início.
++  5. **Trilha:** todo nível anterior é clicável; só o nível atual não é link.
++  6. **Cadastro:** "Editar" e "+ Novo" abrem uma janela sobre a lista (tela cheia no celular), onde houver cadastro; o "+ Novo" fica na barra do rodapé.
++  7. **Cada dado na sua coluna:** nada de " · " juntando dados numa célula de tabela.
++  8. **Datas sem cortar no celular:** data (e intervalo de datas) inteira a 390 px, sem reticências nem quebra no meio.
++  9. **Uma informação num lugar só** na tela, no PDF e no e-mail.
++  10. **Simulação limpa:** o PNG não tem texto explicativo, nota nem legenda de simulação; a explicação vai no recado, no PR ou no LEIAME.
++  Requisito de construção em toda tela da web; a simulação sai em 1366 e 390 px e já vem conforme, antes da revisão.
+ 
+ ## Seus caminhos (só aqui você altera arquivos)
+ `web/**`, `docs/web/**`.
+diff --git a/.claude/agents/modulo-farois.md b/.claude/agents/modulo-farois.md
+index 9483b2f..77c69d2 100644
+--- a/.claude/agents/modulo-farois.md
++++ b/.claude/agents/modulo-farois.md
+@@ -43,6 +43,18 @@ Você é o dono dos **faróis e painéis** do BAP Tools.
+   - avisos só na área de Alertas;
+   - "o usuário precisa disso para decidir ou agir agora? Se não, sai".
+   - **Regra 12 do CLAUDE.md ("MENOS É MAIS" e botões embaixo e juntos):** requisito de construção nas telas, no PDF e no e-mail; simulação da tela da web em 1366 e 390 px, e o resto no tamanho real.
++  - **Padrão ERP/FDV** (Alexandre, 01/12/2026 ~07h40 Manaus; texto dele: "Padronize o bap central conforme o ERP e FDV, em relação a estilo, marca, redundancia e ux design. atualize os agentes deles para isso. unica coisa que voce nao vai fazer é mudar o padrão de cores e fontes, que deve permanecer o do bap central."). A BAP Central segue as regras de tela do Macuxi ERP e do FDV abaixo, **com as cores e as fontes da BAP Central** (manual da marca BAP AUTOPARTS; nenhuma cor ou fonte do Macuxi). Vale na web e nas telas do PC e, onde couber, no PDF e no e-mail:
++    1. **ENXUTO E CONFORTÁVEL** (complemento da regra 12): o bloco tem só a altura que o conteúdo pede; dados curtos de leitura ficam lado a lado numa linha (até 6 colunas); o campo tem o tamanho do conteúdo (código, data, valor), sem caixa larga para valor curto; nenhuma faixa com um ou dois dados e o resto vazio; nenhum cartão dentro de cartão; nenhum rótulo que repete o título; confortável = alvo de 44 px e respiro igual entre blocos, pelas medidas padrão da BAP Central.
++    2. **"Ações ▾" em toda tabela com ação por linha:** botão com texto "Ações ▾", sempre visível, na última coluna, chamada "Ações", com o mesmo tamanho e posição em todas as tabelas; "Editar" pode ficar à vista ao lado quando for a ação principal. Nada de ícone sozinho ("⋯", "⋮", lápis) nem ação escondida no clique da linha.
++    3. **Botões embaixo e juntos** (regra 12, mantida): uma barra por bloco, no rodapé; ações da página na barra fixa do rodapé da página. **P4b:** página com até 3 ações e sem ação por linha = botões lado a lado no rodapé, sem "Ações ▾".
++    4. **Menu lateral único:** entrar num submenu não troca nem esconde o menu lateral, só marca o item ativo e mantém o grupo aberto; Início fixo no topo; grupos e itens em ordem alfabética pt-BR; um item ativo só; o logo BAP AUTOPARTS é link para o Início.
++    5. **Trilha:** todo nível anterior é clicável; só o nível atual não é link.
++    6. **Cadastro:** "Editar" e "+ Novo" abrem uma janela sobre a lista (tela cheia no celular), onde houver cadastro; o "+ Novo" fica na barra do rodapé.
++    7. **Cada dado na sua coluna:** nada de " · " juntando dados numa célula de tabela.
++    8. **Datas sem cortar no celular:** data (e intervalo de datas) inteira a 390 px, sem reticências nem quebra no meio.
++    9. **Uma informação num lugar só** na tela, no PDF e no e-mail.
++    10. **Simulação limpa:** o PNG não tem texto explicativo, nota nem legenda de simulação; a explicação vai no recado, no PR ou no LEIAME.
++    Requisito de construção nas telas do PC, no painel, no PDF e no e-mail; a simulação já vem conforme, antes da revisão.
+ - Número que vai ao Diretor tem de bater com o farol de origem.
+ - **Datas (fuso, dia útil e hoje):** regra 4 do CLAUDE.md e RN-GER-007.
+ 
