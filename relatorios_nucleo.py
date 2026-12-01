@@ -2832,7 +2832,7 @@ SUFIXO_PERIODO = " · até {:%d/%m}"
 GRUPO_B_CARTOES = frozenset({
     "visitas", "conv_visitados", "primeira_visita", "aderencia", "jornada",
     "pecas", "cad", "vis", "convv", "prim", "fora", "jorn", "ini", "ult",
-    "alm", "tma", "tmd", "ader"})
+    "alm", "tma", "tmd", "ader", "visitados"})
 
 
 def sufixo_periodo(d) -> str:
@@ -20004,27 +20004,23 @@ def _feriados_do_dia(calendario, d) -> set:
 
 def du_do_mes(ano, mes, feriados=()) -> int:
     """DU do mes: seg a sex menos os feriados (RN-GER-007)."""
-    fer = set(feriados)
-    d, n = date(ano, mes, 1), 0
-    while d.month == mes:
-        n += _eh_du(d, fer)
-        d += timedelta(days=1)
-    return n
+    return bd.dias_uteis_entre(date(ano, mes, 1) - timedelta(days=1),
+                               _fim_do_mes(ano, mes), set(feriados))
 
 
 def du_intervalo(ini, fim, calendario, grupo="A", ate_b=None) -> int:
-    """DU de [ini, fim] pelos feriados do Planner de cada mes. Grupo B: o
-    fim vira min(fim, ate_b) (hoje fora, RN-GER-007). KeyError = mes sem
+    """DU de [ini, fim] pelos feriados do Planner de cada mes (soma dos
+    trechos de cada mes, bd.dias_uteis_entre). Grupo B: o fim vira
+    min(fim, ate_b) (hoje fora, RN-GER-007). KeyError = mes sem
     calendario."""
     if grupo == "B" and ate_b is not None:
         fim = min(fim, ate_b)
-    n, d, cache = 0, ini, {}
+    n, d = 0, ini
     while d <= fim:
-        k = (d.year, d.month)
-        if k not in cache:
-            cache[k] = _feriados_do_dia(calendario, d)
-        n += _eh_du(d, cache[k])
-        d += timedelta(days=1)
+        fim_m = min(fim, _fim_do_mes(d.year, d.month))
+        n += bd.dias_uteis_entre(d - timedelta(days=1), fim_m,
+                                 _feriados_do_dia(calendario, d))
+        d = fim_m + timedelta(days=1)
     return n
 
 
@@ -20075,6 +20071,11 @@ def calendario_planner(raiz, meses) -> dict:
     return saida
 
 
+def liquido_positivo(v) -> bool:
+    """O corte da positivacao na serie: round(v, 2) > 0 (a web espelha)."""
+    return round(v, 2) > 0
+
+
 def agregar_serie(serie, chave, ini, fim, uf=None, calendario=None):
     """A soma de referencia dos 7 tipos da serie (§10.14.10) em [ini, fim];
     uf None = BAP inteira. A web espelha esta funcao (teste de paridade)."""
@@ -20104,7 +20105,7 @@ def agregar_serie(serie, chave, ini, fim, uf=None, calendario=None):
         liq = defaultdict(float)
         for ln in linhas():
             liq[ln[2]] += ln[3]
-        return sum(1 for v in liq.values() if v > 0.005)
+        return sum(1 for v in liq.values() if liquido_positivo(v))
     if tipo == "distintos":
         return len({ln[2] for ln in linhas()})
     if tipo == "divisao":
@@ -20150,18 +20151,23 @@ def pseudonimizar_serie(serie, rng) -> dict:
 
 
 def serie_painel(ctx, de, ate, rng=None, ate_b=None) -> dict:
+    """A serie ja pseudonimizada (a unica camada: pseudonimizar_serie)."""
+    import secrets                                      # noqa: PLC0415
+    return pseudonimizar_serie(serie_painel_crua(ctx, de, ate, ate_b),
+                               rng or secrets.SystemRandom())
+
+
+def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
     """§10.14.10: a serie diaria somavel por estado (filial da nota), so dos
     itens de venda/devolucao (sem internos e sem a conta 000040). Ids de
     cliente e pedido saem pseudonimos (rng; padrao secrets.SystemRandom),
     sem codigo do ERP, nome nem CNPJ. Visitas e produtividade: a montar
     (pendencia T-0069)."""
-    import secrets                                      # noqa: PLC0415
-    rng = rng or secrets.SystemRandom()
     ufs = ["AM", "MA", "PA", "RR", ""]
     pos_uf = {u: i for i, u in enumerate(ufs)}
     fat, pec = defaultdict(float), defaultdict(float)
     cli, ped = defaultdict(float), defaultdict(float)
-    mk, ds = defaultdict(lambda: [0.0, 0.0]), defaultdict(lambda: [0.0, 0.0])
+    mk = defaultdict(lambda: [0.0, 0.0])
     tem_custo = hasattr(ctx, "comercial")
     for it in ctx.tabela["itens"]:
         d = it.get("dt_nf")
@@ -20181,10 +20187,6 @@ def serie_painel(ctx, de, ate, rng=None, ate_b=None) -> dict:
                 if custo:
                     mk[(dia, u)][0] += it["valor"] - custo
                     mk[(dia, u)][1] += custo
-            tab = (it.get("p_tab") or 0) * (it.get("qtd") or 0)
-            tab = tab if (it.get("p_tab") or 0) > 0 else it["valor"]
-            ds[(dia, u)][0] += tab - it["valor"]
-            ds[(dia, u)][1] += tab
         if _eh_pecas(ctx, it["cod"]):
             pec[(dia, u)] += v
         cli[(dia, u, it["cliente"])] += v
@@ -20208,9 +20210,11 @@ def serie_painel(ctx, de, ate, rng=None, ate_b=None) -> dict:
         regs = com_cadastro_como_visita(ctx, vn.registros(ctx.raiz))
         clis = vn.clientes_do_espelho(ctx.raiz, de, ate, regs)
         acc, vis_ids = defaultdict(int), set()
-        for ln in vn.visitas_por_dia(regs, clis, de, ate, ctx.hoje,
-                                     uf_do_nome_da_filial):
-            k = ((ln["dia"] - de).days, pos_uf.get(ln["uf"], 4))
+        import painel_rrm as _prm                       # noqa: PLC0415
+        for ln in vn.visitas_por_dia(regs, clis, de, ate, hoje=ctx.hoje,
+                                     uf_do_supervisor=_prm._uf_sup):
+            # estado = o do SUPERVISOR (_uf_sup), como no RRM (§10.14.10)
+            k = ((ln["dia"] - de).days, pos_uf.get(ln["uf"] or "", 4))
             acc[k] += ln["visitas"]
             vis_ids.update(k + (i,) for i in ln["ids"])
         vis_l = [[k[0], k[1], v] for k, v in sorted(acc.items())]
@@ -20281,7 +20285,11 @@ def serie_painel(ctx, de, ate, rng=None, ate_b=None) -> dict:
              "de": de.isoformat(), "ate": ate.isoformat(),
              "ate_b": (ate_b or (ate - timedelta(days=1))).isoformat(),
              "ufs": ufs, "indicadores": ind}
-    return pseudonimizar_serie(serie, rng)
+    for k, ind_ in ind.items():                 # o grupo vem de uma fonte so
+        if "grupo" in ind_:
+            ind_["grupo"] = "B" if k.split(".")[-1] in GRUPO_B_CARTOES \
+                else "A"
+    return serie
 
 
 _CHAVES_CORPO_MES = ("abas", "paineis", "avisos", "supervisores",
