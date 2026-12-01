@@ -813,7 +813,7 @@ Visita não tem recorte por estado (RN-GER-006: a tabela não traz a UF do clien
 | `AVISO_FILTRO_NAO_VALE` | a web, na aba que não segue o filtro e no cabeçalho do Excel dela (§10.14.1, §10.14.3) | `BAP inteira: o filtro não vale nesta aba.` |
 | `AVISO_SUPERVISOR_RECUSADO` | a web, em `avisos` do `vc_painel` (ou do `mes_anterior`), ao tirar `supervisores`/`por_supervisor` inválidos (§10.14.2) | `Filtro por supervisor fora desta atualização (dados inválidos). Veja no PC.` |
 | `AVISO_MES_ANTERIOR_RECUSADO` | a web, em `avisos` do `vc_painel`, ao tirar o `mes_anterior` inválido (§10.14.2) | `Mês anterior fora desta atualização (dados inválidos). Veja no PC.` |
-| `AVISO_SEM_NOTA_NO_MES` | a web, uma vez na área de avisos, quando abre o Painel em Mês anterior pela regra do dia 1º (§10.14.9, FT1), com o link para o Mês atual | `Ainda sem nota em {mes_atual}: o painel abriu em {mes_anterior} (fechado).` `{mes_atual}`/`{mes_anterior}` = o `rotulo` em minúsculas curtas ("dez/26", "nov/26") |
+| `AVISO_SEM_NOTA_NO_MES` | a web, uma vez na área de avisos, quando abre o Painel em Mês anterior pela regra do dia 1º (§10.14.9, FT1), com o link para o Mês atual | `Ainda sem faturamento em {mes_atual}.` `{mes_atual}` = o rótulo do mês do pacote na forma do seletor ("Dez/26"). Texto do achado RD-0324 do corretor-redundancias |
 | `AVISO_INTERVALO_DATA` | a web, ao recusar o intervalo (§10.14.12, conferência 1) | `Data inválida. Use dd/mm/aaaa.` |
 | `AVISO_INTERVALO_INVERTIDO` | a web (§10.14.12, conferência 2) | `A data inicial é depois da final. Ajuste o intervalo.` |
 | `AVISO_INTERVALO_FUTURO` | a web (§10.14.12, conferência 3; FT3) | `O intervalo vai no máximo até hoje ({DD}/{MM}).` (o `tempo.hoje`) |
@@ -2048,6 +2048,7 @@ Um farol auxiliar (fora do menu, §10.14.15), enviado pelo `POST /api/pacote/<lo
 | `formato` | `moeda_compacta` (`painel_cartoes.reais`), `moeda`, `inteiro` (`br`), `decimal1`, `decimal2`, `pct0`, `pct1` (`painel_rrm.pc`), `horas` (`painel_rrm.hm`) ou `minutos` (`painel_rrm.mins`). A web formata igual ao PC (teste de paridade de formato, §10.14.16) |
 | `linhas` | lista de listas de **números** (nunca texto); a 1ª coluna é o dia (`int`, 0 = `de`), a 2ª o índice em `ufs` |
 | `de` | opcional: 1º dia com dado do indicador, quando é depois do `de` da série (ex.: visitas sem arquivo nos meses mais antigos). Intervalo que começa antes: o cartão mostra "—" com `AVISO_INTERVALO_SEM_INDICADOR` |
+| `bom` | opcional: `"maior"` (padrão) ou `"menor"`. O sentido da variação do "per. ant." (§10.14.12): com `"menor"` (TMA, TMD, desconto e os outros em que menor é melhor, o mesmo `bom=False` do `painel_rrm` de hoje), a queda leva `tom` `"ok"` e a alta `"alerta"`. Sem a chave, `"maior"`. Outro valor = a série é recusada (`AVISO_SERIE_RECUSADA`) |
 | `motivo` | só no `sem_intervalo`: `"foto"` (inadimplência), `"ranking"` (TOP 30), `"mensal"` (cadastros com compra, % conversão nos visitados) |
 
 **Os tipos** (a soma de referência é `relatorios_nucleo.agregar_serie(serie, chave, ini, fim, uf=None)`; a da web, `web/app/intervalo.agregar`, com os mesmos argumentos; `uf=None` = BAP inteira, todas as linhas):
