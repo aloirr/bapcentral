@@ -11,7 +11,7 @@ import hashlib
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -132,7 +132,20 @@ QUANDOS_PARCIAL = ("acum", "d1", "hoje")
 # T-0021: CSVs de importação no Protheus (reversa de loja / separação de CD), mandados pelo robô
 RE_CSV = re.compile(r"^\d{6}_\d{1,4}_[A-Z0-9]{1,30}_(BAPReversaLoja|BAPSeparacaoCD)\.csv$")
 MAX_CSVS, MAX_CSV_BYTES, MAX_CSVS_TOTAL = 60, 200_000, 1_500_000
+MAX_XLSX_B64 = 3_000_000                         # T-0038: o Exportar para o RH (xlsx em base64)
 MAX_PNG_B64 = 3_000_000                          # por imagem (a do PC tem uns 100 a 400 KB)
+
+
+def _b64(v, assinatura: bytes, teto: int):
+    """O decodificador único dos anexos: os bytes do base64 (padrão, validate=True) se `v` tiver até `teto` caracteres
+    e os bytes começarem com `assinatura`; senão None."""
+    if not isinstance(v, str) or len(v) > teto:
+        return None
+    try:
+        b = base64.b64decode(v, validate=True)
+    except ValueError:
+        return None
+    return b if b[:len(assinatura)] == assinatura else None
 
 
 def _parciais_erro(rid: str, p) -> str | None:
@@ -147,14 +160,63 @@ def _parciais_erro(rid: str, p) -> str | None:
         if not (isinstance(v, dict) and set(v) == {"rotulo", "png"} and isinstance(v["rotulo"], str)
                 and len(v["rotulo"]) <= 80 and isinstance(v["png"], str) and len(v["png"]) <= MAX_PNG_B64):
             return f"{rid}: parcial {q} inválida"
-        try:
-            ok = base64.b64decode(v["png"], validate=True)[:8] == b"\x89PNG\r\n\x1a\n"
-        except ValueError:
-            ok = False
-        if not ok:
+        if _b64(v["png"], b"\x89PNG\r\n\x1a\n", MAX_PNG_B64) is None:
             return f"{rid}: parcial {q} não é PNG"
     return None
 
+
+
+# T-0038 (contrato §10.15): anexos do Farol de Metas. Inválido = DESCARTA SÓ O ANEXO (o farol é aceito).
+MAX_PDF_B64, MAX_PDFS_TOTAL_B64, MAX_PDFS_ITENS = 2_000_000, 12_000_000, 80     # em caracteres base64 (§10.15.1)
+RE_ID_PDF = re.compile(r"^p\d{2}$")
+STATUS_ENVIO = ("enviado", "parcial", "falha", "sem_outlook", "em_andamento")
+
+
+def _rotulo_ok(v) -> bool:
+    """1 a 80 caracteres, sem "@" e sem 8 dígitos seguidos (depois de tirar . - espaço e parênteses): regra 6."""
+    return (isinstance(v, str) and 1 <= len(v) <= 80 and "@" not in v
+            and not re.search(r"\d{8}", re.sub(r"[.\-\s()]", "", v)))
+
+
+def _rh_ok(rid: str, x):
+    """Anexo `rh_export` {rotulo, xlsx}: só no vc_meta; devolve os bytes do xlsx (zip, até MAX_XLSX_B64) ou None."""
+    if not (rid == "vc_meta" and isinstance(x, dict) and set(x) == {"rotulo", "xlsx"} and _rotulo_ok(x["rotulo"])):
+        return None
+    return _b64(x["xlsx"], b"PK\x03\x04", MAX_XLSX_B64)
+
+
+def _pdfs_ok(rid: str, x):
+    """Anexo `pdfs_pessoas` {rotulo, itens:[{id, rotulo, pdf}]}: só no vc_meta; devolve {id: bytes} ou None."""
+    if not (rid == "vc_meta" and isinstance(x, dict) and set(x) == {"rotulo", "itens"} and _rotulo_ok(x["rotulo"])
+            and isinstance(x["itens"], list) and 0 < len(x["itens"]) <= MAX_PDFS_ITENS):
+        return None
+    out, total = {}, 0
+    for it in x["itens"]:
+        if not (isinstance(it, dict) and set(it) == {"id", "rotulo", "pdf"} and isinstance(it["id"], str)
+                and RE_ID_PDF.match(it["id"]) and it["id"] not in out and _rotulo_ok(it["rotulo"])):
+            return None
+        b = _b64(it["pdf"], b"%PDF", MAX_PDF_B64)
+        if b is None:
+            return None
+        out[it["id"]] = b
+        total += len(it["pdf"])
+    return out if total <= MAX_PDFS_TOTAL_B64 else None
+
+
+def _envio_ok(rid: str, x) -> bool:
+    """Chave `envio_parcial` {ultimo: {id, pedido_em, login_pediu, feito_em, status, enviados, sem_email, falhas}}."""
+    if rid != "vc_meta" or not isinstance(x, dict) or set(x) != {"ultimo"}:
+        return False
+    u = x["ultimo"]
+    if u is None:
+        return True                                        # nunca houve envio: a chave presente já libera o botão
+    if not isinstance(u, dict):
+        return False
+    if set(u) != {"id", "pedido_em", "login_pediu", "feito_em", "status", "enviados", "sem_email", "falhas"}:
+        return False
+    feito_ok = u["feito_em"] is None and u["status"] == "em_andamento"        # em andamento: ainda sem hora de término
+    return (all(isinstance(u[k], str) and len(u[k]) <= 80 and "@" not in u[k] for k in ("id", "pedido_em", "login_pediu"))
+            and (feito_ok or (isinstance(u["feito_em"], str) and len(u["feito_em"]) <= 80)) and u["status"] in STATUS_ENVIO and all(_int(u[k], 0, 100000) for k in ("enviados", "sem_email", "falhas")))
 
 
 def _csvs_erro(rid: str, c) -> str | None:
@@ -366,16 +428,9 @@ def validar_topo(c) -> list[str]:
     return erros
 
 
-def validar_relatorio(k, r) -> list[str]:
-    """T-0035: a regra de um relatório do pacote (o corpo do laço do formato 1), farol a farol."""
-    if k not in ACEITOS:
-        return [f"relatório não aceito: {str(k)[:40]}"]
-    if k in FAROIS:
-        return validar_farol(k, r)
+def _abas_erros(k: str, abas) -> list[str]:
+    """As abas RRM (resultado, produtividade, por dia útil) do `vc_painel` e do `mes_anterior`."""
     erros: list[str] = []
-    if not isinstance(r, dict) or not isinstance(r.get("titulo"), str):
-        return [f"{k}: titulo ausente"]
-    abas = r.get("abas")
     if not isinstance(abas, dict):
         return [f"{k}: abas ausente"]
     for chave, visao in ABAS:
@@ -401,6 +456,22 @@ def validar_relatorio(k, r) -> list[str]:
         er = _recortes_erros(a.get("recortes"))
         if er:
             erros.append(f"{k}.abas.{chave}: {er}")
+    return erros
+
+
+def validar_relatorio(k, r) -> list[str]:
+    """T-0035: a regra de um relatório do pacote (o corpo do laço do formato 1), farol a farol."""
+    if k not in ACEITOS:
+        return [f"relatório não aceito: {str(k)[:40]}"]
+    if k in FAROIS:
+        return validar_farol(k, r)
+    erros: list[str] = []
+    if not isinstance(r, dict) or not isinstance(r.get("titulo"), str):
+        return [f"{k}: titulo ausente"]
+    abas = r.get("abas")
+    if not isinstance(abas, dict):
+        return [f"{k}: abas ausente"]
+    erros += _abas_erros(k, abas)
     if r.get("paineis") is not None:
         erros += _paineis_erros(k, r["paineis"])
     return erros
@@ -417,6 +488,133 @@ def validar(c) -> list[str]:
     for k, r in rels.items():
         erros += validar_relatorio(k, r)
     return erros[:10]
+
+
+# ---------------------------------------------------------------------------------------------
+# T-0039 (contrato §10.14): supervisor, mês anterior fechado e rótulo do mês no `vc_painel`
+# ---------------------------------------------------------------------------------------------
+MESES_CURTOS = ("JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ")
+RE_ROTULO = re.compile(r"^(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)/\d{4}$")
+PAINEIS_SUPERVISOR = ("resumo", "faturamento", "volume", "positivacao", "itens", "markup")   # = _PAINEIS_UF_WEB do robô
+SUPERVISOR_MAX = 60                                  # caracteres do nome (contrato §10.14.1)
+# Avisos da web quando ela mesma tira uma chave nova por erro (sem dado pessoal e sem nome de supervisor)
+AVISO_SUPERVISOR_RECUSADO = "Filtro por supervisor fora desta atualização (dados inválidos). Veja no PC."
+AVISO_MES_ANTERIOR_RECUSADO = "Mês anterior fora desta atualização (dados inválidos). Veja no PC."
+_MA_CHAVES = ("ano", "mes", "fechado", "rotulo", "montado_em", "abas", "paineis", "avisos", "supervisores", "por_supervisor")
+
+
+def mes_do_pacote(rel: dict) -> tuple[int, int] | None:
+    """(ano, mês) que as abas RRM do `vc_painel` trazem em `dados`; None se nenhuma trouxer."""
+    for a in (rel.get("abas") or {}).values():
+        try:
+            d = a["painel"]["blocos"][0]["dados"]
+        except (KeyError, IndexError, TypeError):
+            continue
+        if isinstance(d, dict) and type(d.get("ano")) is int and type(d.get("mes")) is int and 1 <= d["mes"] <= 12:
+            return d["ano"], d["mes"]
+    return None
+
+
+def mes_anterior_de(ano: int, mes: int) -> tuple[int, int]:
+    return (ano - 1, 12) if mes == 1 else (ano, mes - 1)
+
+
+def _supervisores_limpos(bloco: dict) -> bool:
+    """Confere `supervisores` + `por_supervisor` de um bloco (o `vc_painel` ou o `mes_anterior`) e tira SÓ o que está
+    errado: o supervisor com erro sai das duas chaves; sem nenhum, as duas chaves saem. Devolve True se tirou algo.
+    Nunca escreve o nome do supervisor em log ou mensagem."""
+    if "supervisores" not in bloco and "por_supervisor" not in bloco:
+        return False
+    sups, por = bloco.get("supervisores"), bloco.get("por_supervisor")
+    paineis = bloco.get("paineis") if isinstance(bloco.get("paineis"), dict) else {}
+    if not (isinstance(sups, list) and 0 < len(sups) <= MAX_RECORTES and isinstance(por, dict)
+            and all(isinstance(s, str) and 1 <= len(s) <= SUPERVISOR_MAX and not s.startswith("_") for s in sups)
+            and len(set(sups)) == len(sups)):
+        bloco.pop("supervisores", None)
+        bloco.pop("por_supervisor", None)
+        return True
+    bons, tirou = {}, False
+    for s in sups:
+        corpo = por.get(s)
+        ok = isinstance(corpo, dict) and set(corpo) == {"paineis"} and isinstance(corpo["paineis"], dict) and bool(corpo["paineis"])
+        for chave, c in (corpo["paineis"].items() if ok else []):
+            base = paineis.get(chave)
+            if chave not in PAINEIS_SUPERVISOR or not isinstance(base, dict) or base.get("so_bap") is True \
+                    or _corpo_erro(f"por_supervisor.{chave}", c):
+                ok = False
+                break
+        if ok:
+            bons[s] = corpo
+        else:
+            tirou = True
+    tirou = tirou or set(por) - set(sups) != set()
+    if not bons:
+        bloco.pop("supervisores", None)
+        bloco.pop("por_supervisor", None)
+        return True
+    bloco["supervisores"] = list(bons)
+    bloco["por_supervisor"] = bons
+    return tirou
+
+
+def _mes_anterior_erro(ma, esperado: tuple[int, int] | None) -> str | None:
+    """Só o `mes_anterior` (o resto do `vc_painel` fica). Validado por `abas` e `paineis`, como o `vc_painel`, sem exigir `titulo`."""
+    if not isinstance(ma, dict) or esperado is None:
+        return "inválido"
+    if ma.get("fechado") is not True or "mes_anterior" in ma:
+        return "inválido"
+    if (ma.get("ano"), ma.get("mes")) != esperado or type(ma.get("ano")) is not int or type(ma.get("mes")) is not int:
+        return "fora do mês anterior"
+    if ma.get("rotulo") != f"{MESES_CURTOS[esperado[1] - 1]}/{esperado[0]}":
+        return "rótulo inválido"
+    try:
+        quando = datetime.fromisoformat(str(ma.get("montado_em")))
+    except (TypeError, ValueError):
+        return "montado_em inválido"
+    if quando.utcoffset() != timedelta(hours=-4):                  # hora de Manaus, com o fuso (−04:00)
+        return "montado_em sem o fuso de Manaus"
+    if _chave_proibida({k: v for k, v in ma.items() if k not in ("abas", "paineis", "por_supervisor")}):
+        return "chave não aceita"
+    erros = _abas_erros("mes_anterior", ma.get("abas"))
+    if ma.get("paineis") is not None:
+        erros += _paineis_erros("mes_anterior", ma["paineis"])
+    if erros:
+        return "abas ou painéis inválidos"
+    if ma.get("avisos") is not None and not (isinstance(ma["avisos"], list) and all(isinstance(x, str) for x in ma["avisos"])):
+        return "avisos inválidos"
+    return None
+
+
+def limpar_painel(rel: dict) -> list[str]:
+    """Contrato §10.14: confere as chaves novas do `vc_painel` (`rotulo`, `supervisores`, `por_supervisor`, `mes_anterior`) e
+    tira SÓ a que estiver errada, com aviso em `avisos` da competência afetada. Pacote sem elas segue como antes. Devolve as
+    linhas de log (sem nome de supervisor)."""
+    log_: list[str] = []
+    avisos: list[str] = []
+    if "rotulo" in rel and not (isinstance(rel["rotulo"], str) and RE_ROTULO.match(rel["rotulo"])):
+        del rel["rotulo"]
+        log_.append("vc_painel: rotulo inválido")
+    if _supervisores_limpos(rel):
+        avisos.append(AVISO_SUPERVISOR_RECUSADO)
+        log_.append("vc_painel: supervisor tirado")
+    if "mes_anterior" in rel:
+        ma = rel["mes_anterior"]
+        pac = mes_do_pacote(rel)
+        erro = _mes_anterior_erro(ma, mes_anterior_de(*pac) if pac else None)
+        if erro:
+            del rel["mes_anterior"]
+            avisos.append(AVISO_MES_ANTERIOR_RECUSADO)
+            log_.append(f"vc_painel: mes_anterior fora ({erro})")
+        else:
+            rel["mes_anterior"] = ma = {k: v for k, v in ma.items() if k in _MA_CHAVES}
+            if _supervisores_limpos(ma):
+                anteriores = ma.get("avisos") or []
+                if AVISO_SUPERVISOR_RECUSADO not in anteriores:
+                    ma["avisos"] = [*anteriores, AVISO_SUPERVISOR_RECUSADO]
+                log_.append("mes_anterior: supervisor tirado")
+    if avisos:
+        rel["avisos"] = [*(rel.get("avisos") or []), *dict.fromkeys(avisos)]
+    return log_
 
 
 def _sem_internas(o):
@@ -510,21 +708,27 @@ def _sem_internas(o):
     return o
 
 
+def _enxugar_abas(abas: dict) -> None:
+    for chave, visao in ABAS:
+        a = abas.get(chave)
+        if a is None:
+            continue
+        d = a["painel"]["blocos"][0]["dados"]
+        a["painel"]["blocos"][0]["dados"] = {
+            visao: d[visao], "sub": {visao: (d.get("sub") or {}).get(visao, "")},
+            "como_ler": d.get("como_ler", ""), "avisos": d.get("avisos", []),
+            "ano": d.get("ano"), "mes": d.get("mes")}
+        a.pop("diretor", None)
+
+
 def _enxuto(corpo: dict) -> dict:
-    """Guarda só o que a tela lê: por aba, os cartões da visão, `sub`, `como_ler`, avisos."""
+    """Guarda só o que a tela lê: por aba, os cartões da visão, `sub`, `como_ler`, avisos (T-0039: também no `mes_anterior`)."""
     for rel in corpo["relatorios"].values():
         if rel.get("forma") == "farol":
             continue                                   # farol já vem enxuto do PC
-        for chave, visao in ABAS:
-            a = rel["abas"].get(chave)
-            if a is None:
-                continue
-            d = a["painel"]["blocos"][0]["dados"]
-            a["painel"]["blocos"][0]["dados"] = {
-                visao: d[visao], "sub": {visao: (d.get("sub") or {}).get(visao, "")},
-                "como_ler": d.get("como_ler", ""), "avisos": d.get("avisos", []),
-                "ano": d.get("ano"), "mes": d.get("mes")}
-            a.pop("diretor", None)
+        _enxugar_abas(rel["abas"])
+        if isinstance(rel.get("mes_anterior"), dict):
+            _enxugar_abas(rel["mes_anterior"]["abas"])
     return corpo
 
 
@@ -547,6 +751,15 @@ def guardar_farol(dados: Path, lote: str, rid: str, farol: dict, sha: str,
     pars = farol.pop("parciais", None)
     csvs = farol.pop("csvs_protheus", None)
     correcao = farol.pop("correcao", None)                 # T-0036: o dicionário do farol não leva o anexo
+    # T-0038 (§10.15): os anexos do Farol de Metas; inválido = só o anexo cai, o farol fica
+    brutos = {k: farol.pop(k, None) for k in ("rh_export", "pdfs_pessoas", "envio_parcial")}
+    rh_b = _rh_ok(rid, brutos["rh_export"]) if brutos["rh_export"] is not None else None
+    pdfs_b = _pdfs_ok(rid, brutos["pdfs_pessoas"]) if brutos["pdfs_pessoas"] is not None else None
+    envio = brutos["envio_parcial"] if brutos["envio_parcial"] is not None and _envio_ok(rid, brutos["envio_parcial"]) else None
+    for k, bom in (("rh_export", rh_b), ("pdfs_pessoas", pdfs_b), ("envio_parcial", envio)):
+        if brutos[k] is not None and not bom:
+            log.warning("%s: anexo %s inválido descartado", rid, k)
+    rh, pdfs = (brutos["rh_export"] if rh_b else None), (brutos["pdfs_pessoas"] if pdfs_b else None)
     corpo = json_compacto(farol)
     if len(corpo) > json_max:
         raise ErroPacote(413, {"erro": "farol grande demais"})
@@ -566,6 +779,20 @@ def guardar_farol(dados: Path, lote: str, rid: str, farol: dict, sha: str,
         nome = f"{rid}.correcao.json.gz"
         gravar_bytes(pasta / nome, gzip.compress(json_compacto(correcao), 6, mtime=0))
         anexos["correcao"] = nome
+    if rh is not None:
+        nome = f"{rid}.rh.xlsx"
+        gravar_bytes(pasta / nome, rh_b)
+        anexos["rh"] = nome
+        anexos["rh_rotulo"] = rh["rotulo"]
+    if pdfs is not None:
+        itens = []
+        for it in pdfs["itens"]:
+            arq = f"{rid}.pdfs.{it['id']}.pdf"
+            gravar_bytes(pasta / arq, pdfs_b[it["id"]])
+            itens.append({"id": it["id"], "rotulo": it["rotulo"], "arquivo": arq})
+        anexos["pdfs"] = {"rotulo": pdfs["rotulo"], "itens": itens}
+    if envio is not None:
+        anexos["envio"] = envio                  # pequeno (só números e datas): fica no índice
     ent = {"arquivo": f"{rid}.json.gz", "sha256": sha, "bytes_gz": len(gz), "bytes_json": len(corpo),
            "titulo": farol.get("titulo"), "baixado_em": farol.get("baixado_em"), "herdado_de": None}
     if anexos:
@@ -579,6 +806,9 @@ def preparar_farol(rid: str, farol) -> dict:
     """Passos comuns ao formato 1 e ao 2 depois da validação: tira a aba com documento e as chaves
     internas, e deixa o Painel enxuto. Devolve o farol pronto para `guardar_farol`."""
     corpo = {"relatorios": {rid: farol}}
+    if rid == "vc_painel" and isinstance(farol, dict):   # T-0039 (§10.14): chave nova com erro sai sozinha, com aviso na tela
+        for linha in limpar_painel(farol):
+            log.warning("%s", linha)
     if tabelas.limpar_textos_livres(corpo):              # T-0036: antes da regra da aba, a OBSERVAÇÃO limpa não derruba a Pesquisa
         log.warning("texto livre limpo na web (documento, telefone ou e-mail)")
     fora = tabelas.tirar_abas_com_documento(corpo)
@@ -644,12 +874,17 @@ def _como_manaus(iso: str) -> datetime:
     return d.replace(tzinfo=MANAUS) if d.tzinfo is None else d.astimezone(MANAUS)
 
 
+def _arquivos_anexos(an: dict) -> list[str]:
+    """Os arquivos de anexo de uma entrada do índice (parciais, CSVs, correção, RH e PDFs de pessoas)."""
+    return (list((an.get("parciais") or {}).values()) + [an[k] for k in ("csvs", "correcao", "rh") if an.get(k)]
+            + [i["arquivo"] for i in (an.get("pdfs") or {}).get("itens", [])])
+
+
 def _herdar(dados: Path, de: str, ent: dict, destino: Path) -> dict:
     """Copia o farol (e os anexos) do lote vigente para a pasta nova: hard link, com cópia de reserva."""
     origem = _pasta(dados) / de
     an = ent.get("anexos") or {}
-    arqs = ([ent["arquivo"]] + list((an.get("parciais") or {}).values()) + ([an["csvs"]] if an.get("csvs") else [])
-            + ([an["correcao"]] if an.get("correcao") else []))
+    arqs = [ent["arquivo"]] + _arquivos_anexos(an)
     destino.mkdir(parents=True, exist_ok=True)
     for a in arqs:
         try:
@@ -835,9 +1070,8 @@ class Indice:
         if not ind or not e or not nome:
             return None
         an = e.get("anexos") or {}
-        ok = nome in (an.get("parciais") or {}).values() or nome in (an.get("csvs"), an.get("correcao"))
         p = _pasta(self.dados) / ind["lote"] / nome
-        return p if ok and p.is_file() else None
+        return p if nome in _arquivos_anexos(an) and p.is_file() else None
 
     def parciais(self, rid: str) -> dict:
         """{quando: {"rotulo", "arquivo"(Path)}} das parciais do farol."""
@@ -859,6 +1093,18 @@ class Indice:
                 return json.loads(f.read().decode("utf-8"))
         except (OSError, ValueError):
             return []
+
+    def pdfs(self, rid: str) -> dict | None:
+        """T-0038: {rotulo, itens:[{id, rotulo, arquivo(Path), bytes}]} do PDF de cada pessoa; None sem anexo."""
+        a = ((self.entrada(rid) or {}).get("anexos") or {}).get("pdfs")
+        if not a:
+            return None
+        itens = []
+        for i in a.get("itens", []):
+            p = self.anexo(rid, i["arquivo"])
+            if p:
+                itens.append({"id": i["id"], "rotulo": i["rotulo"], "arquivo": p, "bytes": p.stat().st_size})
+        return {"rotulo": a.get("rotulo", ""), "itens": itens} if itens else None
 
     def correcao(self, rid: str) -> dict | None:
         """T-0036: {corrigir, analisar} do Excel de correção (lido do disco, até 2 MB); None sem anexo."""

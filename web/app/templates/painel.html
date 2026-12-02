@@ -10,6 +10,8 @@
 {% else %}{% include "_painel_cab.html" %}{% endif %}
 {% endblock %}
 {% block corpo %}
+{% if aviso_sup %}<p class="aviso atencao">{{ aviso_sup }}</p>{% endif %}
+{% for a in (vi.avisos if vi else []) %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
 {% if not tela and not tela_f %}
 {# sem pacote, o aviso é o da casca (base.html); com pacote que veio sem o painel, este #}
 {% if gerado_em %}<p class="aviso atencao">O painel não veio no último pacote do PC.</p>{% endif %}
@@ -32,7 +34,7 @@
     <div class="rc-aneis">
       {% for a in c.aneis %}
       <div class="anel t-{{ a.tom }}">
-        <span class="anel-rot">{{ a.rot }}</span>
+        {% if c.aneis|length > 1 %}<span class="anel-rot">{{ a.rot }}</span>{% endif %}
         <svg viewBox="0 0 80 80" width="84" height="84" role="img" aria-label="{{ a.rot }} {{ a.pct }}">
           <circle cx="40" cy="40" r="34" class="trilho"/>
           {% if a.tem %}<circle cx="40" cy="40" r="34" class="arco" stroke-dasharray="{{ a.arco }} {{ a.circ }}" transform="rotate(-90 40 40)"/>{% endif %}
@@ -57,5 +59,11 @@
 </article>
 {% endfor %}
 </section>
+{% endif %}
+{% if exportar_url %}
+{# T-0039 (regra 12): a única barra de botões da página, fixa no rodapé, ação principal à esquerda #}
+<div class="bc3-rodape" role="toolbar" aria-label="Ações da página">
+  <a class="bt-principal bc3-bt" href="{{ exportar_url }}" download>Exportar Excel</a>
+</div>
 {% endif %}
 {% endblock %}

@@ -16,7 +16,7 @@ from datetime import date, datetime
 from io import BytesIO
 from xml.sax.saxutils import escape
 
-from . import marca
+from . import marca, pacotes, tabelas
 from .render import RE_DATA
 
 MAX_LINHAS_PDF = 3000                      # a tabela é para olhar; o resto vai no Excel
@@ -37,20 +37,30 @@ def _num(v):
         return None
 
 
-def tabela_plana(tela: dict, bruta: dict, centavos: bool = False) -> dict:
+def tabela_plana(tela: dict, bruta: dict, centavos: bool = False, ocultas: bool = False) -> dict:
     """{"titulo", "cols": [(nome, tipo)], "linhas": [[bruto...]], "textos": [[texto...]], "total": [...]|None}.
     `tela` = resultado de tabela_para_tela (com `idxs` = linhas depois de filtro, recorte e ordem);
-    `bruta` = a tabela do pacote (colunas e linhas)."""
+    `bruta` = a tabela do pacote (colunas e linhas). T-0062: `ocultas` = o arquivo leva todas as colunas do pacote,
+    na ordem dele e com as ocultas no meio, como o PC (bap_visual.py: `cols = t["colunas"]`); só no Excel dos faróis com
+    parcial (Pedidos, Visita, Entregas). `textos` só serve ao PDF, que nunca leva as ocultas."""
     vista = [c["i"] for c in tela["cols"]]
-    cols = [(bruta["colunas"][i]["nome"], bruta["colunas"][i]["tipo"]) for i in vista]
-    linhas = [[bruta["linhas"][k][i] for i in vista] for k in tela["idxs"]]
+    todas = list(range(len(bruta["colunas"]))) if ocultas else vista      # ocultas: todas, na ordem do pacote (como o PC)
+    cols = [(bruta["colunas"][i]["nome"], bruta["colunas"][i]["tipo"]) for i in todas]
+    linhas = [[bruta["linhas"][k][i] for i in todas] for k in tela["idxs"]]
     # com pagina_tam enorme: todas as linhas; o código do cliente que a tela tirou da grade volta no arquivo
     textos = [[(c["cod"] + " - " + c["t"]) if c.get("cod") else c["t"] for c in ln["cel"]] for ln in tela["linhas"]]
     tot = bruta.get("total")
-    total = [tot[i] for i in vista] if tot and len(tot) == len(bruta["colunas"]) else None
+    total = [tot[i] for i in todas] if tot and len(tot) == len(bruta["colunas"]) else None
+    tx_tot = [c["t"] for c in tela["total"]] if tela.get("total") else None
+    # selo pela linha (chip_tom = nome da coluna oculta TOM ...): posição da coluna do selo -> posição do tom no arquivo
+    nomes = [n for n, _ in cols]
+    tom = {}
+    for j, i in enumerate(todas):
+        ct = bruta["colunas"][i].get("chip_tom")
+        if isinstance(ct, str) and ct in nomes:
+            tom[j] = nomes.index(ct)
     return {"titulo": tela.get("titulo") or bruta.get("titulo", ""), "cols": cols, "linhas": linhas,
-            "textos": textos, "total": total, "centavos": centavos,
-            "_total_txt": [c["t"] for c in tela["total"]] if tela.get("total") else None}
+            "textos": textos, "total": total, "centavos": centavos, "tom": tom, "_total_txt": tx_tot}
 
 
 # ------------------------------------------------------------------ Excel
@@ -72,46 +82,65 @@ def _nome_aba(nome: str, usados: set) -> str:
     return n
 
 
-def _celula_xlsx(ref: str, v, tipo: str, estilo_txt: int = 0) -> str:
+_TOTAL_VERDE = {2: 10, 3: 11, 4: 12, 5: 13, 6: 14, 7: 15}      # estilo da coluna -> o mesmo com negrito e fundo verde-claro
+
+
+def _estilo_tom(base: int, tom) -> int:
+    """T-0062: o estilo `base` com a cor do selo (PALETA_TOM) da linha; sem tom conhecido, o próprio `base`."""
+    k = _TONS.index(str(tom).strip().lower()) if str(tom).strip().lower() in _TONS else None
+    return base if k is None or base not in _BASES else 16 + k * len(_BASES) + _BASES.index(base)
+
+
+def _celula_xlsx(ref: str, v, tipo: str, estilo_txt: int = 0, tom=None, *, verde: bool = False) -> str:
     if v is None or v == "":
-        return ""
+        return f'<c r="{ref}" s="{estilo_txt}"/>' if verde else ""
+    if tom:
+        estilo_txt = _estilo_tom(estilo_txt, tom)
     if tipo in ("data", "dia") and isinstance(v, str) and RE_DATA.match(v):
         try:
             d = (date.fromisoformat(v) - EXCEL_EPOCA).days
-            return f'<c r="{ref}" s="7"><v>{d}</v></c>'
+            return f'<c r="{ref}" s="{_TOTAL_VERDE[7] if verde else _estilo_tom(7, tom)}"><v>{d}</v></c>'
         except ValueError:
             pass
     n = _num(v)
     if tipo in _NUM and n is not None:
-        return f'<c r="{ref}" s="{_FMT.get(tipo, 6)}"><v>{n!r}</v></c>'
+        e = _FMT.get(tipo, 6)
+        return f'<c r="{ref}" s="{_TOTAL_VERDE[e] if verde else _estilo_tom(e, tom)}"><v>{n!r}</v></c>'
     txt = escape(_CTRL.sub("", str(v)))
     return f'<c r="{ref}" t="inlineStr" s="{estilo_txt}"><is><t xml:space="preserve">{txt}</t></is></c>'
 
 
 def _folha(t: dict) -> str:
-    cols, linhas = t["cols"], t["linhas"]
+    cols, linhas, tom = t["cols"], t["linhas"], t.get("tom") or {}
     larg = [min(48, max(8, len(n) + 2)) for n, _ in cols]
     for ln in linhas[:400]:
         for j, v in enumerate(ln):
             larg[j] = min(48, max(larg[j], len(str(v)) + 2 if v is not None else 0))
-    xs = [f'<row r="1">' + "".join(
-        f'<c r="{_ref(j, 1)}" t="inlineStr" s="1"><is><t>{escape(_CTRL.sub("", n))}</t></is></c>'
-        for j, (n, _) in enumerate(cols)) + "</row>"]
-    r = 2
+    topo = t.get("topo") or []                    # T-0039: linhas de cabeçalho da folha (título, mês, filtro, data) antes das colunas
+    xs = [f'<row r="{k + 1}"><c r="A{k + 1}" t="inlineStr" s="{8 if k == 0 else 0}"><is><t xml:space="preserve">{escape(_CTRL.sub("", str(x)))}</t></is></c></row>'
+          for k, x in enumerate(topo)]
+    h = len(topo) + 1
+    xs.append(f'<row r="{h}">' + "".join(
+        f'<c r="{_ref(j, h)}" t="inlineStr" s="1"><is><t>{escape(_CTRL.sub("", n))}</t></is></c>'
+        for j, (n, _) in enumerate(cols)) + "</row>")
+    r = h + 1
     for ln in linhas:
-        xs.append(f'<row r="{r}">' + "".join(_celula_xlsx(_ref(j, r), v, cols[j][1]) for j, v in enumerate(ln)) + "</row>")
+        xs.append(f'<row r="{r}">' + "".join(
+            _celula_xlsx(_ref(j, r), v, cols[j][1], tom=ln[tom[j]] if j in tom else None) for j, v in enumerate(ln)) + "</row>")
         r += 1
     if t.get("total"):
         xs.append(f'<row r="{r}">' + "".join(
-            _celula_xlsx(_ref(j, r), v, cols[j][1], 8) for j, v in enumerate(t["total"])) + "</row>")
+            _celula_xlsx(_ref(j, r), v, cols[j][1], 9 if t.get("total_verde") else 8, verde=bool(t.get("total_verde")))
+            for j, v in enumerate(t["total"])) + "</row>")
         r += 1
     ultima = _ref(max(len(cols) - 1, 0), max(r - 1, 1))
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+            '<sheetViews><sheetView workbookViewId="0">'
+            f'<pane ySplit="{h}" topLeftCell="A{h + 1}" activePane="bottomLeft" state="frozen"/>'
             '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>'
             + "".join(f'<col min="{j + 1}" max="{j + 1}" width="{w}" customWidth="1"/>' for j, w in enumerate(larg))
-            + '</cols><sheetData>' + "".join(xs) + f'</sheetData><autoFilter ref="A1:{_ref(max(len(cols) - 1, 0), max(len(linhas) + 1, 1))}"/></worksheet>')
+            + '</cols><sheetData>' + "".join(xs) + f'</sheetData><autoFilter ref="A{h}:{_ref(max(len(cols) - 1, 0), max(len(linhas) + h, h))}"/></worksheet>')
 
 
 _ESTILOS = (
@@ -123,11 +152,12 @@ _ESTILOS = (
     '<fonts count="3"><font><sz val="10"/><name val="Calibri"/></font>'
     '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
     '<font><b/><sz val="10"/><name val="Calibri"/></font></fonts>'
-    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
-    f'<fill><patternFill patternType="solid"><fgColor rgb="{marca.argb_xlsx(marca.VERDE_ESCURO)}"/></patternFill></fill></fills>'
+    '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+    f'<fill><patternFill patternType="solid"><fgColor rgb="{marca.argb_xlsx(marca.VERDE_ESCURO)}"/></patternFill></fill>'
+    f'<fill><patternFill patternType="solid"><fgColor rgb="{marca.argb_xlsx(marca.TOKENS["--verde-claro"])}"/></patternFill></fill></fills>'
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    '<cellXfs count="9"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    '<cellXfs count="16"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
     '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
     '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
@@ -135,14 +165,43 @@ _ESTILOS = (
     '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
-    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    # T-0039: linha TOTAL do Excel do Painel: negrito, fundo verde-claro do manual, mesmo formato de número da coluna
+    '<xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="164" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="165" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="166" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="3" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="4" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    '<xf numFmtId="167" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/></cellXfs>'
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
 
+# T-0062: a cor do selo pela linha (PALETA_TOM = fundo, texto) no Excel; um estilo por tom e por formato (`_BASES`)
+_TONS = list(tabelas.PALETA_TOM)
+_BASES = (0, 2, 3, 4, 5, 6, 7)
+_NUMFMT = {0: 0, 2: 164, 3: 165, 4: 166, 5: 3, 6: 4, 7: 167}
 
-def xlsx(tabelas: list[dict]) -> bytes:
+
+def _estilos_com_tons() -> str:
+    fontes = "".join(f'<font><sz val="10"/><color rgb="{marca.argb_xlsx(tx)}"/><name val="Calibri"/></font>'
+                     for _, tx in tabelas.PALETA_TOM.values())
+    fundos = "".join(f'<fill><patternFill patternType="solid"><fgColor rgb="{marca.argb_xlsx(fd)}"/></patternFill></fill>'
+                     for fd, _ in tabelas.PALETA_TOM.values())
+    xfs = "".join(f'<xf numFmtId="{_NUMFMT[b]}" fontId="{3 + k}" fillId="{4 + k}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+                  for k in range(len(_TONS)) for b in _BASES)
+    n = len(_TONS)
+    e = _ESTILOS.replace('<fonts count="3">', f'<fonts count="{3 + n}">').replace("</fonts>", fontes + "</fonts>")
+    e = e.replace('<fills count="4">', f'<fills count="{4 + n}">').replace("</fills>", fundos + "</fills>")
+    return e.replace('<cellXfs count="16">', f'<cellXfs count="{16 + n * len(_BASES)}">').replace("</cellXfs>", xfs + "</cellXfs>")
+
+
+_ESTILOS = _estilos_com_tons()
+
+
+def xlsx(tabs: list[dict]) -> bytes:
     """Uma aba do Excel por tabela (cabeçalho fixo, filtro, formato por tipo)."""
     usados: set = set()
-    nomes = [_nome_aba(t["titulo"], usados) for t in tabelas]
+    nomes = [_nome_aba(t["titulo"], usados) for t in tabs]
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml",
@@ -154,7 +213,7 @@ def xlsx(tabelas: list[dict]) -> bytes:
                    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
                    '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>'
                    + "".join(f'<Override PartName="/xl/worksheets/sheet{k + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-                             for k in range(len(tabelas))) + '</Types>')
+                             for k in range(len(tabs))) + '</Types>')
         z.writestr("_rels/.rels",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -174,12 +233,74 @@ def xlsx(tabelas: list[dict]) -> bytes:
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                    + "".join(f'<Relationship Id="rId{k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{k + 1}.xml"/>'
-                             for k in range(len(tabelas)))
-                   + f'<Relationship Id="rId{len(tabelas) + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+                             for k in range(len(tabs)))
+                   + f'<Relationship Id="rId{len(tabs) + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
         z.writestr("xl/styles.xml", _ESTILOS)
-        for k, t in enumerate(tabelas):
+        for k, t in enumerate(tabs):
             z.writestr(f"xl/worksheets/sheet{k + 1}.xml", _folha(t))
     return buf.getvalue()
+
+
+# ------------------------------------------------------------------ Painel Executivo (T-0039, contrato §10.14.3)
+_SIT = {"ok": "BOM", "atencao": "ATENÇÃO", "alerta": "RUIM"}
+# Textos do §10.7.6 do contrato (uma constante só, usada na tela e no cabeçalho do Excel)
+AVISO_FILTRO_NAO_VALE = "BAP inteira: o filtro não vale nesta aba."
+AVISO_MES_ANTERIOR_HORA = "Mês anterior montado em {dia} às {hora}."
+
+
+def _tab_xlsx(titulo: str, cols: list, linhas: list, total=None, topo=None) -> dict:
+    return {"titulo": titulo, "cols": cols, "linhas": linhas, "total": total, "textos": [], "centavos": False, "topo": topo or [],
+            "total_verde": True}
+
+
+def painel_para_xlsx(rel: dict, aba: str, vi: dict, uf: str, gerado_em: str = "") -> list[dict]:
+    """Excel da ABA ATUAL do Painel no recorte em tela (mês e estado OU supervisor), espelhando `_rel_do_painel` do PC
+    (contrato §10.14.3): cartões, blocos tabela, placar, barras e frases de leitura. As `so_exportar` (Top 30 etc.) não entram."""
+    rrm = (rel.get("abas") or {}).get(aba)
+    pn = (rel.get("paineis") or {}).get(aba)
+    a = rrm or pn or {}
+    mes = f"{vi['rotulo_ant']} (fechado)" if vi["fechado"] else vi["rotulo"]
+    segue_sup = bool(vi["sup"]) and aba in pacotes.PAINEIS_SUPERVISOR                       # as que seguem o supervisor
+    so_bap = bool(pn and pn.get("so_bap"))                       # painel só da BAP: não segue estado nem supervisor
+    if uf and so_bap:
+        uf = ""
+    filtro = (f"Supervisor: {vi['sup']}" if segue_sup else
+              (AVISO_FILTRO_NAO_VALE if (vi["sup"] or vi.get("uf_pedido") and so_bap) else (f"Estado: {uf}" if uf else "BAP inteira")))
+    topo = [f"{marca.EMPRESA} · Painel Executivo · {str(a.get('titulo', aba)).replace('Painel · ', '').capitalize()}",
+            f"Mês: {mes}", filtro, f"Dados do PC de: {gerado_em}"]
+    fonte = ((pn or {}).get("recortes") or {}).get(uf) if (uf and pn) else None
+    fonte = fonte or a
+    tabs = []
+    if rrm:
+        cs = (((rrm.get("recortes") or {}).get("uf") or {}).get(uf, {}).get("cartoes") if uf else None)
+        ks = [[c.get("titulo", ""), c.get("valor", ""), c.get("legenda", "")] for c in cs] if cs else \
+             [[k.get("rotulo", ""), k.get("valor", ""), k.get("detalhe", "")] for k in rrm.get("kpis_export") or []]
+    else:
+        ks = [[k.get("rotulo", ""), k.get("valor", ""), k.get("detalhe", "")] for k in fonte.get("kpis") or []]
+    tabs.append(_tab_xlsx("Cartões", [("RÓTULO", "texto"), ("VALOR", "texto"), ("DETALHE", "texto")], ks, topo=topo))
+    insights = []
+    for b in ((fonte.get("painel") or {}).get("blocos") or []):
+        tp = b.get("tipo")
+        if tp == "tabela":
+            tabs.append(_tab_xlsx(b.get("titulo") or "Tabela", [(c["nome"], c["tipo"]) for c in b["colunas"]], b["linhas"], b.get("total"), topo))
+        elif tp == "placar":
+            tabs.append(_tab_xlsx(b.get("titulo") or "Placar",
+                                  [("FAROL", "texto"), ("SITUAÇÃO", "texto"), ("VALOR", "texto"), ("INDICADOR", "texto"), ("DETALHE", "texto"), ("IMPACTO R$", "moeda")],
+                                  [[c.get("farol", ""), _SIT.get(c.get("tom"), ""), c.get("valor", ""), c.get("rotulo", ""), c.get("detalhe", ""), c.get("impacto")]
+                                   for c in b.get("cartoes") or []], topo=topo))
+        elif tp == "barras":
+            g = b.get("grafico") or {}
+            ss = g.get("series") or []
+            tabs.append(_tab_xlsx(g.get("titulo") or "Gráfico", [("PERÍODO", "texto")] + [(x.get("nome", "Real"), g.get("formato", "num")) for x in ss],
+                                  [[r] + [x["valores"][i] for x in ss] for i, r in enumerate(g.get("rotulos") or [])], topo=topo))
+        elif tp == "hbarras":
+            tabs.append(_tab_xlsx(b.get("titulo") or "Gráfico", [("ITEM", "texto"), ("VALOR", b.get("formato", "num"))],
+                                  [[r, v] for r, v in zip(b.get("rotulos") or [], b.get("valores") or [])], topo=topo))
+        elif tp == "insights":
+            insights += [[ln[1]] for ln in b.get("linhas") or [] if len(ln) > 1]
+    if insights:
+        tabs.append(_tab_xlsx("Leitura", [("FRASE", "texto")], insights, topo=topo))
+    return tabs
 
 
 def xlsx_correcao(correcao: dict) -> bytes:

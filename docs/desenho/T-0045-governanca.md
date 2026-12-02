@@ -26,7 +26,7 @@ Use **depois que o po avisar** que este desenho está no `main`. Abra uma sessã
 **O time faz sozinho:**
 - o código (`nuvem/visitas/`, modulo-robo) e depois o `Dockerfile` e o `.dockerignore` (engenheiro-software), cada um no seu PR. O Render refaz o build sozinho (`autoDeploy` com `buildFilter`);
 - o diagnóstico automático na primeira volta, a leitura do resultado (tela do admin e `/saude`), os testes e o acompanhamento;
-- o po leva o resultado do diagnóstico ao Alexandre. Com o "ok" dele, o admin liga a agenda pelo site.
+- o po leva o resultado do diagnóstico ao Alexandre. Com o diagnóstico `ok`, a agenda e o pedido rodam sozinhos (ADR 0004, §3.1, nota de 30/11/2026; *texto original:* "Com o "ok" dele, o admin liga a agenda pelo site.").
 - Pendência (gerente): o contrato, §6, ainda pede ao Alexandre a duração de 3 voltas sem trabalho no painel. Proposta: sai dos passos dele, porque o custo já foi informado.
 
 ## (c) Ordem e risco
