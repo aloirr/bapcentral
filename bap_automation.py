@@ -7487,6 +7487,8 @@ def montar_por_supervisor_web(rid: str, rel, raiz, params: dict, hoje=None,
                         "(%s).", rid, type(erro).__name__)
             continue
         saida[sup] = {"paineis": r_sup.get("paineis")}
+    if sups and prazo is not None and time.monotonic() > prazo:
+        tempo = True
     log.info("Painel por supervisor: %d de %d montados%s.", len(saida),
              len(sups), " (parou por tempo)" if tempo else "")
     if situacao is not None:
@@ -7640,7 +7642,7 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
                     sit_uf = {}
                     por_uf = montar_por_uf_web("vc_painel", r_ant, raiz,
                                                p_ant, hoje, prazo, sit_uf)
-                    tempo = bool(sit_uf.get("tempo"))
+                    tempo = bool(sit_uf.get("tempo")) or time.monotonic() > prazo
                 except Exception as erro:               # noqa: BLE001
                     completo = False
                     log.warning("Pacote web: mes anterior por estado fora "
@@ -7679,6 +7681,12 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
                             av.append(AVISO_SUPERVISORES_CORTADOS)
                         if not av:
                             bloco.pop("avisos")
+                    # O último recorte e sua conversão também consomem o orçamento.
+                    # Se apenas os supervisores venceram, o bloco-base já estava pronto.
+                    if bloco and not sit.get("tempo") and time.monotonic() > prazo:
+                        bloco = None
+                        avisos.append(_aviso_painel_web(AVISO_MES_ANTERIOR_FORA,
+                                                        "tempo"))
                     if (usar_cache and bloco and completo
                             and bloco.get("abas")):
                         _gravar_cache_mes_anterior_web(pasta, raiz, hoje_d,
