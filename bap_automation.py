@@ -7624,7 +7624,11 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
             avisos.append(_aviso_painel_web(AVISO_SUPERVISOR_FORA, "falha"))
     if WEB_PAINEL_MES_ANTERIOR:
         a_ant, m_ant = _pdr._mes_ant(int(ano), int(mes))
-        pasta = pasta_cache or _pasta_cache_web()
+        pasta = Path(pasta_cache or _pasta_cache_web()).resolve()
+        if usar_cache:
+            # A execução em um checkout monta o pacote sem ler ou gravar dados nele.
+            marcadores = (diretorio / ".git" for diretorio in (pasta, *pasta.parents))
+            usar_cache = not any(m.is_file() or (m / "HEAD").is_file() for m in marcadores)
         bloco = (_ler_cache_mes_anterior_web(pasta, raiz, hoje_d, a_ant,
                                              m_ant) if usar_cache else None)
         if bloco:
