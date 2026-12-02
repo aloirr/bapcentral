@@ -650,3 +650,51 @@ def test_T0069_excel_do_botao_omite_cartoes_e_conserva_traco_no_inicio_sem_dados
         xml = xlsx.read("xl/worksheets/sheet1.xml").decode()
     assert "% CONVERSÃO NOS VISITADOS" not in xml and "% 1ª VISITA" not in xml
     assert re.search(r">VISITAS</t></is></c><c[^>]*><is><t[^>]*>—</t>", xml)
+
+
+@pytest.mark.parametrize(("aba", "de", "ate", "titulo"), [
+    ("resultado", "2026-10-15", "2026-11-27", "MARKUP"),
+    ("por_dia_util", "2026-11-21", "2026-11-22", "FATURAMENTO POR DU"),
+])
+def test_T0069_traco_com_cobertura_completa_nao_alega_falta_de_dados(admin, aba, de, ate, titulo):
+    p = pacote69_completo()
+    s = p["relatorios"]["vc_painel_serie"]
+    for linha in s["indicadores"]["res.markup"]["linhas"]:
+        linha[3] = 0
+    assert por_farol(admin, p)[0].status_code == 200
+    h = admin.get(f"/painel?aba={aba}&periodo=intervalo&de={de}&ate={ate}").text
+    cartao = next(c for c in re.findall(r'<article class="rc[^"]*">.*?</article>', h, re.S)
+                  if f'class="rc-rot">{titulo}</div>' in c)
+    assert '<div class="rc-valor">—</div>' in cartao
+    assert intervalo.AVISO_INTERVALO_SEM_INDICADOR not in cartao
+
+
+def test_T0069_erro_no_seletor_mantem_edicao_de_intervalo_e_reenvia_o_modo(com_tempo):
+    h = com_tempo.get("/painel?periodo=intervalo&de=2026-11-01&ate=2026-11-28&o=ant").text
+    f = h.split('<form class="per-pop"', 1)[1].split("</form>", 1)[0]
+    aviso = intervalo.AVISO_INTERVALO_FUTURO.format(dia="27/11")
+    assert "<b>Out/26</b>" in h and '<details class="per-sel" open>' in h
+    assert f'id="per-erro" role="alert">{aviso}</p>' in f and h.count(aviso) == 1
+    assert re.findall(r'name="periodo" value="([^"]+)" checked', f) == ["intervalo"]
+    de, ate = (re.search(fr'<input[^>]*name="{campo}"[^>]*>', f).group() for campo in ("de", "ate"))
+    assert 'value="2026-11-28"' in ate and 'max="2026-11-27"' in ate
+    assert all('aria-describedby="per-erro"' in x and "disabled" not in x for x in (de, ate))
+    assert all("disabled" in re.search(fr'<select name="{campo}"[^>]*>', f).group() for campo in ("aa", "mm"))
+    modo = re.search(r'name="periodo" value="([^"]+)" checked', f).group(1)
+    r = com_tempo.get("/painel", params={"periodo": modo, "de": "2026-11-01", "ate": "2026-11-27", "o": "ant"})
+    assert "<b>01/11/26 a 27/11/26</b>" in r.text and 'id="per-erro"' not in r.text
+
+
+@pytest.mark.parametrize(("consulta", "desligados"), [
+    ("periodo=atual", ("mm", "aa", "de", "ate")),
+    ("periodo=ant", ("mm", "aa", "de", "ate")),
+    ("periodo=mes&m=2026-09", ("de", "ate")),
+    ("periodo=intervalo&de=2026-10-15&ate=2026-11-27", ("mm", "aa")),
+])
+def test_T0069_seletor_ssr_desativa_so_campos_do_modo_inativo(com_tempo, consulta, desligados):
+    h = com_tempo.get("/painel?" + consulta).text
+    f = h.split('<form class="per-pop"', 1)[1].split("</form>", 1)[0]
+    campos = {c: re.search(fr'<(?:input|select)[^>]*name="{c}"[^>]*>', f).group()
+              for c in ("mm", "aa", "de", "ate")}
+    assert {c for c, html in campos.items() if "disabled" in html} == set(desligados)
+    assert all('value="' in campos[c] for c in ("de", "ate"))

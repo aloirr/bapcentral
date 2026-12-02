@@ -194,10 +194,9 @@ def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, 
         fmt, grupo = ind.get("formato", "inteiro"), ind.get("grupo", "A")
         v = intervalo.agregar(serie, chave, ini, fim, uf, cal)
         base["valor"] = intervalo.formatar(v, fmt)
-        if v is None:
+        if v is None and intervalo.inicio_sem_dados(serie, chave, ini):
             base["aviso_valor"] = intervalo.AVISO_INTERVALO_SEM_INDICADOR
-            # O indicador soma, mas faltam dados no início: conserva o cartão com "—".
-        else:
+        if v is not None:
             n = intervalo.du_intervalo(ini, fim, cal, grupo, ate_b)
             ant = intervalo.periodo_anterior(ini, n, cal)
             if ant and ant[0] >= de_serie:

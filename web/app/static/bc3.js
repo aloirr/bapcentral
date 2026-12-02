@@ -24,6 +24,20 @@
   var ativa = document.querySelector(".bc3-abas a.on");
   if (ativa && ativa.scrollIntoView && CEL.matches) ativa.scrollIntoView({ inline: "center", block: "nearest" });
 
+  // Painel: campos de outro período ficam fora da validação e do envio do formulário.
+  var seletorPeriodo = document.querySelector(".per-pop");
+  if (seletorPeriodo) seletorPeriodo.addEventListener("change", function (e) {
+    if (!e.target.matches("input[name=periodo]")) return;
+    seletorPeriodo.querySelectorAll(".per-op").forEach(function (opcao) {
+      var radio = opcao.querySelector("input[name=periodo]");
+      var ativo = radio.checked && !radio.disabled;
+      opcao.classList.toggle("on", ativo);
+      opcao.querySelectorAll(".per-campos input, .per-campos select").forEach(function (campo) {
+        campo.disabled = !ativo;
+      });
+    });
+  });
+
   // Painel: a disponibilidade dos meses muda com o ano escolhido.
   var anoPeriodo = document.querySelector(".per-pop select[name=aa]");
   var mesPeriodo = document.querySelector(".per-pop select[name=mm]");

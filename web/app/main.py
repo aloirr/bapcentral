@@ -454,11 +454,14 @@ def criar_app() -> FastAPI:
                 elif origem == "intervalo":
                     anterior.update(periodo="intervalo", de=q.get("orig_de", ""), ate=q.get("orig_ate", ""))
                 p = periodo_painel(rel, anterior)
-                p["avisos"].insert(0, aviso)
+                seletor = p["seletor"]
+                if not (seletor["tem_tempo"] or seletor["tem_ant"]):
+                    p["avisos"].insert(0, aviso)
                 p["erro_intervalo"] = aviso
-                p["seletor"].update(de=q["de"], ate=q["ate"], reabrir=True,
-                                    de_texto=bool(q["de"] and (not ini or q["de"] != ini.isoformat())),
-                                    ate_texto=bool(q["ate"] and (not fim or q["ate"] != fim.isoformat())))
+                seletor.update(de=q["de"], ate=q["ate"], reabrir=True, erro=aviso,
+                               modo_form="intervalo" if seletor["tem_int"] else p["modo"],
+                               de_texto=bool(q["de"] and (not ini or q["de"] != ini.isoformat())),
+                               ate_texto=bool(q["ate"] and (not fim or q["ate"] != fim.isoformat())))
                 return p
             p.update(modo="intervalo", serie=serie, ini=ini, fim=fim, du=f"{du} DU",
                      pq={"periodo": "intervalo", "de": ini.isoformat(), "ate": fim.isoformat()})
@@ -481,7 +484,7 @@ def criar_app() -> FastAPI:
                         for m in range(1, 13)}
         sel_m = (p["item"] or (meses_ok[0] if meses_ok else {}))
         p["seletor"] = {
-            "modo": p["modo"], "txt": txt, "tem_tempo": bool(tempo), "atual_rot": rot_curto(rel.get("rotulo")) or "Mês atual",
+            "modo_form": p["modo"], "txt": txt, "tem_tempo": bool(tempo), "atual_rot": rot_curto(rel.get("rotulo")) or "Mês atual",
             "ant_rot": rot_curto((ma or {}).get("rotulo")) or "Mês anterior", "tem_ant": bool(ma),
             "tem_mes": bool(meses_ok), "tem_int": bool(tempo and ind.entrada(pacotes.RID_SERIE)),
             "indisp": intervalo.AVISO_HISTORICO_INDISPONIVEL,

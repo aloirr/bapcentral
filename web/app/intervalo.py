@@ -188,6 +188,25 @@ def _linhas(serie: dict, ind: dict, ini: date, fim: date, uf: str | None):
             yield ln
 
 
+def inicio_sem_dados(serie: dict, chave: str, ini: date) -> bool:
+    """O indicador ou alguma referência usada no cálculo começa depois do intervalo."""
+    indicadores = serie.get("indicadores") or {}
+    pendentes, vistos = [chave], set()
+    while pendentes:
+        atual = pendentes.pop()
+        if atual in vistos:
+            continue
+        vistos.add(atual)
+        ind = indicadores.get(atual) or {}
+        if ind.get("de") and ini < date.fromisoformat(ind["de"]):
+            return True
+        if ind.get("tipo") == "divisao":
+            pendentes.extend((ind.get("num"), ind.get("den")))
+        elif ind.get("tipo") == "por_du":
+            pendentes.append(ind.get("base"))
+    return False
+
+
 def agregar(serie: dict, chave: str, ini: date, fim: date, uf: str | None = None, calendario: dict | None = None):
     """O valor do indicador `chave` em [ini, fim] (`uf=None` = BAP inteira, todas as linhas). None = "—"."""
     ind = (serie.get("indicadores") or {}).get(chave)
