@@ -7435,6 +7435,12 @@ def _pasta_cache_web() -> Path:
     return PASTA_LOCAL / SUBPASTA_SISTEMA / "CACHE_WEB"
 
 
+def _cache_fora_do_checkout_web(pasta) -> bool:
+    pasta = Path(pasta).resolve()
+    marcadores = (diretorio / ".git" for diretorio in (pasta, *pasta.parents))
+    return not any(m.is_file() or (m / "HEAD").is_file() for m in marcadores)
+
+
 def _hash_pasta_web(raiz) -> str:
     """Funcao pura (contrato 10.14.5): os 12 primeiros hex do sha256 de
     str(Path(raiz).resolve())."""
@@ -7783,6 +7789,7 @@ def montar_historico_painel(raiz, hoje, log=None, limite_s=None,
         prazo = time.monotonic() + (WEB_PAINEL_EXTRA_LIMITE_S
                                     if limite_s is None else limite_s)
     pasta = pasta_cache or _pasta_cache_web()
+    usar_cache = usar_cache and _cache_fora_do_checkout_web(pasta)
     meses = meses_historico_web(hoje_d.year, hoje_d.month)
     cal = _rn.calendario_planner(Path(raiz), meses)
     saida, fora, novos, tentativas = [], {}, 0, 0
@@ -7989,8 +7996,7 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
         pasta = Path(pasta_cache or _pasta_cache_web()).resolve()
         if usar_cache:
             # A execução em um checkout monta o pacote sem ler ou gravar dados nele.
-            marcadores = (diretorio / ".git" for diretorio in (pasta, *pasta.parents))
-            usar_cache = not any(m.is_file() or (m / "HEAD").is_file() for m in marcadores)
+            usar_cache = _cache_fora_do_checkout_web(pasta)
         bloco = (_ler_cache_mes_anterior_web(pasta, raiz, hoje_d, a_ant,
                                              m_ant) if usar_cache else None)
         if bloco:
