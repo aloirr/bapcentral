@@ -5,6 +5,7 @@
 {% block corpo %}
 {# T-0033: só o visual BC3 (os ramos do layout antigo saíram, RD-0044) #}
 {% include "_bc3_cab.html" %}
+{% from "_envio.html" import aviso_envio %}{% if barra_meta is defined and barra_meta %}{{ aviso_envio(envio_pendente) }}{% endif %}
 {% if not tela and not tabela and fila is not defined %}
 {% if gerado_em %}<p class="aviso atencao">Este farol não veio no último pacote do PC.</p>{% endif %}
 {% elif tabela %}

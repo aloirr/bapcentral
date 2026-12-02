@@ -180,8 +180,8 @@ def test_usuarios_mostra_rotulo_de_analista_e_trade(admin, usu):
 
 
 def test_RN_GER_001_meta_rh_fora_do_analista_e_do_trade(admin, usu):
-    # a web não tem rota de meta RH (Acomp. RH / Exportar para o RH ficam no PC); nada novo abre isso
-    rotas = " ".join(getattr(r, "path", "") for r in admin.app.routes).lower()
+    # T-0038 (decisão 4 A): a única rota de meta RH é o Exportar para o RH (admin e gerente); Acomp. RH fica no PC
+    rotas = " ".join(getattr(r, "path", "") for r in admin.app.routes).lower().replace("/farol/vc_meta/rh.xlsx", "")
     assert "rh" not in re.findall(r"[a-z]+", rotas) and "acomp" not in rotas
     for p in ("analista", "trade", "diretor"):
         for url in ("/farol/vc_meta/exportar_rh", "/rh", "/acomp-rh"):
@@ -350,7 +350,7 @@ def test_T0036_correcao_herdada_junto_do_farol(admin, amb):
 
 # ------------------------------------------------------------------ versão
 def test_T0036_versao_nova_no_saude(cli):
-    assert VERSAO == "0.17.0" and cli.get("/saude").json()["versao"] == VERSAO
+    assert VERSAO == "0.20.0" and cli.get("/saude").json()["versao"] == VERSAO
 
 
 def test_T0036_tabela_fixture_confere_com_a_lista():

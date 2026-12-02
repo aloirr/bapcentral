@@ -1,9 +1,11 @@
 {% extends "base.html" %}
-{% from "_faixa.html" import faixa_simples %}
+{% from "_faixa.html" import quando, selo_velho %}
 {% block titulo %}Parcial · {{ farol_nome }}{% endblock %}
 {% block cabeca %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {# T-0034 (RD-0059): a lateral da casca já é o menu; a faixa leva só o título #}
-{% block faixa %}{{ faixa_simples("Parcial · " ~ farol_nome) }}{% endblock %}
+{% block faixa %}<header class="bc3-faixa simples">
+  <div class="bc3-tt"><h1>Parcial · {{ farol_nome }}</h1>{{ quando(gerado_em) }}{{ selo_velho(desatualizado) }}</div>
+</header>{% endblock %}
 {# PC: a página não rola; a imagem rola por dentro da caixa (bc3.js, estilo.css `.parcial-corpo`) #}
 {% block mainclass2 %} parcial-corpo{% endblock %}
 {% block corpo %}
@@ -12,14 +14,18 @@
 {% else %}
 <div class="bc3-sub">
   <nav class="bc3-uf bc3-uf-claro" aria-label="Período">{% for k, n in opcoes %}<a href="/farol/{{ rid }}/parcial?q={{ k }}" class="{{ 'on' if k == q }}"{{ ' aria-current="page"'|safe if k == q }}>{{ n }}</a>{% endfor %}</nav>
-  <div class="bc3-acoes" role="group" aria-label="Gerar">
-    <a class="bc3-bt bc3-bt-verde" href="/farol/{{ rid }}/parcial.png?q={{ q }}&amp;baixar=1">Baixar imagem</a>
-    <button type="button" class="bc3-bt" id="copiar" data-url="/farol/{{ rid }}/parcial.png?q={{ q }}">Copiar imagem</button>
-    <a class="bc3-bt" href="/farol/{{ rid }}/parcial.pdf?q={{ q }}">Baixar PDF</a>
-    <span id="msg-copia" class="como" role="status"></span>
-  </div>
 </div>
-<figure class="parcial"><img src="/farol/{{ rid }}/parcial.png?q={{ q }}" alt="Parcial {{ rotulo }}" width="1000"></figure>
+{% set png = "/farol/" ~ rid ~ "/parcial.png?q=" ~ q %}
+{# o parcial.js troca por o blob já baixado (um só acesso "png" por visita); sem JS, vale o <noscript> #}
+<figure class="parcial"><img data-src="{{ png }}" alt="Parcial {{ rotulo }}" width="1000"><noscript><img src="{{ png }}" alt="Parcial {{ rotulo }}" width="1000"></noscript></figure>
+{# T-0062 (regra 12): uma barra só, no rodapé, sempre à vista; ação principal à esquerda #}
+<div class="parcial-barra" role="group" aria-label="Ações da parcial">
+  <button type="button" class="bc3-bt bc3-bt-verde" id="enviar" data-nome="parcial_{{ rid.split('_', 1)[1] }}_{{ q }}.png" data-titulo="Parcial {{ farol_nome }} {{ rotulo }}">Enviar parcial</button>
+  <button type="button" class="bc3-bt" id="copiar" data-url="{{ png }}">Copiar imagem</button>
+  <a class="bc3-bt" id="baixar-img" href="{{ png }}&amp;baixar=1">Baixar imagem</a>
+  <a class="bc3-bt" href="/farol/{{ rid }}/parcial.pdf?q={{ q }}">Gerar PDF</a>
+  <span id="msg-copia" class="como" role="status"></span>
+</div>
 <script src="/static/parcial.js"></script>
 {% endif %}
 {% endblock %}

@@ -1,9 +1,9 @@
 # ADR 0004 — "Atualizar visitas" da Máxima no Render: o navegador roda num cron job à parte, e a senha fica só nele
 
-- **Status:** **aceita** em 27/11/2026 (decisões D1 a D5, §0). O código está em construção pelos lotes da T-0045 (§9). O `render.yaml` muda num PR de governança à parte (§9). **Adendo 1** (27/11): a D4 foi revista (o mesmo login do notebook) e a governança 2 vem antes do código.
+- **Status:** **aceita** em 27/11/2026 (decisões D1 a D5, §0). **Nota de 30/11/2026 (T-0063):** a agenda é sempre ligada (§3.1, RN-VIS-009). **Nota de 30/11/2026 (T-0066):** o PC deixa de ser saída para o usuário (§3.2) e, com o token de leitura, o site confere o recado do "Retomar" (§6). O código está em construção pelos lotes da T-0045 (§9). O `render.yaml` muda num PR de governança à parte (§9). **Adendo 1** (27/11): a D4 foi revista (o mesmo login do notebook) e a governança 2 vem antes do código.
 - **Data:** 2026-11-27 (proposta, versão final e revisão do PR #137)
 - **Tarefa:** T-0045 · **Autor:** engenheiro-software
-- **Contrato:** `.coord/contratos/visitas-nuvem.md` **v1.2** (lote 2 da T-0045). Esta ADR diz **o porquê e as decisões**; o contrato diz **o como** (rotas, corpos, constantes, códigos e textos). Quando os dois parecerem dizer a mesma coisa, vale o contrato.
+- **Contrato:** `.coord/contratos/visitas-nuvem.md` **v1.5** (T-0066; a v1.3 veio da T-0063, a v1.4 da T-0064 e a v1.2 do lote 2 da T-0045). Esta ADR diz **o porquê e as decisões**; o contrato diz **o como** (rotas, corpos, constantes, códigos e textos). Quando os dois parecerem dizer a mesma coisa, vale o contrato.
 - **Depende de:**
   - ADR 0001: web no Render, modelo M2, perfis (§4.5), adendos 2, 4 e 5;
   - ADR 0002: rotina diária (regra 11) e o limite 3 (`/saude`);
@@ -36,8 +36,8 @@ Numeração única desta ADR, do contrato e do desenho: **D1 a D5**.
 Texto literal (R-20261127-005437-alexandre, com a numeração do po, 2 a 6 = D1 a D5): "2 A / 3 A / 4 A / 5 A / 6 B".
 
 **Escolhas técnicas desta ADR** (do time, não do Alexandre; explicadas abaixo):
-- **antes de ligar:** um **diagnóstico real no Render** (confirmação, captcha, bloqueio, dado pessoal, memória e tempo). A agenda nasce desligada e só o admin a liga, depois do "ok" do Alexandre (§3.1);
-- **"Baixar de novo", "Retomar", "Rodar diagnóstico" e "Ligar a agenda" só para o admin.** A D3 fala só do "Atualizar visitas"; esta divisão vai explícita na simulação do designer-ux (§9, item 4), para o Alexandre ver;
+- **antes de rodar:** um **diagnóstico real no Render** (confirmação, captcha, bloqueio, dado pessoal, memória e tempo). Sem diagnóstico `ok`, nem a agenda nem o pedido do botão rodam. *Texto original, substituído pela nota de 30/11/2026 (§3.1):* "A agenda nasce desligada e só o admin a liga, depois do "ok" do Alexandre (§3.1)";
+- **"Baixar de novo", "Retomar" e "Rodar diagnóstico" só para o admin** (o "Ligar a agenda" saiu: nota de 30/11/2026, §3.1). A D3 fala só do "Atualizar visitas"; esta divisão vai explícita na simulação do designer-ux (§9, item 4), para o Alexandre ver;
 - **entrega ao site:** rotas próprias com token próprio (`BAP_VISITAS_TOKEN`) e um **lote por dia**, não o pacote por farol do §10.8 (§5.3);
 - **o lote leva só as colunas permitidas do Espelho**, limpas e com varredura de dado pessoal (§7, RN-VIS-007);
 - **teto diário de logins na Máxima** (§3.1, RN-VIS-008);
@@ -119,18 +119,35 @@ O texto exato está em `docs/desenho/T-0045-governanca.diff` (adendo 1; substitu
 
 - **Um cron só,** de 10 em 10 min das 06h00 às 21h50 de Manaus. A cada volta, ele pergunta ao site se há trabalho e decide com uma função pura (contrato, §3.1). A volta sem trabalho sai em segundos.
 - **Às 06h00, todo dia** (sábado e domingo também, como o PC), baixa **ontem**, que fecha o dia. Falha que permite nova tentativa tenta de novo às 06h30, 07h00 e 07h30.
-- **A agenda nasce desligada.** O primeiro trabalho do cron, com as variáveis presentes, é o diagnóstico. Só o admin liga a agenda, com diagnóstico `ok` e o robô do PC novo no ar (é ele que conta ao site os dias que o PC já fechou, §5.1).
+- **A agenda é sempre ligada** (nota de 30/11/2026, abaixo). O primeiro trabalho do cron, com as variáveis presentes, é o diagnóstico; com ele `ok`, a agenda e o pedido do botão seguem.
+  - *Texto original, substituído pela nota de 30/11/2026:* "**A agenda nasce desligada.** O primeiro trabalho do cron, com as variáveis presentes, é o diagnóstico. Só o admin liga a agenda, com diagnóstico `ok` e o robô do PC novo no ar (é ele que conta ao site os dias que o PC já fechou, §5.1)."
 - **Teto diário de logins (RN-VIS-008): 8 por dia, somando todos os motivos,** e um teto por motivo (agenda 4 = 1 + 3 retentativas; pedido 3; retentativa 1; diagnóstico 2). O site conta **na concessão**, porque cada concessão é um login, mesmo que a rodada caia depois. Por que 8:
   - **risco de bloqueio:** sem teto, uma falha que deixa tentar de novo dispararia a cada 10 min até 21h50, cerca de 96 logins por dia. 8 é cerca de 3 vezes o uso normal (1 agenda e 1 ou 2 botões), em horários espaçados, e a senha recusada nunca tenta de novo (RN-VIS-005);
   - **custo:** o teto põe um limite em dinheiro no pior mês, e sem ele a conta passaria do dobro (§4);
   - **o dia normal não chega perto:** 1 agenda e 1 botão são 2 logins.
 - **Retentativa (RN-VIS-006):** marcada como feita já na concessão, para ficar uma só mesmo que falhe.
 
+**Nota de alteração (30/11/2026, T-0063): agenda sempre ligada, decisão do Alexandre de 30/11/2026.**
+- **Texto literal:** "a agenda diária deve sempre estar ligada. pq criou isso? é desnecessário".
+- **Motivo:** a agenda nascer desligada travava também o pedido do botão (o passo 5 do `deve_rodar` barrava os dois). Um pedido de 21/11 a 27/11 ficou parado na fila porque ninguém tinha ligado a agenda.
+- **O que mudou (RN-VIS-009):**
+  - não existe mais interruptor ligada/desligada: saem o campo `agenda` do estado, a rota `POST /visitas/agenda` e o "Ligar/Desligar" da tela (contrato v1.3, §3.1, §4.5 e §7);
+  - não se exige mais o robô do PC novo no ar: `fechados_pc_em` continua gravado e devolvido, só como informação, e não condiciona nada;
+  - **pior caso aceito:** um dia que o PC baixou e ainda não contou ao site (§5.1, item 4) pode ser baixado de novo pela nuvem uma vez, depois do PC; vale a baixa mais nova (RN-VIS-002), e a importação nunca sobrescreve (RN-VIS-003).
+- **As proteções que ficam:**
+  - diagnóstico pendente roda primeiro, e a agenda e o pedido só seguem com o diagnóstico `ok`;
+  - as pausas da RN-VIS-005 (login recusado, com o `login_barrado` do dia) e da RN-VIS-007 (dado pessoal), com o "Retomar" do admin;
+  - o teto de 8 logins por dia e os tetos por motivo (RN-VIS-008);
+  - a janela das 06h00 às 21h59 de Manaus;
+  - uma rodada por vez (RN-VIS-004).
+- **Migração:** um `estado.json` antigo com `"agenda"` (`"desligada"` ou `"ligada"`) é lido ignorando a chave, que some do disco na primeira gravação; o cron ignora um `agenda` que ainda venha no `trabalho`. O robô do PC não muda.
+
 ### 3.2 Botão "Atualizar visitas" no site
 
-- Fica no Farol de Visita. Pede um período, com padrão "dias ainda abertos até hoje" e **no máximo 7 dias**; período maior continua no PC (até 93 dias).
+- Fica no Farol de Visita. Pede um período, com padrão "dias ainda abertos até hoje" e **no máximo 7 dias**; ~~período maior continua no PC (até 93 dias).~~ *Superado em 30/11/2026 (T-0066):* período maior vira mais de um pedido; o PC não é mais saída para o usuário (abaixo).
 - **Quem aperta:** `admin` e `gerente` (D3). Os outros perfis veem o estado e não veem o botão. O corte é feito no servidor, com teste de 403 por perfil (ADR 0001, §4.5).
-- **O botão do PC continua** (decisão do R-20261126-182728 até a entrega, e depois como reserva). O desligamento dele segue a T-0044: 2 semanas iguais e o "ok" do Alexandre.
+- ~~**O botão do PC continua** (decisão do R-20261126-182728 até a entrega, e depois como reserva). O desligamento dele segue a T-0044: 2 semanas iguais e o "ok" do Alexandre.~~
+  - *Superado em 30/11/2026 (T-0066):* o Alexandre decidiu «esqueça atualizar do pc. nao vai mais ter essa opção.» O site não oferece mais o "Atualizar visitas" do PC como saída para o usuário (nenhuma tela, mensagem ou documento manda usá-lo); o código do PC (robô de importação, `fechados_pc`) não muda com esta decisão, e o desligamento do botão local é outra decisão (T-0044).
 
 ### 3.3 Como o botão dispara uma rodada fora de hora: fila no site (escolhida) × API do Render
 
@@ -186,7 +203,7 @@ robô do PC --pacote por farol (§10.8, com o vc_visitas novo)--> site --> Farol
 4. **Um índice só de "dia baixado".** O PC tem o seu (`diario/_baixados.json`) e o site tem o `indice`. Para que nenhum lado baixe de novo o que o outro fechou:
    - **nuvem → PC:** a importação anota o dia com o `baixado_em` da nuvem; o `plano` do botão do PC já pula dia fechado;
    - **PC → nuvem:** o robô do PC manda, em toda volta, os dias que ele fechou (`fechados_pc`, contrato §4.3), e o site junta no `indice` pela mesma função pura (`juntar_baixado`, vale a hora maior). A nuvem decide só por esse `indice`;
-   - **a janela que sobra:** o PC conta ao site o que fechou em até 30 min. Um dia baixado no PC nesse intervalo pode ser baixado de novo pela nuvem uma vez; o PC grava com outro nome e vale o mais novo (regra de hoje). É por isso que a agenda só liga com o robô do PC novo no ar (§3.1).
+   - **a janela que sobra:** o PC conta ao site o que fechou em até 30 min. Um dia baixado no PC nesse intervalo pode ser baixado de novo pela nuvem uma vez; o PC grava com outro nome e vale o mais novo (regra de hoje). *Texto original, substituído pela nota de 30/11/2026 (§3.1):* "É por isso que a agenda só liga com o robô do PC novo no ar (§3.1)." Agora a agenda roda sem essa exigência, e esse caso é o pior caso aceito da nota.
 5. **Excel aberto** (`ACOMPANHAMENTO_VISITAS_BAP.xlsx` aberto por alguém): os arquivos do dia já ficaram gravados, e o acompanhamento devolve "aberto no Excel" (comportamento de hoje). Na volta seguinte, ele acrescenta o que faltou, porque a função é idempotente.
 6. **O Farol de Visita e o Farol de Metas do PC** leem `RELATORIOS/Visitas` como hoje e não mudam. O Excel da nuvem tem só as colunas permitidas (§7), e o `ler_espelho` lê dele o mesmo que do Excel do PC (teste do contrato, §3.6).
 
@@ -208,8 +225,10 @@ O atraso é o preço; montar o farol no Render fica para uma ADR futura, se o Pl
 ## 6. Falhas: as saídas que dependem do Alexandre
 
 Os códigos, o texto no site e o que acontece em seguida estão no contrato, §5. Aqui ficam só os casos que viram decisão:
-- **Confirmação, captcha ou bloqueio no diagnóstico:** a agenda não é ligada, e o caso vira ADR nova com duas saídas: a liberação, na Máxima, dos IPs de saída do Render (publicados por região), ou a volta à opção A do po (senha no cofre do notebook do robô).
-- **Dado pessoal no Espelho (`DADO_PESSOAL`, no diagnóstico ou numa rodada):** nada sobe, e o po leva ao Alexandre a coluna e o tipo (nunca o valor). A limpeza da RN-GER-011 já é o desenho (contrato §3.6); o achado é o que sobrou dela. As saídas: (a) a coluna sai da lista de permitidas, com o efeito no `montar_dia` medido pelo teste de igualdade; (b) a limpeza passa a cobrir aquela coluna; (c) o Alexandre aceita aquele tipo naquela coluna. As três mudam o contrato (v2) e o código do cron: retomar sem a mudança só acha o mesmo dado de novo. **O id do recado no "Retomar" é registro, não controle:** o site não confere se o recado existe nem quem o escreveu, e qualquer admin pode digitar um id bem formado. O controle é o diagnóstico de novo, rodado no código novo, antes de a agenda voltar.
+- **Confirmação, captcha ou bloqueio no diagnóstico:** o diagnóstico não fica `ok`, e o cron não roda a agenda nem o pedido (nota de 30/11/2026, §3.1; *texto original:* "a agenda não é ligada"); o caso vira ADR nova com duas saídas: a liberação, na Máxima, dos IPs de saída do Render (publicados por região), ou a volta à opção A do po (senha no cofre do notebook do robô).
+- **Dado pessoal no Espelho (`DADO_PESSOAL`, no diagnóstico ou numa rodada):** nada sobe, e o po leva ao Alexandre a coluna e o tipo (nunca o valor). A limpeza da RN-GER-011 já é o desenho (contrato §3.6); o achado é o que sobrou dela. As saídas: (a) a coluna sai da lista de permitidas, com o efeito no `montar_dia` medido pelo teste de igualdade; (b) a limpeza passa a cobrir aquela coluna; (c) o Alexandre aceita aquele tipo naquela coluna. As três mudam o contrato (v2) e o código do cron: retomar sem a mudança só acha o mesmo dado de novo. **O id do recado no "Retomar" é registro, não controle:** o site não confere se o recado existe nem quem o escreveu, e qualquer admin pode digitar um id bem formado. O controle é o diagnóstico de novo, rodado no código novo, antes de a agenda e o pedido voltarem.
+  - **Nota de 30/11/2026 (T-0066; RN-VIS-007; contrato v1.5, §4.5):** "o site não confere o recado" passa a valer **só sem o token de leitura**. Com `BAP_RECADOS_LEITURA_TOKEN`, o site acha e confere o recado (remetente `alexandre`, criado a partir do início da pausa, assunto com «retomar» e «visitas», sem «não/nao/nunca») e o admin só aperta "Retomar". Decisão literal do Alexandre: "SIM-T0066 aprovado / T1 sim / T2 sim / T3 sim / T4 sim". O controle continua sendo o diagnóstico de novo; a conferência só tira o "colar" do admin e o id digitado sem dono.
+  - **Nota de 30/11/2026 (T-0066):** a variável `BAP_RECADOS_LEITURA_TOKEN` não entra no `render.yaml`; o Alexandre a cria direto no painel do Render.
 - **O que o usuário nunca vê:** a senha, o usuário da Máxima, o texto cru do erro da Máxima, a URL com `PWE=` (o `url_limpa` já mascara) e o valor de qualquer célula do Espelho.
 
 ## 7. Segurança
@@ -226,7 +245,7 @@ Os códigos, o texto no site e o que acontece em seguida estão no contrato, §5
   - **lista de permitidas, não de proibidas:** o lote leva só as colunas que o `ler_espelho` usa (contrato, §3.6). Coluna nova da Máxima nunca sai do contêiner por engano;
   - **limpar com a regra que o site já usa, e só depois procurar:** o cadastro traz CPF ou CNPJ no nome do cliente com frequência (84 em 2.216 nomes no Pedidos, `.coord/contratos/relatorio.md`); sem a limpeza da RN-GER-011, a nuvem pausaria quase todo dia;
   - **varredura do que sobrou** (RN-VIS-007): é melhor parar a nuvem e usar o PC por uns dias do que guardar dado pessoal no Render;
-  - o diagnóstico faz o mesmo antes de ligar a agenda, e mostra as colunas que ficaram de fora;
+  - o diagnóstico faz o mesmo antes da primeira rodada (a agenda e o pedido esperam o diagnóstico `ok`; nota de 30/11/2026, §3.1), e mostra as colunas que ficaram de fora;
   - o lote é **só trânsito**: nenhuma rota o mostra, e ele sai pela retenção (`LOTE_GUARDA_DIAS`).
 - **Conta da Máxima (D4, revista no adendo 1):** o mesmo login da Máxima que o robô do notebook usa. Um vazamento do painel do Render expõe esse login, que também é o do notebook: o Alexandre troca a senha na Máxima e atualiza os dois lugares (notebook e Render).
 - **Regra 9:** nada de Microsoft 365 ou Graph. A Prospecção continua lida no PC.
@@ -240,16 +259,16 @@ Os códigos, o texto no site e o que acontece em seguida estão no contrato, §5
 - `test_RN_VIS_006_vendedor_que_falhou_tenta_uma_vez`, `test_RN_VIS_006_refeito_marcado_na_concessao_mesmo_com_falha`;
 - `test_RN_VIS_007_filtro_deixa_so_as_permitidas`, `test_RN_VIS_007_ler_espelho_igual_antes_e_depois_do_filtro`, `test_RN_VIS_007_permitidas_igual_ao_contrato`, `test_RN_VIS_007_cnpj_cpf_telefone_email_e_formato_achados`, `test_RN_VIS_007_achado_nao_sobe_e_pausa`, `test_RN_VIS_007_retomar_registra_recado_e_volta_ao_diagnostico`, `test_RN_VIS_007_cliente_e_justificativa_limpos_antes_da_varredura`, `test_RN_VIS_007_diagnostico_com_achado_nao_liga_agenda`, `test_RN_VIS_007_saida_sem_valor_de_celula`;
 - `test_RN_VIS_008_teto_por_motivo`, `test_RN_VIS_008_teto_da_soma_trava_tudo`, `test_RN_VIS_008_conta_na_concessao`, `test_RN_VIS_008_zera_na_virada_do_dia_de_manaus`, `test_RN_VIS_008_429_no_teto`;
-- `deve_rodar`: diagnóstico pendente; agenda desligada; 06h00 com ontem aberto; ontem fechado pelo PC; pausado; pedido; fora da janela; retentativas às 06h30, 07h00 e 07h30 só com código de `NOVA_TENTATIVA`; nenhuma 5ª tentativa da agenda;
+- `deve_rodar`: diagnóstico pendente; diagnóstico não `ok` (a agenda e o pedido esperam); `agenda` antigo no `trabalho` ignorado (RN-VIS-009; *texto original, substituído pela nota de 30/11/2026:* "agenda desligada"); 06h00 com ontem aberto; ontem fechado pelo PC; pausado; pedido; fora da janela; retentativas às 06h30, 07h00 e 07h30 só com código de `NOVA_TENTATIVA`; nenhuma 5ª tentativa da agenda;
 - laço do PC: os testes de `sincronizar_edicoes_web` rodam também no `puxar_fila_web` com o `aplicar` das visitas;
-- perfis: 403 no botão para `diretor`, `pos_venda`, `pre_venda` e `vendas`; 403 no refazer, retomar, diagnóstico e agenda para o `gerente`;
+- perfis: 403 no botão para `diretor`, `pos_venda`, `pre_venda` e `vendas`; 403 no refazer, retomar e diagnóstico para o `gerente` (a rota da agenda saiu: nota de 30/11/2026, §3.1);
 - token: `BAP_VISITAS_TOKEN` não abre `/api/pacote*`, `/api/edicoes` nem `/api/visitas/lotes`; `BAP_WEB_TOKEN` não abre `/api/visitas/rodada*`;
 - segredo: log com usuário, senha e nomes fictícios; `DEBUG=pw:api` recusado; o `environ` sem a senha depois da leitura; nenhum `screenshot` no caminho da nuvem;
 - saída do processo: só 0 ou 1 (inclusive o vigia);
 - imagem: o `Dockerfile` não tem `COPY . .` nem `ADD .`;
 - códigos: todo `fim` traz um código da lista do contrato, §5, e o `STATUS_DO_CODIGO` cobre todos;
 - ponta a ponta sem rede: Excel de exemplo **sem dado pessoal** (fixture gerada) → filtro → lote → importação → `diario/AAAAMMDD.csv` igual ao do PC com o mesmo Excel sem filtro (a limpeza só toca o nome e a justificativa, que o CSV do dia não usa);
-- **diagnóstico no Render** (contrato, §6): o resultado vai ao Alexandre antes de ligar a agenda;
+- **diagnóstico no Render** (contrato, §6): o resultado vai ao Alexandre (*texto original, substituído pela nota de 30/11/2026, §3.1:* "antes de ligar a agenda"; agora a agenda segue sozinha com o diagnóstico `ok`);
 - **conferência de 5 dias úteis:** o mesmo dia baixado pelo PC e pela nuvem dá o mesmo `ler_espelho` por vendedor.
 
 ## 9. Plano por dono e ordem (a única fonte da ordem)
@@ -266,7 +285,7 @@ Os códigos, o texto no site e o que acontece em seguida estão no contrato, §5
 | 8 | modulo-robo | `nuvem/visitas/`: `rodar.py` (vigia, diagnóstico, filtro antes do envio, cliente HTTP da biblioteca padrão), `agenda.py` (`deve_rodar`) e `__init__.py`; `bap_automation.puxar_fila_web` (extraído do `sincronizar_edicoes_web`) e `sincronizar_visitas_web` na volta de 30 min, com o `fechados_pc` e o 404 da web antiga | M (7 h) | 2, 3, 5 (no ar), 6 |
 | 9 | testes | §8, a fixture sem dado pessoal e a matriz web nova × robô antigo | M (6 h) | 3, 5, 6, 8 |
 | 10 | Alexandre (pelo po) | **governança 2:** o `render.yaml` num **PR próprio do Alexandre** (`alexandre/T-0045-render-yaml`), só depois dos itens 5, 7 e 8 no `main`, com o "autorizo" do po por delegação. No mesmo sync do Blueprint, ele preenche os 2 segredos que o Render pede (`sync: false`), para não haver voltas com `CONFIG_FALTANDO`. **(Revisto no adendo 1: junto com o item 2, no PR `alexandre/T-0045-governanca`, antes dos itens 7 e 8)** | — | 5, 7, 8, 9 (revisto no adendo 1: só 1) |
-| 11 | modulo-robo + testes | acompanhar o **diagnóstico** (automático na primeira volta) e levar o resultado ao Alexandre; com o "ok", o admin liga a agenda; depois, a conferência de 5 dias úteis | P (2 h) + acompanhamento | 10 |
+| 11 | modulo-robo + testes | acompanhar o **diagnóstico** (automático na primeira volta) e levar o resultado ao Alexandre; com o diagnóstico `ok`, a agenda roda sozinha (*texto original, substituído pela nota de 30/11/2026, §3.1:* "com o "ok", o admin liga a agenda"); depois, a conferência de 5 dias úteis | P (2 h) + acompanhamento | 10 |
 
 - **Ordem:** 1 → 2 → (3 ∥ 4 ∥ 5) → 6 → (7 ∥ 8) → 9 → 10 → 11. (Revista no adendo 1: 1 → (2 + 10) → 8 → 7 → 9 → 11.)
 - **Web antes do robô:** o PR do item 5 vai ao ar antes do "instale" da parte do PC do item 8 e antes do `render.yaml` (revisto no adendo 1: o `render.yaml` vem antes).
@@ -276,8 +295,8 @@ Os códigos, o texto no site e o que acontece em seguida estão no contrato, §5
 
 ## 10. Consequências e riscos
 
-- **A Máxima pode estranhar o IP do Render** (EUA, Oregon) e pedir confirmação a cada login, ou bloquear. É o maior risco [SUPOSIÇÃO]. O diagnóstico mostra isso antes de ligar a agenda; as saídas estão no §6.
-- **O Espelho pode trazer dado pessoal** que a limpeza não pega (num endereço, por exemplo). A nuvem para no primeiro achado, e o PC segue como reserva até a decisão do §6. Pode haver falso positivo (um número com cara de telefone); o custo é usar o PC por uns dias, nunca guardar o dado.
+- **A Máxima pode estranhar o IP do Render** (EUA, Oregon) e pedir confirmação a cada login, ou bloquear. É o maior risco [SUPOSIÇÃO]. O diagnóstico mostra isso antes da primeira rodada (a agenda e o pedido esperam o diagnóstico `ok`; nota de 30/11/2026, §3.1); as saídas estão no §6.
+- **O Espelho pode trazer dado pessoal** que a limpeza não pega (num endereço, por exemplo). A nuvem para no primeiro achado ~~, e o PC segue como reserva até a decisão do §6~~. Pode haver falso positivo (um número com cara de telefone); o custo é ~~usar o PC por uns dias~~ ficar sem visitas novas até o "Retomar" (*superado em 30/11/2026, T-0066:* o PC não é mais saída para o usuário, §3.2), nunca guardar o dado.
 - **`relatorios_nucleo.py` na imagem:** ele muda com frequência, e cada mudança refaz a imagem do cron (`buildFilter`). Se os minutos de build pesarem, as funções da RN-GER-011 vão para um módulo pequeno (pedido ao dono do `relatorios_nucleo`).
 - **Sessão única na Máxima** [SUPOSIÇÃO]: com o usuário próprio do robô, o PC e a nuvem usam logins diferentes. O aviso do §3.4 continua para quem usar o mesmo login. (Revista no adendo 1: o PC e a nuvem usam o mesmo login, e o aviso do §3.4 vale sempre.)
 - **Os termos de uso da Máxima** valem para a automação no Render como valem hoje no PC. Essa confirmação é do Alexandre.
@@ -313,5 +332,5 @@ Os códigos, o texto no site e o que acontece em seguida estão no contrato, §5
 - **A brecha foi fechada no lote 2 da T-0045.** Havia dois caminhos para um 2º login no mesmo dia depois de um login recusado: os 2 cliques do admin ("Retomar" e "Pedir diagnóstico", com o `TENTATIVAS_DIA["diagnostico"]` em 2) depois de um `MAXIMA_*`; e o `fim` de um `MAXIMA_*` perdido, que o site gravava como `RODADA_INTERROMPIDA` (código de `NOVA_TENTATIVA`) e levava a novo login às 06h30. Os dois somem com uma marca só no site, o `login_barrado` (contrato v1.2, §3.1, §3.2, §4.5, §5 e §7):
   - o que a marca faz (quando é gravada, o 429 da concessão, o 409 do botão): contrato v1.2, §3.1, §3.2 e §4.5;
   - **por que uma marca do dia e não o recado no "Retomar":** a regra é "nunca um 2º login no mesmo dia, sem exceção", e um recado digitado não é controle (o site não confere o recado, §6). A marca vale para os dois caminhos, inclusive o que não passa por clique nenhum (o `fim` perdido). Por isso a proposta antiga (o "Retomar" dos `MAXIMA_*` pedir o recado do Alexandre) não foi adotada;
-  - **o custo:** uma rodada que cai na fase `login` por outro motivo (o Chromium caiu, o processo foi morto, o site ficou fora do ar ou reiniciou durante o login) também fica sem nova tentativa no dia. É aceito: sem a confirmação do login, não dá para saber se a Máxima recusou, e o botão do PC continua.
+  - **o custo:** uma rodada que cai na fase `login` por outro motivo (o Chromium caiu, o processo foi morto, o site ficou fora do ar ou reiniciou durante o login) também fica sem nova tentativa no dia. É aceito: sem a confirmação do login, não dá para saber se a Máxima recusou ~~, e o botão do PC continua~~ (*superado em 30/11/2026, T-0066:* o site volta sozinho no dia seguinte; o PC não é mais saída para o usuário, §3.2).
 - **Também no lote 2 (contrato v1.2, §2 e §4.5):** a `JANELA` inclui o minuto 21h59 inteiro; e o pedido do botão sem dia a baixar sai da fila com `NADA_A_FAZER`, sem login, em vez de ficar parado e barrar o pedido novo com 409.

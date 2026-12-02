@@ -646,7 +646,9 @@ def _volta(ctx, ambiente, relogio, monotonic, abrir, pausa, fabrica_robo, sair, 
         finally:
             u = s = None
         if rod.diagnostico and not rod.sem_fim:
-            rod.filtrar_sobras_do_diagnostico()
+            rod.ao_fase("filtro", None, None, None)     # passo 5 da tela (B10); 404/409 liga `sem_fim`
+            if not rod.sem_fim:
+                rod.filtrar_sobras_do_diagnostico()
     finally:
         vigia.encerrar()
         shutil.rmtree(tmp, ignore_errors=True)

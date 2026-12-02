@@ -106,3 +106,5 @@
   // T-0039: o seletor de supervisor aplica ao escolher (o botão "Aplicar" fica só para quem está sem JS)
   document.querySelectorAll("select[data-auto]").forEach(function (sel) { sel.addEventListener("change", function () { sel.form.submit(); }); });
 })();
+/* T-0038: confirmacao dos formularios com data-confirma (a CSP nao deixa onsubmit inline) */
+document.addEventListener('submit',function(e){var m=e.target.getAttribute&&e.target.getAttribute('data-confirma');if(m&&!window.confirm(m)){e.preventDefault();}});
