@@ -810,7 +810,7 @@ Visita não tem recorte por estado (RN-GER-006: a tabela não traz a UF do clien
 | `AVISO_MES_ANTERIOR_FORA` | o robô, em `avisos` do `vc_painel` (§10.14.5) | `Mês anterior fora desta atualização ({motivo}). Veja no PC.` `{motivo}` como acima |
 | `AVISO_MES_ANTERIOR_HORA` | a web, a partir de `mes_anterior.montado_em` (§10.14.1, §10.14.5): com o mês anterior na tela, o carimbo da faixa mostra a data e a hora (Manaus) do `montado_em` no lugar das do `gerado_em` (um carimbo só), e o texto completo vai no `title` do carimbo, nunca numa linha solta no corpo | `Mês anterior montado em {DD}/{MM} às {HH}h{MM}.` (hora de Manaus) |
 | `AVISO_FILTRO_NAO_VALE` | a web, na aba que não segue o filtro e no cabeçalho do Excel dela (§10.14.1, §10.14.3) | `BAP inteira: o filtro não vale nesta aba.` |
-| `AVISO_SUPERVISOR_RECUSADO` | a web, em `avisos` do `vc_painel` (ou do `mes_anterior`), ao tirar `supervisores`/`por_supervisor` inválidos (§10.14.2) | `Filtro por supervisor fora desta atualização (dados inválidos). Veja no PC.` |
+| `AVISO_SUPERVISOR_RECUSADO` | a web, em `vc_painel.avisos` para o mês atual e em `mes_anterior.avisos` para o mês fechado, ao tirar `supervisores`/`por_supervisor` inválidos (§10.14.2) | `Filtro por supervisor fora desta atualização (dados inválidos). Veja no PC.` |
 | `AVISO_MES_ANTERIOR_RECUSADO` | a web, em `avisos` do `vc_painel`, ao tirar o `mes_anterior` inválido (§10.14.2) | `Mês anterior fora desta atualização (dados inválidos). Veja no PC.` |
 
 **Ordem dos avisos do farol** (decisão do gerente, achado 13; o robô grava `avisos` já nesta ordem, nos três `rid`):
@@ -1856,12 +1856,12 @@ relatorios["vc_painel"] = {
    - **Simulação:** a `simular_pacote_farol` não lê nem grava o cache; monta o mês anterior sempre do zero.
    - **Gravação inteira ou nada:** o JSON só é gravado com o `mes_anterior` completo (abas, paineis, recortes por estado e supervisores que montaram), num arquivo temporário na mesma pasta, trocado com `os.replace`. Cache incompleto nunca é gravado.
    - **Defasagem aceita:** se a base do mês anterior mudar no dia (NF ou devolução lançada tarde no ERP), o `mes_anterior` da web fica atrás do PC até a primeira rodada do dia seguinte. Para a tela mostrar isso, o robô grava `mes_anterior.montado_em` (§10.14.1), e a web mostra o carimbo com `AVISO_MES_ANTERIOR_HORA` (§10.7.6). O robô não põe esse texto em `avisos`.
-3. **Trava de tempo:** se a montagem extra do Painel (supervisores + mês anterior) passar de 10 min na rodada, o robô para o que falta e manda o pacote sem essa parte, com o aviso do corte (abaixo, `{motivo}` = "tempo"). A parte parada no meio sai **inteira**: o `mes_anterior` inteiro, ou o `por_supervisor` e os `supervisores` do mês inteiros; nunca vai pela metade, e o cache do mês anterior não é gravado (o JSON anterior, se houver, fica como estava). O mês atual nunca espera o mês anterior.
+3. **Trava de tempo:** se a montagem extra do Painel (supervisores + mês anterior) passar de 10 min na rodada, o robô para o que falta e manda o pacote sem essa parte, com o aviso do corte (abaixo, `{motivo}` = "tempo"). O robô confere o prazo também ao terminar cada montagem, antes de incluir o resultado no pacote ou gravar o cache. A parte interrompida sai **inteira**: o `mes_anterior` inteiro, ou o `por_supervisor` e os `supervisores` do mês inteiros; nunca vai pela metade, e o cache do mês anterior não é gravado (o JSON anterior, se houver, fica como estava). O mês atual nunca espera o mês anterior.
 4. Falha em qualquer `montar` extra: a chave (ou o supervisor) fica fora e o pacote segue (log como na §10.14.4).
 
 **Tamanho.** O `vc_painel` medido na T-0014 tinha 41 KB (§10.7.8); com os `paineis` e os `recortes` por estado da T-0022 ele cresceu. Cada supervisor soma o tamanho de um recorte por estado das 6 abas de `_PAINEIS_UF_WEB` (§10.14.1); o `mes_anterior` soma um `vc_painel` inteiro, mais os supervisores dele. [SUPOSIÇÃO: estimativa] O `vc_painel` fica entre 2 e 3 vezes o tamanho de hoje, bem abaixo do teto de 8 MB do farol (`WEB_FAROL_TETO_MB`, formato 2). A simulação do robô mede e registra o número no PR.
 
-**Corte** (formato 2: `_CORTES_FAROL_WEB["vc_painel"]`; formato 1: um passo novo no `_cortar_pacote_web`, **antes de qualquer passo existente**, inclusive antes dos passos da T-0038 (PDFs por pessoa, Excel do RH e parciais em imagem, nesta ordem). Decisão do gerente sênior com a T-0038, a pedido do Alexandre: os extras do Painel saem primeiro e nunca se cortam os PDFs nem o Excel do RH antes deles; o `envio_parcial` do `vc_meta` nunca é cortado), nesta ordem, até caber:
+**Corte.** Os extras do Painel saem na ordem abaixo, até o pacote caber. No formato 2 a ordem vale para `_CORTES_FAROL_WEB["vc_painel"]`. No formato 1 o robô executa esses cortes antes dos existentes em `_cortar_pacote_web`, inclusive os da T-0038 (PDFs por pessoa, Excel do RH e parciais em imagem, nessa ordem). O `envio_parcial` do `vc_meta` é sempre preservado, conforme a decisão da gerência sênior para a T-0038 a pedido de Alexandre.
 1. `mes_anterior.por_supervisor` e `mes_anterior.supervisores` saem, com `AVISO_SUPERVISOR_FORA` nos `avisos` do `mes_anterior`;
 2. o `mes_anterior` sai, com `AVISO_MES_ANTERIOR_FORA` nos `avisos` do `vc_painel`;
 3. `por_supervisor` e `supervisores` saem, com `AVISO_SUPERVISOR_FORA` nos `avisos` do `vc_painel`.
@@ -1875,11 +1875,11 @@ relatorios["vc_painel"] = {
   - `test_mes_anterior_nao_grava_hist_do_diretor`;
   - `test_mes_anterior_de_janeiro_e_dezembro` (cobre `painel_diretor._mes_ant`);
   - `test_por_supervisor_so_nas_abas_do_filtro`;
-  - `test_corte_vc_painel_ordem` (nos dois formatos; no formato 1, os 3 extras do Painel saem antes dos PDFs por pessoa, do Excel do RH e das parciais em imagem, e o `envio_parcial` do `vc_meta` fica);
+  - `test_corte_vc_painel_ordem` (nos dois formatos; conferir a ordem e as garantias de preservação da §10.14.5);
   - `test_cache_mes_anterior_refaz_com_marca_nova` (e com outro dia, outro mês ou outra `versao_contrato`);
   - `test_cache_mes_anterior_separado_por_pasta_de_dados`;
   - `test_simulacao_nao_usa_cache_mes_anterior` (não lê nem grava);
-  - `test_trava_no_meio_tira_a_parte_inteira_e_nao_grava_cache`;
+  - `test_trava_no_meio_tira_a_parte_inteira_e_nao_grava_cache` (inclui a última chamada que termina depois do limite);
   - `test_supervisores_acima_de_30_corta_e_avisa`;
   - `test_log_sem_nome_de_supervisor`.
 - **Web:**
