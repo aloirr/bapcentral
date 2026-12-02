@@ -7647,50 +7647,35 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
                     completo = False
                     log.warning("Pacote web: mes anterior por estado fora "
                                 "(%s).", type(erro).__name__)
-                if tempo:                   # sem estados completos: sai tudo
-                    bloco = None
-                    avisos.append(_aviso_painel_web(AVISO_MES_ANTERIOR_FORA,
-                                                    "tempo"))
-                else:
-                    if WEB_PAINEL_POR_SUPERVISOR:
-                        try:
-                            por_sup_ant = montar_por_supervisor_web(
-                                "vc_painel", r_ant, raiz, p_ant, hoje, prazo,
-                                sit)
-                        except Exception as erro:       # noqa: BLE001
-                            completo = False
-                            log.warning("Pacote web: mes anterior por "
-                                        "supervisor fora (%s).",
-                                        type(erro).__name__)
-                    motivo_sup = ("tempo" if sit.get("tempo") else
-                                  "falha" if (sit.get("total")
-                                              and not por_sup_ant) else None)
-                    if motivo_sup:
+                if not tempo and WEB_PAINEL_POR_SUPERVISOR:
+                    try:
+                        por_sup_ant = montar_por_supervisor_web(
+                            "vc_painel", r_ant, raiz, p_ant, hoje, prazo, sit)
+                    except Exception as erro:           # noqa: BLE001
                         completo = False
-                        por_sup_ant = {}    # tira inteiro, nunca pela metade
+                        log.warning("Pacote web: mes anterior por supervisor "
+                                    "fora (%s).", type(erro).__name__)
+                tempo = tempo or sit.get("tempo") or time.monotonic() > prazo
+                if not tempo:
+                    falha_sup = bool(sit.get("total") and not por_sup_ant)
+                    if falha_sup:
+                        completo = False
                     bloco = _para_json(bloco_mes_anterior_web(
                         a_ant, m_ant, r_ant, por_uf, por_sup_ant,
                         montado_em=_agora_manaus().isoformat(
                             timespec="seconds")))
-                    if bloco:
-                        av = bloco.setdefault("avisos", [])
-                        if motivo_sup:
-                            av.append(_aviso_painel_web(AVISO_SUPERVISOR_FORA,
-                                                        motivo_sup))
-                        if sit.get("cortados"):
-                            av.append(AVISO_SUPERVISORES_CORTADOS)
-                        if not av:
-                            bloco.pop("avisos")
-                    # O último recorte e sua conversão também consomem o orçamento.
-                    # Se apenas os supervisores venceram, o bloco-base já estava pronto.
-                    if bloco and not sit.get("tempo") and time.monotonic() > prazo:
-                        bloco = None
-                        avisos.append(_aviso_painel_web(AVISO_MES_ANTERIOR_FORA,
-                                                        "tempo"))
-                    if (usar_cache and bloco and completo
-                            and bloco.get("abas")):
-                        _gravar_cache_mes_anterior_web(pasta, raiz, hoje_d,
-                                                       bloco)
+                    if bloco and falha_sup:
+                        bloco.setdefault("avisos", []).append(
+                            _aviso_painel_web(AVISO_SUPERVISOR_FORA, "falha"))
+                    if bloco and sit.get("cortados"):
+                        bloco.setdefault("avisos", []).append(AVISO_SUPERVISORES_CORTADOS)
+                    tempo = time.monotonic() > prazo
+                if tempo:
+                    bloco = None
+                    avisos.append(_aviso_painel_web(AVISO_MES_ANTERIOR_FORA,
+                                                    "tempo"))
+                elif usar_cache and bloco and completo and bloco.get("abas"):
+                    _gravar_cache_mes_anterior_web(pasta, raiz, hoje_d, bloco)
             except Exception as erro:                   # noqa: BLE001
                 bloco = None
                 log.warning("Pacote web: mes anterior fora (%s).",
@@ -9593,7 +9578,7 @@ def _cortar_pacote_web(pacote: dict, teto_mb=None) -> dict:
     (supervisores do mes anterior, mes anterior, supervisores do mes atual);
     (a) pdfs_pessoas e (b) rh_export do
     vc_meta fora (so log; T-0038), um de cada vez; (0) as imagens das parciais (T-0026)
-    fora, primeiro (pesam mais e o PC as tem); (1) "Solicitação BAP" so com as linhas
+    fora (pesam mais e o PC as tem); (1) "Solicitação BAP" so com as linhas
     de pedido EM ABERTO (ProdutosExcluir e FiliaisExcluir vao inteiras);
     (2) "Cliente a cliente" fora; (3) todas as `tabelas` dos tres farois
     fora (o farol cai no 10.1). Nunca muda a `tabelas` do pl_inadimplencia.
