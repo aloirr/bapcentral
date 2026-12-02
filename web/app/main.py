@@ -386,7 +386,7 @@ def criar_app() -> FastAPI:
         rel, vi = visao_painel(ind.farol(PAINEL_RID), sup, mes)
         uf = "" if vi["sup"] else uf_da_url(uf)             # supervisor e estado são exclusivos: com supervisor, a tela e o Excel ignoram o estado
 
-        def pg(**kw):
+        def pg(so_bap=False, **kw):
             if vi["sup"]:                                    # supervisor e estado são exclusivos: com supervisor o estado SOME
                 kw["filtros"] = None
                 kw["uf"] = ""
@@ -396,8 +396,10 @@ def criar_app() -> FastAPI:
             def purl(**o):
                 q = {"aba": kw.get("aba", aba), **q0, **o}
                 return "/painel?" + urlencode({k: v for k, v in q.items() if v})
-            ex = urlencode({k: v for k, v in {"aba": kw.get("aba", aba), **q0}.items() if v})
-            kw["aviso_sup"] = exportar.AVISO_FILTRO_NAO_VALE if ((vi["sup"] and kw.get("aba", aba) not in PAINEIS_SUP) or (uf and kw.get("ufs_off"))) else ""
+            uf_ignorada = bool(uf and so_bap)
+            opcoes_excel = {"aba": kw.get("aba", aba), **q0, "uf": uf if uf_ignorada else q0["uf"]}
+            ex = urlencode({k: v for k, v in opcoes_excel.items() if v})
+            kw["aviso_sup"] = exportar.AVISO_FILTRO_NAO_VALE if ((vi["sup"] and kw.get("aba", aba) not in PAINEIS_SUP) or uf_ignorada) else ""
             return pagina(request, "painel.html", vi=vi, purl=purl, exportar_url="/painel/exportar?" + ex, **kw)
         abas = render.localizar_abas(rel) if rel else []
         paineis = render.localizar_paineis(rel) if rel else []     # T-0022: as outras 9 abas do PC
@@ -413,7 +415,7 @@ def criar_app() -> FastAPI:
             dados = rel["paineis"][p_atual["chave"]]
             escolhido = uf if (not p_atual["so_bap"] and uf in p_atual["ufs"]) else ""
             tela_f = render.farol_para_tela(dados, escolhido or None)
-            return pg(abas=nav, aba=p_atual["chave"], tela=None, tela_f=tela_f,
+            return pg(so_bap=p_atual["so_bap"], abas=nav, aba=p_atual["chave"], tela=None, tela_f=tela_f,
                       faixa_ks=render.faixa_painel(tela_f), uf=escolhido, du=du,
                       filtros=None if p_atual["so_bap"] else {"ufs": p_atual["ufs"]},
                       ufs_off=(p_atual["ufs"] or sorted({u for q in paineis for u in q["ufs"]})) if p_atual["so_bap"] else [])

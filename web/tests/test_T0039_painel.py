@@ -397,6 +397,15 @@ def test_RN_GER_006_T0039_estado_em_minuscula_vale_como_a_tela(com_painel39):
     assert "rrm-recorte" in _corpo(com_painel39.get("/painel?aba=resultado&uf=am").text)
 
 
+def test_T0039_excel_pelo_botao_preserva_aviso_de_estado_ignorado(com_painel39):
+    pagina = com_painel39.get("/painel?aba=visitas&uf=AM").text
+    assert exportar.AVISO_FILTRO_NAO_VALE in pagina
+    link = re.search(r'href="(/painel/exportar[^"]+)"', pagina).group(1)
+    arquivo = com_painel39.get(_html.unescape(link))
+    assert arquivo.status_code == 200
+    assert _folhas(arquivo.content)["Cartões"][2] == exportar.AVISO_FILTRO_NAO_VALE
+
+
 def test_RN_GER_006_T0039_supervisor_e_estado_juntos_na_aba_rrm_vale_a_BAP_inteira_na_tela_e_no_excel(com_painel39):
     h = com_painel39.get("/painel?aba=resultado&sup=0&uf=AM").text
     c = _corpo(h)
