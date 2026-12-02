@@ -307,7 +307,7 @@ def intervalo_para_xlsx(rel: dict, aba_rrm: dict, p: dict, uf: str, sup: str, ge
     """T-0069 (§10.14.12): o Excel do intervalo de datas de uma aba RRM. Folha "Cartões" (RÓTULO, VALOR, DETALHE = "per. ant. ...")
     e folha "Por estado" (ESTADO e uma coluna por cartão, o realizado). O cabeçalho diz o período, o filtro e a hora do PC."""
     tela = render.aba_para_tela(aba_rrm, uf or None)
-    cards = render.cartoes_intervalo(tela["brutos"], tela["visao"], p["serie"], p["tempo"], p["ini"], p["fim"], uf or None)
+    cards, _ = render.cartoes_intervalo(tela["brutos"], tela["visao"], p["serie"], p["tempo"], p["ini"], p["fim"], uf or None)
     ini, fim = p["ini"], p["fim"]
     filtro = AVISO_FILTRO_NAO_VALE if sup else (f"Estado: {uf}" if uf else "BAP inteira")
     topo = [f"{marca.EMPRESA} · Painel Executivo · {str(aba_rrm.get('titulo', '')).replace('Painel · ', '').capitalize()}",

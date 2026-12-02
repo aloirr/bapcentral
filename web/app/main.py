@@ -394,15 +394,16 @@ def criar_app() -> FastAPI:
 
     def pedido_de(request: Request) -> dict:
         qp = request.query_params
-        return {k: (qp.get(k) or "")[:12] for k in ("mes", "periodo", "m", "mm", "aa", "de", "ate")}
+        return {k: (qp.get(k) or "")[:12] for k in ("mes", "periodo", "m", "mm", "aa", "de", "ate", "o", "orig_de", "orig_ate")}
 
     def periodo_painel(rel0, q: dict) -> dict:
         """Escolhe o corpo e o período da tela (a web não calcula: só escolhe a visão pronta ou soma a série do PC).
-        Período que não vale volta ao Mês atual, com o aviso do contrato (§10.7.6). Devolve também o seletor."""
+        Intervalo inválido conserva o período exibido e os campos preenchidos. Devolve também o seletor."""
         rel = rel0 if isinstance(rel0, dict) else {}
         tempo = rel.get("tempo") if isinstance(rel.get("tempo"), dict) else None
         ma = rel.get("mes_anterior") if isinstance(rel.get("mes_anterior"), dict) else None
         itens = [i for i in (rel.get("historico_meses") or []) if isinstance(i, dict)] if tempo else []
+        meses_ok = [i for i in itens if (ind.entrada(i["rid"]) if i.get("rid") else ma)]
         pac = pacotes.mes_do_pacote(rel)
         p = {"modo": "atual", "pq": {}, "hist": None, "avisos": [], "sem_nota": "", "du": "", "ini": None, "fim": None, "serie": None,
              "tempo": tempo, "item": None}
@@ -417,7 +418,7 @@ def criar_app() -> FastAPI:
                 pedido = "atual"
         if pedido == "mes":
             achou = re.fullmatch(r"(\d{4})-(\d{2})", q["m"])
-            it = next((i for i in itens if achou and (str(i.get("ano")), f"{i.get('mes', 0):02d}") == achou.groups()), None)
+            it = next((i for i in meses_ok if achou and (str(i.get("ano")), f"{i.get('mes', 0):02d}") == achou.groups()), None)
             if it is None:
                 p["avisos"].append(intervalo.AVISO_HISTORICO_INDISPONIVEL)
                 pedido = "atual"
@@ -432,30 +433,40 @@ def criar_app() -> FastAPI:
                     pedido = "atual"
         if pedido == "intervalo":
             serie = ind.farol(pacotes.RID_SERIE) if tempo and ind.entrada(pacotes.RID_SERIE) else None
+            ini, fim = intervalo.ler_data(q["de"]), intervalo.ler_data(q["ate"])
             if not isinstance(serie, dict):
-                p["avisos"].append(intervalo.AVISO_HISTORICO_INDISPONIVEL)
+                aviso = intervalo.AVISO_HISTORICO_INDISPONIVEL
             elif pac and (serie.get("ano"), serie.get("mes")) != pac:
-                p["avisos"].append(pacotes.AVISO_SERIE_RECUSADA)
+                aviso = pacotes.AVISO_SERIE_RECUSADA
             else:
-                ini, fim = intervalo.ler_data(q["de"]), intervalo.ler_data(q["ate"])
-                aviso = intervalo.conferir_intervalo(ini, fim, tempo)
-                du = 0
+                aviso = intervalo.conferir_intervalo(ini, fim, tempo, serie)
                 if not aviso:
                     try:
                         du = intervalo.du_intervalo(ini, fim, tempo["calendario"], "A")
                     except ValueError:                    # dia de mês sem calendário (§10.14.12)
                         aviso = intervalo.AVISO_HISTORICO_INDISPONIVEL
-                if aviso:
-                    p["avisos"].append(aviso)
-                else:
-                    p.update(modo="intervalo", serie=serie, ini=ini, fim=fim, du=f"{du} DU",
-                             pq={"periodo": "intervalo", "de": ini.isoformat(), "ate": fim.isoformat()})
-            pedido = "atual" if p["modo"] != "intervalo" else pedido
+            if aviso:
+                origem = q.get("o", "")
+                anterior = {k: "" for k in q}
+                anterior["periodo"] = "ant" if origem == "ant" else "atual"
+                if origem.startswith("mes:"):
+                    anterior.update(periodo="mes", m=origem[4:])
+                elif origem == "intervalo":
+                    anterior.update(periodo="intervalo", de=q.get("orig_de", ""), ate=q.get("orig_ate", ""))
+                p = periodo_painel(rel, anterior)
+                p["avisos"].insert(0, aviso)
+                p["erro_intervalo"] = aviso
+                p["seletor"].update(de=q["de"], ate=q["ate"], reabrir=True,
+                                    de_texto=bool(q["de"] and (not ini or q["de"] != ini.isoformat())),
+                                    ate_texto=bool(q["ate"] and (not fim or q["ate"] != fim.isoformat())))
+                return p
+            p.update(modo="intervalo", serie=serie, ini=ini, fim=fim, du=f"{du} DU",
+                     pq={"periodo": "intervalo", "de": ini.isoformat(), "ate": fim.isoformat()})
         if pedido == "ant" and ma and p["modo"] == "atual":
             m1 = next((i for i in itens if i.get("rid") is None), None)
             p.update(modo="ant", pq={"mes": "ant"}, du=(f"{m1['du']} DU · mês fechado" if m1 else ""))
         if p["modo"] == "atual":
-            if q["periodo"] == "atual" or (q["periodo"] or q["mes"]):
+            if q["periodo"] or q["mes"]:
                 p["pq"] = {"periodo": "atual"}
             if tempo:
                 p["du"] = f"{tempo['du']['passados_a']} de {tempo['du']['mes']} DU"
@@ -465,15 +476,17 @@ def criar_app() -> FastAPI:
                "mes": rot_curto((corpo_f or {}).get("rotulo")),
                "intervalo": (f"{p['ini'].strftime('%d/%m/%y')} a {p['fim'].strftime('%d/%m/%y')}" if p["ini"] else "")}[p["modo"]]
         hoje = date.fromisoformat(tempo["hoje"]) if tempo else None
-        meses_ok = [i for i in itens if i.get("rid") is not None or ma]
-        anos = sorted({i["ano"] for i in meses_ok}, reverse=True)
+        anos = sorted({i["ano"] for i in itens}, reverse=True)
+        anos_por_mes = {m: [a for a in anos if any(i["ano"] == a and i["mes"] == m for i in meses_ok)]
+                        for m in range(1, 13)}
         sel_m = (p["item"] or (meses_ok[0] if meses_ok else {}))
         p["seletor"] = {
             "modo": p["modo"], "txt": txt, "tem_tempo": bool(tempo), "atual_rot": rot_curto(rel.get("rotulo")) or "Mês atual",
             "ant_rot": rot_curto((ma or {}).get("rotulo")) or "Mês anterior", "tem_ant": bool(ma),
             "tem_mes": bool(meses_ok), "tem_int": bool(tempo and ind.entrada(pacotes.RID_SERIE)),
-            "indisp": intervalo.AVISO_HISTORICO_INDISPONIVEL, "anos": anos,
-            "meses": [{"n": i + 1, "nome": nome} for i, nome in enumerate(MESES_NOME)],
+            "indisp": intervalo.AVISO_HISTORICO_INDISPONIVEL,
+            "anos": [{"n": a, "disponivel": any(i["ano"] == a for i in meses_ok)} for a in anos],
+            "meses": [{"n": i, "nome": nome, "anos": anos_por_mes[i]} for i, nome in enumerate(MESES_NOME, 1)],
             "mes_sel": sel_m.get("mes"), "ano_sel": sel_m.get("ano"),
             "de": (p["ini"] or (hoje.replace(day=1) if hoje else date.today())).isoformat(),
             "ate": (p["fim"] or hoje or date.today()).isoformat(),
@@ -509,7 +522,7 @@ def criar_app() -> FastAPI:
         if aviso_sup:
             p["avisos"].append(aviso_sup)
         rel, vi = visao_painel(rel0, sup, "ant" if p["modo"] in ("ant", "mes") else "", p["hist"])
-        vi.update(sem_nota_txt=pacotes.AVISO_SEM_NOTA_NO_MES.format(mes_atual=p["seletor"]["atual_rot"]), origem=("ant" if p["modo"] == "ant" else f"mes:{p['pq']['m']}" if p["modo"] == "mes" else "atual"), pq=p["pq"], sel=p["seletor"], modo=p["modo"], sem_nota=bool(p["sem_nota"]), link_mes={}, so_rrm_txt=intervalo.AVISO_INTERVALO_SO_RRM)
+        vi.update(sem_nota_txt=pacotes.AVISO_SEM_NOTA_NO_MES.format(mes_atual=p["seletor"]["atual_rot"]), origem=("ant" if p["modo"] == "ant" else f"mes:{p['pq']['m']}" if p["modo"] == "mes" else p["modo"]), pq=p["pq"], sel=p["seletor"], modo=p["modo"], sem_nota=bool(p["sem_nota"]), link_mes={}, so_rrm_txt=intervalo.AVISO_INTERVALO_SO_RRM)
         vi["avisos"] = [*p["avisos"], *vi["avisos"]]
         uf = "" if vi["sup"] else uf_da_url(uf)             # supervisor e estado são exclusivos: com supervisor, a tela e o Excel ignoram o estado
 
@@ -550,7 +563,7 @@ def criar_app() -> FastAPI:
             dados = rel["paineis"][p_atual["chave"]]
             escolhido = uf if (not p_atual["so_bap"] and uf in p_atual["ufs"]) else ""
             tela_f = render.farol_para_tela(dados, escolhido or None)
-            if p["modo"] != "intervalo" and p_atual["chave"] in render.PAINEIS_ROTULOS_TABELA:     # FT6 (RN-GER-021, 7a)
+            if p_atual["chave"] in render.PAINEIS_ROTULOS_TABELA:     # FT6 (RN-GER-021, 7a)
                 render.rotular_tabelas(tela_f, p["modo"] == "atual", p_atual["chave"])
                 render.cabecalho_ft6(tela_f, p_atual["chave"], p["modo"] == "atual")
             return pg(so_bap=p_atual["so_bap"], abas=nav, aba=p_atual["chave"], tela=None, tela_f=tela_f,
@@ -565,9 +578,8 @@ def criar_app() -> FastAPI:
         escolhido = render.escolher_uf(atual, uf or None)
         tela = render.aba_para_tela(atual, escolhido)
         if p["modo"] == "intervalo":                         # FT4: sem anel e sem %; o número é a soma da série do PC
-            todos = render.cartoes_intervalo(tela["brutos"], tela["visao"], p["serie"], p["tempo"], p["ini"], p["fim"], escolhido)
-            tela["cartoes"] = [c for c in todos if not c.get("sem_valor")]       # sem valor no intervalo: o cartão sai e um aviso só diz isso
-            fora = [c["titulo_orig"] for c in todos if c.get("sem_valor")]
+            tela["cartoes"], fora = render.cartoes_intervalo(tela["brutos"], tela["visao"], p["serie"], p["tempo"],
+                                                            p["ini"], p["fim"], escolhido)
             if fora:                                  # um aviso só, com os títulos dos cartões que saíram (contrato §10.7.6)
                 vi["avisos"] = [*vi["avisos"], intervalo.aviso_sem_intervalo(fora)]
         elif any(isinstance(c.get("tempo"), dict) for c in tela["brutos"]):
@@ -587,6 +599,8 @@ def criar_app() -> FastAPI:
         exige(u, PAINEL_RID)
         rel0 = ind.farol(PAINEL_RID)
         p = periodo_painel(rel0, pedido_de(request))
+        if p.get("erro_intervalo"):
+            return JSONResponse({"erro": p["erro_intervalo"]}, status_code=400)
         sup, _ = mapear_sup(rel0, p, sup, (request.query_params.get("o") or "")[:12])
         rel, vi = visao_painel(rel0, sup, "ant" if p["modo"] in ("ant", "mes") else "", p["hist"])
         if aba not in (rel.get("abas") or {}) and aba not in (rel.get("paineis") or {}):

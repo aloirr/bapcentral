@@ -24,6 +24,20 @@
   var ativa = document.querySelector(".bc3-abas a.on");
   if (ativa && ativa.scrollIntoView && CEL.matches) ativa.scrollIntoView({ inline: "center", block: "nearest" });
 
+  // Painel: a disponibilidade dos meses muda com o ano escolhido.
+  var anoPeriodo = document.querySelector(".per-pop select[name=aa]");
+  var mesPeriodo = document.querySelector(".per-pop select[name=mm]");
+  if (anoPeriodo && mesPeriodo) anoPeriodo.addEventListener("change", function () {
+    var escolhido = mesPeriodo.value, primeiro = "";
+    Array.from(mesPeriodo.options).forEach(function (mes) {
+      mes.disabled = !mes.dataset.anos.split(" ").includes(anoPeriodo.value);
+      mes.title = mes.disabled ? mesPeriodo.dataset.indisp : "";
+      if (!mes.disabled && !primeiro) primeiro = mes.value;
+    });
+    var anterior = Array.from(mesPeriodo.options).find(function (mes) { return mes.value === escolhido; });
+    mesPeriodo.value = anterior && !anterior.disabled ? escolhido : primeiro;
+  });
+
   // PC: a tabela de cima ocupa a altura que sobra e rola por dentro; as de baixo têm 5 linhas (3 em tela baixa)
   var juntas = document.querySelector(".bc3-juntas");
   var cima = document.querySelector(".rolagem-dados.sem-rolagem") ||

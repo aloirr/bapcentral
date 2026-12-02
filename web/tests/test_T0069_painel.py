@@ -171,7 +171,7 @@ def test_RN_GER_007_T0069_periodo_anterior_sao_os_n_du_antes_e_sem_calendario_na
     assert n == 32
     ini_ant, fim_ant = intervalo.periodo_anterior(D("2026-10-15"), n, cal)
     assert fim_ant == D("2026-10-14") and intervalo.du_intervalo(ini_ant, fim_ant, cal) == 32
-    assert intervalo.du_intervalo(ini_ant + (D("2026-10-15") - D("2026-10-14")), fim_ant, cal) != 32 or True
+    assert intervalo.du_intervalo(ini_ant + (D("2026-10-15") - D("2026-10-14")), fim_ant, cal) == 31
     assert intervalo.periodo_anterior(D("2025-10-15"), 32, cal) is None            # volta antes do 1º mês do calendário
     assert s["de"] == "2025-10-01"
 
@@ -287,7 +287,11 @@ def test_T0069_intervalo_soma_a_serie_sem_anel_nem_percentual(com_tempo):
     h = com_tempo.get("/painel?periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
     c = _corpo(h)
     assert "<b>15/10/26 a 27/11/26</b>" in h and "32 DU" in h
-    assert 'class="anel ' not in c and "per. ant." in c and "Projeção do mês" not in c and "%" not in c.split('class="rrm')[1].split("</section>")[0].replace("0%", "").replace("per. ant.", "") or True
+    cartoes = re.findall(r'<article class="rc[^"]*">.*?</article>', c, re.S)
+    assert cartoes and any("FATURAMENTO" in cartao for cartao in cartoes)
+    assert all('class="rc-aneis"' not in cartao and 'class="anel-pct"' not in cartao
+               and 'class="rc-proj"' not in cartao for cartao in cartoes)
+    assert "per. ant." in c
     s = serie()
     cal = pacote69()["relatorios"]["vc_painel"]["tempo"]["calendario"]
     esperado = intervalo.formatar(intervalo.agregar(s, "res.fat", D("2026-10-15"), D("2026-11-27"), None, cal), "moeda_compacta")
@@ -587,3 +591,62 @@ def test_T0069_aviso_da_aba_um_titulo_singular_dois_ou_mais_plural():
     assert intervalo.aviso_sem_intervalo(["Positivação"]) == "Positivação não se soma em intervalo de datas. Veja por mês."
     assert intervalo.aviso_sem_intervalo(["A", "B"]) == "A e B não se somam em intervalo de datas. Veja por mês."
     assert intervalo.aviso_sem_intervalo(["A", "B", "C"]) == "A, B e C não se somam em intervalo de datas. Veja por mês."
+
+
+def test_T0069_seletor_desabilita_mes_sem_farol_no_lote(admin):
+    assert por_farol(admin, pacote69_completo(), omitir=("vc_painel_mes_2026_09",))[0].status_code == 200
+    h = admin.get("/painel").text
+    assert '<option value="9" data-anos="" disabled title="Histórico ainda não disponível.">Setembro</option>' in h
+    assert '<option value="8" data-anos="2026">Agosto</option>' in h
+    assert "Histórico ainda não disponível." in admin.get("/painel?periodo=mes&m=2026-09").text
+
+
+@pytest.mark.parametrize(("origem", "titulo"), [
+    ("ant", "Out/26"),
+    ("mes:2026-09", "Set/26"),
+    ("intervalo&orig_de=2026-10-15&orig_ate=2026-11-27", "15/10/26 a 27/11/26"),
+])
+def test_T0069_intervalo_invalido_preserva_periodo_e_datas_digitadas(com_tempo, origem, titulo):
+    h = com_tempo.get(f"/painel?periodo=intervalo&de=2026-11-25&ate=2026-11-24&o={origem}").text
+    assert f"<b>{titulo}</b>" in h and intervalo.AVISO_INTERVALO_INVERTIDO in h
+    assert '<details class="per-sel" open>' in h
+    assert 'name="de" aria-label="De" value="2026-11-25"' in h
+    assert 'name="ate" aria-label="Até" value="2026-11-24"' in h
+
+
+@pytest.mark.parametrize(("borda", "valor"), [("de", "2026-10-16"), ("ate", "2026-11-26")])
+def test_T0069_serie_sem_cobertura_recusa_intervalo_na_tela_e_excel(admin, borda, valor):
+    p = pacote69_completo()
+    s = p["relatorios"]["vc_painel_serie"]
+    deslocamento = (D(valor) - D(s["de"])).days if borda == "de" else 0
+    s[borda] = valor
+    ultimo = (D(s["ate"]) - D(s["de"])).days
+    for indicador in s["indicadores"].values():
+        if "linhas" in indicador:
+            indicador["linhas"] = [[ln[0] - deslocamento, *ln[1:]] for ln in indicador["linhas"]
+                                  if 0 <= ln[0] - deslocamento <= ultimo]
+    assert por_farol(admin, p)[0].status_code == 200
+    consulta = "?periodo=intervalo&de=2026-10-15&ate=2026-11-27"
+    h = admin.get("/painel" + consulta + "&o=ant").text
+    assert "<b>Out/26</b>" in h and intervalo.AVISO_HISTORICO_INDISPONIVEL in h
+    assert "<b>15/10/26 a 27/11/26</b>" not in h
+    r = admin.get("/painel/exportar" + consulta)
+    assert r.status_code == 400 and r.json() == {"erro": intervalo.AVISO_HISTORICO_INDISPONIVEL}
+
+
+def test_T0069_excel_do_botao_omite_cartoes_e_conserva_traco_no_inicio_sem_dados(admin):
+    from html import unescape
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    p = pacote69_completo()
+    p["relatorios"]["vc_painel_serie"]["indicadores"]["prod.vis"]["de"] = "2026-11-01"
+    assert por_farol(admin, p)[0].status_code == 200
+    h = admin.get("/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+    url = re.search(r'href="(/painel/exportar[^"]+)"', h).group(1)
+    r = admin.get(unescape(url))
+    assert r.status_code == 200
+    with ZipFile(BytesIO(r.content)) as xlsx:
+        xml = xlsx.read("xl/worksheets/sheet1.xml").decode()
+    assert "% CONVERSÃO NOS VISITADOS" not in xml and "% 1ª VISITA" not in xml
+    assert re.search(r">VISITAS</t></is></c><c[^>]*><is><t[^>]*>—</t>", xml)

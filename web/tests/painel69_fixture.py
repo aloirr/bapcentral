@@ -315,7 +315,7 @@ def _kpi(rot, valor, cor="neutro", det=""):
 def _com_projecao(paineis: dict, atual: bool = True) -> None:
     """Faturamento e Volume como o PC manda: kpis `Real`/`Projeção` (Faturamento) e `Volume`/`Projeção` (Volume, em unidades); no mês
     atual as tabelas têm a coluna PROJEÇÃO depois de REAL. A web só troca os rótulos (FT6)."""
-    fat = [_kpi("Desafio comercial", "R$ 1,50 mi", "neutro", "falta R$ 160 mil"),
+    fat = [_kpi("Desafio comercial", "R$ 1,50 mi", "neutro", "falta R$ 160 mil" if atual else "R$ 20 mil acima"),
            _kpi("Real · até 27/11", "R$ 1,34 mi", "ok", "ating. 89% · R$ 67 mil/dia"),
            _kpi("Projeção", "R$ 1,41 mi" if atual else "R$ 1,52 mi", "info", "no ritmo de hoje" if atual else "mês fechado")]
     vol = [_kpi("Volume", "8.940" if atual else "9.380", "ok", "unidades líquidas (venda − devolução)"),

@@ -157,7 +157,7 @@ def ler_data(txt) -> date | None:
     return None
 
 
-def conferir_intervalo(ini: date | None, fim: date | None, tempo: dict) -> str | None:
+def conferir_intervalo(ini: date | None, fim: date | None, tempo: dict, serie: dict | None = None) -> str | None:
     """§10.14.12: o aviso da PRIMEIRA conferência que falha, na ordem do contrato; None se está tudo certo."""
     if ini is None or fim is None:
         return AVISO_INTERVALO_DATA
@@ -171,6 +171,8 @@ def conferir_intervalo(ini: date | None, fim: date | None, tempo: dict) -> str |
     if fim > mais_meses(ini, n) - timedelta(days=1):
         return AVISO_INTERVALO_LONGO.format(n=n)
     if iv.get("de") and ini < date.fromisoformat(iv["de"]):
+        return AVISO_HISTORICO_INDISPONIVEL
+    if serie and (ini < date.fromisoformat(serie["de"]) or fim > date.fromisoformat(serie["ate"])):
         return AVISO_HISTORICO_INDISPONIVEL
     return None
 

@@ -171,7 +171,7 @@ def cartao(c: dict) -> dict:
     return out
 
 
-def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, fim, uf: str | None) -> list[dict]:
+def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, fim, uf: str | None) -> tuple[list[dict], list[str]]:
     """Os cartões do intervalo de datas (§10.14.12): o número é a soma da série (`intervalo.agregar`), sem anel, sem % e sem
     projeção (FT4); o comparativo é um só, "per. ant." (os N DU imediatamente antes). A web não decide regra: tipo, grupo
     e formato vêm da série."""
@@ -181,27 +181,22 @@ def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, 
     cal = tempo["calendario"]
     ate_b = date.fromisoformat(serie["ate_b"]) if serie.get("ate_b") else None
     de_serie = date.fromisoformat(serie["de"])
-    out = []
+    out, fora = [], []
     for c in cartoes:
         base = cartao({**c, "tempo": None, "aneis": [], "faixa": [], "legenda": ""})
         chave = f"{visao}.{c.get('chave', '')}"
         ind = (serie.get("indicadores") or {}).get(chave)
-        base["titulo_orig"] = str((ind or {}).get("titulo") or (c.get("tempo") or {}).get("titulo") or c.get("titulo", ""))
-        base["titulo"] = base["titulo_orig"].upper()
-        if not isinstance(ind, dict):
-            base["valor"] = "—"
-            base["estados"] = None
-            base["sem_valor"] = True
-            out.append(base)
+        titulo = str((ind or {}).get("titulo") or (c.get("tempo") or {}).get("titulo") or c.get("titulo", ""))
+        if not isinstance(ind, dict) or ind.get("tipo") == "sem_intervalo":
+            fora.append(titulo)
             continue
+        base["titulo"] = titulo.upper()
         fmt, grupo = ind.get("formato", "inteiro"), ind.get("grupo", "A")
         v = intervalo.agregar(serie, chave, ini, fim, uf, cal)
         base["valor"] = intervalo.formatar(v, fmt)
         if v is None:
             base["aviso_valor"] = intervalo.AVISO_INTERVALO_SEM_INDICADOR
-            if ind.get("tipo") == "sem_intervalo":              # não se soma: o cartão sai e a aba leva um aviso só (plural)
-                base["sem_valor"] = True
-            # senão (soma, mas o `de` do indicador cai depois do início): o cartão fica com "—" e o aviso singular no title
+            # O indicador soma, mas faltam dados no início: conserva o cartão com "—".
         else:
             n = intervalo.du_intervalo(ini, fim, cal, grupo, ate_b)
             ant = intervalo.periodo_anterior(ini, n, cal)
@@ -218,7 +213,7 @@ def cartoes_intervalo(cartoes: list, visao: str, serie: dict, tempo: dict, ini, 
             bs.append([b[0], bv, intervalo.formatar(bv, fmt), "", ""])
         base["estados"] = _barras({"barras": bs}) if bs and v is not None else None
         out.append(base)
-    return out
+    return out, fora
 
 
 CHAVES_ABAS = (("resultado", "res"), ("produtividade", "prod"), ("por_dia_util", "du"))   # = painel_rrm.VISOES; fonte única (pacotes.ABAS usa esta)
