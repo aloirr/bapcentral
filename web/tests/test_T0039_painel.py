@@ -85,6 +85,16 @@ def test_T0039_supervisores_acima_do_maximo_saem_as_duas_chaves_e_o_resto_fica()
     assert pacotes.AVISO_SUPERVISOR_RECUSADO in rel["avisos"] and "mes_anterior" in rel and "abas" in rel and "paineis" in rel
 
 
+def test_T0039_supervisor_invalido_no_mes_fechado_avisa_so_naquela_competencia(admin):
+    pacote = pacote39()
+    anterior = pacote["relatorios"]["vc_painel"]["mes_anterior"]
+    anterior["supervisores"].append("")
+    assert postar(admin, pacote).status_code == 200
+    aviso = pacotes.AVISO_SUPERVISOR_RECUSADO
+    assert aviso not in admin.get("/painel").text
+    assert admin.get("/painel?mes=ant").text.count(aviso) == 1
+
+
 @pytest.mark.parametrize("nome", ["_interno", "", "x" * 61])
 def test_T0039_nome_de_supervisor_invalido_derruba_a_lista(nome):
     rel = _limpo(lambda r: r["supervisores"].append(nome))

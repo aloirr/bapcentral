@@ -587,7 +587,7 @@ def _mes_anterior_erro(ma, esperado: tuple[int, int] | None) -> str | None:
 
 def limpar_painel(rel: dict) -> list[str]:
     """Contrato §10.14: confere as chaves novas do `vc_painel` (`rotulo`, `supervisores`, `por_supervisor`, `mes_anterior`) e
-    tira SÓ a que estiver errada, com aviso na tela (`avisos` do vc_painel). Pacote sem elas segue como antes. Devolve as
+    tira SÓ a que estiver errada, com aviso em `avisos` da competência afetada. Pacote sem elas segue como antes. Devolve as
     linhas de log (sem nome de supervisor)."""
     log_: list[str] = []
     avisos: list[str] = []
@@ -608,7 +608,9 @@ def limpar_painel(rel: dict) -> list[str]:
         else:
             rel["mes_anterior"] = ma = {k: v for k, v in ma.items() if k in _MA_CHAVES}
             if _supervisores_limpos(ma):
-                avisos.append(AVISO_SUPERVISOR_RECUSADO)
+                anteriores = ma.get("avisos") or []
+                if AVISO_SUPERVISOR_RECUSADO not in anteriores:
+                    ma["avisos"] = [*anteriores, AVISO_SUPERVISOR_RECUSADO]
                 log_.append("mes_anterior: supervisor tirado")
     if avisos:
         rel["avisos"] = [*(rel.get("avisos") or []), *dict.fromkeys(avisos)]
