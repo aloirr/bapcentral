@@ -117,7 +117,7 @@ button{background:var(--verde-escuro);color:var(--branco);border-color:var(--ver
 .erro{color:var(--al);margin:0}.ok{color:var(--ok)}
 .rrm{display:grid;gap:14px;margin:.8rem 0}
 .rc{background:var(--cartao);border:2px solid var(--c-8f9c93);display:flex;flex-direction:column;min-height:540px;--ok:var(--verde-escuro);--at:var(--atencao);--al:var(--alerta)}
-.rc-topo{background:var(--c-e8f0e4);padding:14px 16px 6px;display:flex;justify-content:space-between;gap:.5rem}
+.rc-topo{background:var(--ok-claro);padding:14px 16px 6px;display:flex;justify-content:space-between;gap:.5rem}
 .rc-id{min-width:0;flex:1}
 .rc-rot{font-size:.8rem;font-weight:700;color:var(--suave);letter-spacing:.02em;line-height:1.25;height:2.5em;overflow:hidden}
 .rc-valor{white-space:nowrap;font-size:clamp(1.125rem,5.2vw,1.375rem);font-weight:700;color:var(--texto);line-height:1.15;margin-top:.4rem;font-variant-numeric:tabular-nums}
@@ -131,8 +131,8 @@ button{background:var(--verde-escuro);color:var(--branco);border-color:var(--ver
 .anel-pct{position:absolute;left:0;right:0;top:34px;font-weight:700;font-size:.95rem}
 .anel-sub{position:absolute;left:0;right:0;top:52px;font-size:.62rem;color:var(--suave)}
 .anel.t-ok .anel-pct{color:var(--ok)}.anel.t-atencao .anel-pct{color:var(--atencao-texto)}.anel.t-alerta .anel-pct{color:var(--al)}
-.rc-faixa{background:var(--c-e8f0e4);display:grid;grid-template-columns:3fr 3fr 4fr;gap:6px;padding:8px 16px 12px;border-top:1px solid var(--c-cfdccb);font-size:.8rem;color:var(--suave)}
-.rc-faixa .fv{font-weight:700;font-size:1.05rem;color:var(--texto);margin-top:.2rem}.rc-faixa b{font-weight:700;white-space:nowrap}.rc-faixa .fr{margin-right:.2em}
+.rc-faixa{background:var(--ok-claro);display:grid;grid-template-columns:repeat(3,max-content);justify-content:space-between;gap:6px;padding:8px 16px 12px;border-top:1px solid var(--c-cfdccb);font-size:.8rem;color:var(--suave)}
+.rc-faixa .fv{font-weight:700;font-size:1.05rem;color:var(--texto);margin-top:.2rem}.rc-faixa b{font-weight:600;white-space:nowrap}.rc-faixa .fr{margin-right:.2em}
 .t-ok{color:var(--ok)}.t-atencao{color:var(--atencao-texto)}.t-alerta{color:var(--al)}
 .rc-filete{height:4px;background:var(--verde-marca)}
 .rc-barras{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:10px 12px 0;min-height:300px}
@@ -891,7 +891,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .bc3-sel select{background-color:var(--c-00000026);color:var(--branco);border:0;border-radius:8px;min-height:30px;padding:3px 10px;font-family:inherit;font-size:12px;font-weight:600;line-height:1.2;max-width:230px;cursor:pointer}
 .bc3-sel select option{color:var(--texto);background:var(--cartao)}
 .bc3-sel select:disabled{opacity:.8;cursor:default}
-.bc3-faixa .bc3-selo.ok{color:var(--faixa-ok);background:var(--c-00000026);border-color:transparent;margin:0;font-size:12px}
+.bc3-faixa .bc3-selo.ok{color:var(--faixa-texto);background:var(--c-00000026);border-color:transparent;margin:0;font-size:12px}
 .bc3-rodape{position:fixed;inset:auto 0 0 var(--lateral);z-index:20;display:flex;gap:8px;align-items:center;padding:.6rem 24px calc(.6rem + env(safe-area-inset-bottom));border-top:1px solid var(--borda);background:var(--cartao)}
 .bc3-rodape .bc3-bt{min-height:var(--alvo);text-decoration:none}
 main.bc3-corpo.painel-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 1.4rem + env(safe-area-inset-bottom))}
@@ -915,3 +915,64 @@ main.bc3-corpo.painel-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 1
 /* T-0039: no estado escolhido os cartões têm a altura do conteúdo (sem miolo vazio) */
 body.uma-tela .painel-corpo .rrm-recorte{align-content:start}
 body.uma-tela .painel-corpo .rrm-recorte>.rc{align-self:start}
+
+/* T-0069: seletor de período (Mês atual, Mês anterior, Mês escolhido, Intervalo de datas), o realizado no cartão e o dia 1º.
+   MC-g: o fundo de .rc-topo e .rc-faixa é --ok-claro (acima); MC-h: o % da faixa pesa 600; alvos de 44 px (--alvo) */
+.bc3-faixa{overflow:visible}
+.per-sel{position:relative}
+.per-sel summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;background-color:var(--c-00000026);color:var(--branco);border-radius:8px;min-height:30px;padding:3px 10px;font-family:inherit;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap}
+.per-sel summary::-webkit-details-marker{display:none}
+.per-sel summary::after{content:"";width:9px;height:9px;flex:none;border:solid var(--branco);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg) scale(.7)}
+.per-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:40;width:340px;background:var(--cartao);color:var(--texto);border-radius:12px;box-shadow:0 8px 28px var(--c-0002);padding:10px;display:flex;flex-direction:column;gap:4px}
+.per-op{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-height:var(--alvo);box-sizing:border-box;padding:6px 10px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer}
+.per-op.on{background:var(--verde-claro)}
+.per-op.off{opacity:.55;cursor:default}
+.per-op input[type=radio]{accent-color:var(--verde-escuro);margin:0;width:18px;height:18px}
+.per-op small{margin-left:auto;font-size:13px;font-weight:600;color:var(--suave)}
+.per-campos{flex:1 1 100%;display:flex;gap:8px}
+.per-campos select,.per-campos input{flex:1;min-width:0;min-height:var(--alvo);box-sizing:border-box;border:1px solid var(--borda);border-radius:8px;padding:2px 8px;font:inherit;font-size:14px;color:var(--texto);background:var(--cartao)}
+.per-bar{display:flex;gap:8px;padding:6px 2px 0;border-top:1px solid var(--borda);margin-top:4px}
+.per-bar .bc3-bt{min-height:var(--alvo)}
+.anel-sub{font-size:12px}
+.aviso a{color:inherit;font-weight:700}
+.rc-leg .rc-proj{display:block}
+.rc-leg .rc-proj b{color:var(--texto);font-weight:700}
+.rc-leg .fr{color:var(--suave)}
+.rc-faixa b.t-neutro,.rc-leg b.t-neutro{color:var(--suave)}
+.rc-leg b.t-ok,.rc-leg b.t-alerta{font-weight:600}.rc-leg b.t-ok{color:var(--ok)}.rc-leg b.t-alerta{color:var(--al)}
+/* dia 1º, antes da 1ª nota: só o número (FT1); sem anel, comparativo nem barras, cartões na altura do conteúdo */
+body.uma-tela .painel-corpo .rrm.rrm-vazio{flex:none;grid-auto-rows:auto;align-content:start;align-items:start}
+.rrm-vazio .rc-faixa,.rrm-vazio .rc-filete,.rrm-vazio .rc-barras,.rrm-vazio .rc-aneis,.rrm-vazio .rc-leg{display:none}
+.rrm-vazio .rc{min-height:0}.rrm:not(.rrm-recorte).rrm-vazio .rc-topo{height:auto;padding-bottom:14px}
+@media(max-width:700px){
+  .per-sel summary{min-height:var(--alvo);width:100%;box-sizing:border-box}
+  .bc3-filtros{position:relative}
+  .per-sel{position:static}
+  .per-pop{left:0;right:0;width:auto;top:calc(100% + 4px)}
+  .per-bar .bc3-bt{flex:1;justify-content:center}
+}
+.rc-barras .barra .rot-b:empty{display:none}
+
+/* T-0069 (RD-0331, regra 12): Faturamento e Volume. Os blocos enchem a largura antes de descer (3 por linha, a última estica) e cada
+   caixa tem a altura do próprio conteúdo: sem área vazia dentro dela. O cabeçalho "PROJEÇÃO DO MÊS" quebra em 2 linhas no PC, e a
+   rolagem interna fica só no celular, com a 1ª coluna fixa */
+body.uma-tela .painel-corpo .graficos-fit{grid-auto-rows:auto;align-items:start;flex:none;overflow:visible}
+body.uma-tela .painel-corpo .graficos-fit>.graf{align-self:start;overflow:visible;min-height:0;max-height:none}
+body.uma-tela .painel-corpo .graficos-fit>.graf:not(.graf-tab) .gb{min-height:240px}
+@media(min-width:1101px){   /* gráfico na largura cheia; tabelas em pares (meia largura); a última, sozinha, estica */
+  body.uma-tela .painel-corpo .graficos.graficos-fit>.graf:not(.graf-tab){grid-column:1/-1}
+  body.uma-tela .painel-corpo .graficos.graficos-fit>.graf-tab{grid-column:span 3}
+  body.uma-tela .painel-corpo .graficos.graficos-fit>.graf-tab:last-child:nth-child(even){grid-column:1/-1}
+}
+.graficos-fit .tab-dados th{white-space:normal;line-height:1.2;vertical-align:bottom}
+.graficos-fit .tab-dados{width:100%}
+@media(max-width:700px){
+  .graficos-fit>.graf{overflow-x:auto}
+  .graficos-fit .tab-dados{width:max-content;min-width:100%}
+  .graficos-fit .tab-dados td{white-space:nowrap;overflow-wrap:normal;word-break:normal;font-size:12px;padding:.3rem .5rem}
+  .graficos-fit .tab-dados th{white-space:normal;overflow-wrap:normal;word-break:keep-all;font-size:11px;padding:.3rem .5rem;width:6.2em;min-width:6.2em}
+  .graficos-fit .tab-dados th:first-child{width:auto;min-width:0;white-space:nowrap}
+  .graficos-fit .tab-dados th:first-child,.graficos-fit .tab-dados td:first-child{position:sticky;left:0;z-index:1;background:var(--cartao)}
+  /* sinal de que há mais colunas à direita: sombra que some ao chegar no fim da rolagem */
+  .graficos-fit>.graf-tab{background:linear-gradient(to right,var(--cartao) 30%,transparent) 0 0/32px 100% no-repeat local,linear-gradient(to left,var(--cartao) 30%,transparent) 100% 0/32px 100% no-repeat local,linear-gradient(to left,rgba(0,0,0,.22),transparent) 100% 0/18px 100% no-repeat scroll,var(--cartao)}
+}

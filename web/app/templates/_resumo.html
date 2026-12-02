@@ -23,7 +23,7 @@
   <ul>{% for i in tela.insights %}<li class="ins t-{{ i.tom }}"><span>{{ i.texto }}</span></li>{% endfor %}</ul>
 </section>
 {% endif %}
-<section class="graficos">
+<section class="graficos{{ ' graficos-fit' if vi is defined and vi and aba in ('faturamento', 'volume') }}">
 {% for b in tela.blocos if b.tipo in ("barras", "hbarras", "tabela", "placar", "periodos") %}
 {% set bi = loop.index %}
 <article class="graf{{ ' graf-larga' if b.larga }}{{ ' graf-tab' if b.tipo == 'tabela' }}{{ ' graf-tab-f' if b.tipo == 'tabela' and rid == 'pl_fretes' and aba == 'resumo' }}{{ ' graf-placar' if b.tipo == 'placar' }}{{ ' graf-per' if b.tipo == 'periodos' }}">
