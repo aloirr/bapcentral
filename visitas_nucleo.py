@@ -1444,6 +1444,13 @@ def programados_por_dia(raiz, de: date, ate: date) -> dict:
 # Visitas por dia (T-0069, RN-GER-021 e RN-GER-007): a serie do Painel
 # Executivo, com o MESMO criterio do "VISIT." do Farol de Visita.
 # =========================================================================
+def _codigo_cliente_visita(valor) -> str:
+    texto = _texto(valor)
+    if len(texto) == 6 and texto.isdecimal():
+        return texto
+    return re.sub(r"\D", "", texto).zfill(6)
+
+
 def clientes_do_espelho(raiz, de: date, ate: date, regs) -> dict:
     """{(cod Protheus 6, dia): {cod cliente 6}} dos clientes VISITADOS no
     Espelho da Maxima (na rota ou fora; o programado nao visitado nao conta),
@@ -1460,7 +1467,7 @@ def clientes_do_espelho(raiz, de: date, ate: date, regs) -> dict:
             else ""
         if cp:
             saida.setdefault((cp, c["data"]), set()).add(
-                re.sub(r"\D", "", _texto(c["cod_cliente"])).zfill(6))
+                _codigo_cliente_visita(c["cod_cliente"]))
     return saida
 
 
@@ -1505,7 +1512,7 @@ def visitas_por_dia(regs, clientes=None, de: date | None = None,
         g["visitas"] += int(l.get("visitas") or 0)
         cp = _cod6(l["cod_protheus"]) if l.get("cod_protheus") else ""
         for cod in clientes.get((cp, d), ()) if cp else ():
-            g["ids"].add(re.sub(r"\D", "", _texto(cod)).zfill(6))
+            g["ids"].add(_codigo_cliente_visita(cod))
     saida = []
     for (d, sup, uf), g in sorted(grupos.items()):
         saida.append({"dia": d, "supervisor": sup, "uf": uf,
