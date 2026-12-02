@@ -6,10 +6,25 @@
 <header class="bc3-faixa">
   <div class="bc3-tt">
     <h1>Painel Executivo{% if tela and tela.como_ler %}<span class="bc3-info" tabindex="0" role="note" title="{{ tela.como_ler }}" aria-label="Como ler: {{ tela.como_ler }}">ⓘ</span>{% endif %}</h1>
-    {% call quando(gerado_em, sub_painel) %}{% if du %} · {{ du }}{% endif %}{% endcall %}
+    {# mês fechado: a faixa mostra o carimbo da MONTAGEM do mês anterior (o aviso da hora vai no title) e o selo curto; o mês já está no seletor #}
+    {% if vi and vi.fechado %}{% call quando(vi.montado_iso or gerado_em, vi.aviso_hora) %} · <span class="bc3-selo ok" title="Mês fechado (RN-GER-007)">Fechado{% if du %} · {{ du.split(" · ")[0] }}{% endif %}</span>{% endcall %}
+    {% else %}{% call quando(gerado_em, sub_painel) %}{% if du %} · {{ du }}{% endif %}{% endcall %}{% endif %}
     {{ selo_velho(desatualizado) }}
-    {% if filtro_ufs %}{{ filtro_uf("/painel?aba=" ~ aba, filtro_ufs, uf) }}
-    {% elif ufs_off %}{{ filtro_uf_off(ufs_off) }}{% endif %}
+    {# T-0039: mês, supervisor e estado juntos, no lugar dos filtros de antes. Exclusivos nos dois sentidos: com supervisor o estado some;
+       com estado o supervisor fica neutro e desligado #}
+    <div class="bc3-filtros">
+      {% if vi and vi.tem_mes %}<nav class="bc3-uf" aria-label="Mês">
+        <a href="{{ purl(mes='', sup=vi.sup_i_atual) }}" class="{{ 'on' if not vi.fechado }}">{{ vi.mes_atual_rot }}</a><a href="{{ purl(mes='ant', sup=vi.sup_i_ant) }}" class="{{ 'on' if vi.fechado }}">{{ vi.mes_ant_rot }}</a>
+      </nav>{% endif %}
+      {% if vi and vi.sups %}<form method="get" action="/painel" class="bc3-sel{{ ' off' if uf }}">
+        <input type="hidden" name="aba" value="{{ aba }}">{% if vi.mes %}<input type="hidden" name="mes" value="{{ vi.mes }}">{% endif %}
+        <select name="sup" data-auto aria-label="Supervisor"{{ ' disabled title="Com estado escolhido, o supervisor fica desligado"'|safe if uf }}><option value="">Todos os supervisores</option>{% if not uf %}{% for s in vi.sups %}<option value="{{ loop.index0 }}"{{ ' selected' if s == vi.sup }}>{{ s }}</option>{% endfor %}{% endif %}</select>
+        <noscript><button type="submit" class="bc3-bt">Aplicar</button></noscript>
+      </form>{% endif %}
+      {% if vi and vi.sup %}{# supervisor escolhido: o seletor de estado fica escondido #}
+      {% elif filtro_ufs %}{{ filtro_uf(purl(uf=''), filtro_ufs, uf) }}
+      {% elif ufs_off %}{{ filtro_uf_off(ufs_off) }}{% endif %}
+    </div>
   </div>
   {{ numeros(faixa_ks) }}
 </header>
@@ -20,11 +35,11 @@
 {% set vis_cel = abas_no_celular(chaves, aba) %}
 <div class="bc3-sub">
   <nav class="bc3-abas" aria-label="Abas do painel">
-    {% for a in abas %}<a href="/painel?aba={{ a.chave }}{{ ('&amp;uf=' ~ uf) if uf and not a.so_bap }}" class="{{ 'on' if a.chave == aba }}{{ ' so-pc' if loop.index0 not in vis_cel }}{{ ' so-cel' if loop.index0 >= 7 }}"{{ ' aria-current="page"'|safe if a.chave == aba }}>{{ a.curta }}</a>{% endfor %}
+    {% for a in abas %}<a href="{{ purl(aba=a.chave, uf=(uf if not a.so_bap else '')) }}" class="{{ 'on' if a.chave == aba }}{{ ' so-pc' if loop.index0 not in vis_cel }}{{ ' so-cel' if loop.index0 >= 7 }}"{{ ' aria-current="page"'|safe if a.chave == aba }}>{{ a.curta }}</a>{% endfor %}
     {% if abas|length > 7 %}
-    <details class="bc3-ind{{ ' on' if pos >= 7 }}"><summary>Indicadores</summary><div>{% for a in abas[7:] %}<a href="/painel?aba={{ a.chave }}{{ ('&amp;uf=' ~ uf) if uf and not a.so_bap }}"{{ ' aria-current="page"'|safe if a.chave == aba }}>{{ a.curta }}</a>{% endfor %}</div></details>
+    <details class="bc3-ind{{ ' on' if pos >= 7 }}"><summary>Indicadores</summary><div>{% for a in abas[7:] %}<a href="{{ purl(aba=a.chave, uf=(uf if not a.so_bap else '')) }}"{{ ' aria-current="page"'|safe if a.chave == aba }}>{{ a.curta }}</a>{% endfor %}</div></details>
     {% endif %}
-    <details class="bc3-mais-abas"><summary>Mais</summary><div>{% for a in abas %}{% if loop.index0 not in vis_cel %}<a href="/painel?aba={{ a.chave }}{{ ('&amp;uf=' ~ uf) if uf and not a.so_bap }}">{{ a.curta }}</a>{% endif %}{% endfor %}</div></details>
+    <details class="bc3-mais-abas"><summary>Mais</summary><div>{% for a in abas %}{% if loop.index0 not in vis_cel %}<a href="{{ purl(aba=a.chave, uf=(uf if not a.so_bap else '')) }}">{{ a.curta }}</a>{% endif %}{% endfor %}</div></details>
   </nav>
 </div>
 {% endif %}
