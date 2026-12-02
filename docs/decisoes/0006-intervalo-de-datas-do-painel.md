@@ -95,7 +95,7 @@ A série cobre de 1º do 13º mês fechado até hoje (≈ 14 meses, ≈ 425 dias
 
 - **Meta, anel e %** (FT4): a meta é mensal.
 - **Projeção:** só no mês atual.
-- **Indicadores que não se decompõem por dia:** inadimplência (foto do dia), TOP 30 que comprou (ranking do mês), cadastros com compra (o "novo" depende do mês do cadastro) e % conversão nos visitados (junta visita e compra no mês). O PC os declara `sem_intervalo`; a web mostra "—" com o aviso do contrato. Se o Alexandre quiser algum deles no intervalo, o PC muda a decomposição e a série ganha versão.
+- **Indicadores que não se decompõem por dia:** inadimplência (foto do dia), TOP 30 que comprou (ranking do mês), cadastros com compra (o "novo" depende do mês do cadastro) e % conversão nos visitados (junta visita e compra no mês). O PC os declara `sem_intervalo`; a web segue a regra de apresentação da §10.14.12 do contrato do relatório. Se o Alexandre quiser algum deles no intervalo, o PC muda a decomposição e a série ganha versão.
 - As 9 abas de painel (Resumo, Faturamento, Volume...) são montadas por mês; no intervalo, a web mostra o aviso do contrato e oferece o mês.
 
 ## 5. Consequências
