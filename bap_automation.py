@@ -7608,13 +7608,13 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
         try:
             por_sup = montar_por_supervisor_web(
                 "vc_painel", rel, raiz, params, hoje, prazo, sit)
-            if sit.get("cortados"):
-                avisos.append(AVISO_SUPERVISORES_CORTADOS)
             if sit.get("tempo"):
                 avisos.append(_aviso_painel_web(AVISO_SUPERVISOR_FORA,
                                                 "tempo"))
             elif por_sup:
                 saida["vc_painel_sup"] = por_sup
+                if sit.get("cortados"):
+                    avisos.append(AVISO_SUPERVISORES_CORTADOS)
             elif sit.get("total"):          # todos falharam
                 avisos.append(_aviso_painel_web(AVISO_SUPERVISOR_FORA,
                                                 "falha"))
@@ -7671,7 +7671,7 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
                     if bloco and falha_sup:
                         bloco.setdefault("avisos", []).append(
                             _aviso_painel_web(AVISO_SUPERVISOR_FORA, "falha"))
-                    if bloco and sit.get("cortados"):
+                    if bloco and bloco.get("por_supervisor") and sit.get("cortados"):
                         bloco.setdefault("avisos", []).append(AVISO_SUPERVISORES_CORTADOS)
                     tempo = time.monotonic() > prazo
                 if tempo:
@@ -9663,11 +9663,7 @@ def _corte_supervisor_mes_anterior_web(rid: str, f: dict) -> None:
     """(T-0039) 1o corte do vc_painel: supervisores do mes anterior."""
     ma = f.get("mes_anterior")
     if isinstance(ma, dict):
-        a = ma.pop("por_supervisor", None)
-        b = ma.pop("supervisores", None)
-        if a is not None or b is not None:
-            _avisar_web(rid, ma, _aviso_painel_web(AVISO_SUPERVISOR_FORA,
-                                                 "pacote grande"))
+        _corte_supervisor_web(rid, ma)
 
 
 def _corte_mes_anterior_web(rid: str, f: dict) -> None:
@@ -9677,11 +9673,18 @@ def _corte_mes_anterior_web(rid: str, f: dict) -> None:
                                                 "pacote grande"))
 
 
+def _retirar_aviso_de_limite_sem_filtro(bloco: dict) -> None:
+    avisos = bloco.get("avisos") or []
+    if not bloco.get("por_supervisor") and AVISO_SUPERVISORES_CORTADOS in avisos:
+        bloco["avisos"] = [aviso for aviso in avisos if aviso != AVISO_SUPERVISORES_CORTADOS]
+
+
 def _corte_supervisor_web(rid: str, f: dict) -> None:
     """(T-0039) 3o corte do vc_painel: supervisores do mes atual."""
     a = f.pop("por_supervisor", None)
     b = f.pop("supervisores", None)
     if a is not None or b is not None:
+        _retirar_aviso_de_limite_sem_filtro(f)
         _avisar_web(rid, f, _aviso_painel_web(AVISO_SUPERVISOR_FORA,
                                                 "pacote grande"))
 
@@ -10298,10 +10301,12 @@ def _anexar_supervisor_e_mes_anterior_web(val: dict, resultados: dict,
                     type(erro).__name__)
     ant = resultados.get("vc_painel_ant")
     if isinstance(ant, dict) and isinstance(ant.get("bloco"), dict):
-        val["mes_anterior"] = ant["bloco"]
+        val["mes_anterior"] = dict(ant["bloco"])
+        _retirar_aviso_de_limite_sem_filtro(val["mes_anterior"])
     avisos = list(resultados.get("vc_painel_avisos") or [])
     if avisos:
         val["avisos"] = list(val.get("avisos") or []) + avisos
+    _retirar_aviso_de_limite_sem_filtro(val)
 
 
 def montar_pacote_web(resultados: dict, ano: int, mes: int,
