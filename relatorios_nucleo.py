@@ -20035,7 +20035,10 @@ def du_intervalo(ini, fim, calendario, grupo="A", ate_b=None) -> int:
 
 
 def data_do_du(ano, mes, n, calendario):
-    """A data do n-esimo DU do mes; o ultimo dia do mes se ele tem menos."""
+    """A data do n-esimo DU do mes; o ultimo dia do mes se ele tem menos
+    (None se n <= 0)."""
+    if not n or n <= 0:
+        return None
     fer = _feriados_do_dia(calendario, date(ano, mes, 1))
     d, i = date(ano, mes, 1), 0
     ultimo = d
@@ -20091,6 +20094,9 @@ def agregar_serie(serie, chave, ini, fim, uf=None, calendario=None):
     uf None = BAP inteira. A web espelha esta funcao (teste de paridade)."""
     ind = serie["indicadores"][chave]
     tipo = ind["tipo"]
+    ind_de = ind.get("de")
+    if ind_de and ini < date.fromisoformat(ind_de):
+        return None
     de = date.fromisoformat(serie["de"])
     if ind.get("grupo") == "B" and serie.get("ate_b"):
         fim = min(fim, date.fromisoformat(serie["ate_b"]))  # hoje fora
@@ -20131,10 +20137,13 @@ def agregar_serie(serie, chave, ini, fim, uf=None, calendario=None):
     return None                                         # sem_intervalo
 
 
-def pseudonimizar_serie(serie, rng) -> dict:
+def pseudonimizar_serie(serie, rng=None) -> dict:
     """Troca o id de cliente e de pedido por um inteiro sorteado (1 a
     10.000.000), um espaco para cada; a tabela de volta nao sai daqui.
-    Devolve outra serie (regra 6)."""
+    Devolve outra serie (regra 6). Sem `rng`, usa secrets.SystemRandom()."""
+    if rng is None:
+        import secrets                                  # noqa: PLC0415
+        rng = secrets.SystemRandom()
     saida = dict(serie)
     saida["indicadores"] = {}
     espacos = {"cli": {}, "ped": {}, "vis": {}}
@@ -20160,21 +20169,38 @@ def pseudonimizar_serie(serie, rng) -> dict:
     return saida
 
 
-def serie_painel(ctx, de, ate, rng=None, ate_b=None) -> dict:
+def serie_painel(ctx, de, ate, rng=None, ate_b=None,
+                 ano=None, mes=None) -> dict:
     """A serie ja pseudonimizada (a unica camada: pseudonimizar_serie)."""
-    import secrets                                      # noqa: PLC0415
-    return pseudonimizar_serie(serie_painel_crua(ctx, de, ate, ate_b),
-                               rng or secrets.SystemRandom())
+    return pseudonimizar_serie(
+        serie_painel_crua(ctx, de, ate, ate_b=ate_b, ano=ano, mes=mes), rng)
 
 
-def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
-    """§10.14.10: a serie diaria somavel por estado (filial da nota), so dos
-    itens de venda/devolucao (sem internos e sem a conta 000040). Ids de
-    cliente e pedido saem pseudonimos (rng; padrao secrets.SystemRandom),
-    sem codigo do ERP, nome nem CNPJ. Visitas e produtividade: a montar
-    (pendencia T-0069)."""
-    ufs = ["AM", "MA", "PA", "RR", ""]
-    pos_uf = {u: i for i, u in enumerate(ufs)}
+def _uf_do_supervisor(nome) -> str | None:
+    """Estado do supervisor pelo prefixo em SUPERVISOR_UF (sem import circular)."""
+    n_ = sem_acento(str(nome or "")).upper()
+    return next((u for p_, u in SUPERVISOR_UF.items() if n_.startswith(p_)),
+                None)
+
+
+def serie_painel_crua(ctx, de, ate, ate_b=None, ano=None, mes=None) -> dict:
+    """§10.14.10: devolve a serie diaria CRUA, APENAS EM MEMORIA, por estado
+    (filial da nota nos itens de venda/devolucao, sem internos e sem a conta
+    000040; estado do supervisor nas visitas). Ja inclui visitas (`prod.vis`,
+    `prod.visitados`, `du.vis`) quando disponiveis. Contem ids crus de
+    cliente/pedido e EXIGE `pseudonimizar_serie` (ou usar `serie_painel`)
+    antes de qualquer saida, cache em disco, log ou envio."""
+    ufs_base = ["AM", "MA", "PA", "RR"]
+    extras_uf = set()
+
+    def norm_uf(u):
+        u_ = str(u or "").strip().upper()
+        if re.fullmatch(r"[A-Z]{2}", u_):
+            if u_ not in ufs_base:
+                extras_uf.add(u_)
+            return u_
+        return ""
+
     fat, pec = defaultdict(float), defaultdict(float)
     cli, ped = defaultdict(float), defaultdict(float)
     mk = defaultdict(lambda: [0.0, 0.0])
@@ -20187,7 +20213,7 @@ def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
         if v is None:
             continue
         dia = (d - de).days
-        u = pos_uf.get(uf_da_filial(it.get("filial")), 4)
+        u = norm_uf(uf_da_filial(it.get("filial")))
         fat[(dia, u)] += v
         if it["tipo"] == "VND":
             if tem_custo:
@@ -20203,39 +20229,85 @@ def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
         if it.get("pedido"):
             ped[(dia, u, (it.get("filial"), it["pedido"]))] += v
 
-    def soma(m):
-        return [[k[0], k[1], round(v, 2)] for k, v in sorted(m.items())]
-
-    def ids(m):
-        return [[k[0], k[1], k[2], round(v, 2)]
-                for k, v in sorted(m.items(), key=lambda kv: kv[0][:2]
-                                   + (str(kv[0][2]),))]
     # grupo B: visitas e clientes visitados (Farol de Visita), sem hoje.
     # A Rota fornece os codigos de cliente em memoria. pseudonimizar_serie
     # os substitui por inteiros sorteados no espaco "vis" antes do envio.
-    vis_l, vis_c = [], []
+    acc_vis, vis_ids = defaultdict(int), set()
+    dias_vis, dias_visc = [], []
     visitas_ok = False
     try:
         import visitas_nucleo as vn                     # noqa: PLC0415
         regs = com_cadastro_como_visita(ctx, vn.registros(ctx.raiz))
         clis = vn.clientes_do_espelho(ctx.raiz, de, ate, regs)
-        acc, vis_ids = defaultdict(int), set()
-        import painel_rrm as _prm                       # noqa: PLC0415
-        for ln in vn.visitas_por_dia(regs, clis, de, ate, hoje=ctx.hoje,
-                                     uf_do_supervisor=_prm._uf_sup):
-            # estado = o do SUPERVISOR (_uf_sup), como no RRM (§10.14.10)
-            k = ((ln["dia"] - de).days, pos_uf.get(ln["uf"] or "", 4))
-            acc[k] += ln["visitas"]
-            vis_ids.update(k + (i,) for i in ln["ids"])
-        vis_l = [[k[0], k[1], v] for k, v in sorted(acc.items())]
-        vis_c = [list(x) for x in sorted(vis_ids)]
-        visitas_ok = True
+        linhas_vis = vn.visitas_por_dia(regs, clis, de, ate, hoje=ctx.hoje,
+                                        uf_do_supervisor=_uf_do_supervisor)
+        for ln in linhas_vis:
+            # estado = o do SUPERVISOR (SUPERVISOR_UF), como no RRM (§10.14.10)
+            dias_vis.append(ln["dia"])
+            u = norm_uf(ln["uf"])
+            k = ((ln["dia"] - de).days, u)
+            if ln["visitas"]:
+                acc_vis[k] += ln["visitas"]
+            if ln["ids"]:
+                dias_visc.append(ln["dia"])
+                vis_ids.update(k + (i,) for i in ln["ids"])
+        visitas_ok = bool(acc_vis or vis_ids)
     except Exception:                                   # noqa: BLE001
         visitas_ok = False                  # sem visitas: o cartao cai
 
+    # teto de 10 UFs do contrato §10.14.10 (4 base + ate 5 extras + "")
+    ufs = ufs_base + sorted(extras_uf)[:5] + [""]
+    pos_uf = {u: i for i, u in enumerate(ufs)}
+    sem_uf = pos_uf[""]
+
+    def _u(u):
+        return pos_uf.get(u, sem_uf)
+
+    def soma(m):
+        acc = defaultdict(float)
+        for (dia, u), v in m.items():
+            acc[(dia, _u(u))] += v
+        return [[k[0], k[1], round(v, 2)] for k, v in sorted(acc.items())]
+
+    def ids(m):
+        acc = defaultdict(float)
+        for (dia, u, ident), v in m.items():
+            acc[(dia, _u(u), ident)] += v
+        return [[k[0], k[1], k[2], round(v, 2)]
+                for k, v in sorted(acc.items(), key=lambda kv: kv[0][:2]
+                                   + (str(kv[0][2]),))]
+
     def razao(m):
+        acc = defaultdict(lambda: [0.0, 0.0])
+        for (dia, u), (a, b) in m.items():
+            par = acc[(dia, _u(u))]
+            par[0] += a
+            par[1] += b
         return [[k[0], k[1], round(a, 2), round(b, 2)]
-                for k, (a, b) in sorted(m.items())]
+                for k, (a, b) in sorted(acc.items())]
+
+    vis_l = []
+    vis_c = []
+    de_vis = None
+    de_visc = None
+    if visitas_ok:
+        acc_i = defaultdict(int)
+        for (dia, u), v in acc_vis.items():
+            acc_i[(dia, _u(u))] += v
+        vis_l = [[k[0], k[1], v] for k, v in sorted(acc_i.items())]
+        vis_c = [list(x) for x in sorted({(d, _u(u), i)
+                                          for d, u, i in vis_ids})]
+        if dias_vis:
+            d_min = min(dias_vis)
+            if d_min > de:
+                de_vis = d_min.isoformat()
+        if dias_visc:
+            dc_min = min(dias_visc)
+            if dc_min > de:
+                de_visc = dc_min.isoformat()
+        elif de_vis:
+            de_visc = de_vis
+
     ind = {
         "res.fat": {"titulo": "Faturamento líquido", "tipo": "soma",
                     "grupo": None, "formato": "moeda_compacta",
@@ -20260,25 +20332,39 @@ def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
         # diverge da razao dos itens); fora do intervalo ate conciliar
         "res.desc": {"titulo": "Desconto comercial",
                      "tipo": "sem_intervalo", "motivo": "mensal"},
-        **({"prod.vis": {"titulo": "Visitas", "tipo": "soma", "grupo": None,
-                         "formato": "inteiro", "linhas": vis_l},
-            "prod.visitados": {"titulo": "Clientes visitados",
-                               "tipo": "distintos", "grupo": None,
-                               "formato": "inteiro", "_ids": "vis",
-                               "linhas": vis_c},
-            "prod.convv": {"titulo": "% Conversão nos visitados",
-                           "tipo": "sem_intervalo", "motivo": "mensal"},
-            "prod.prim": {"titulo": "% 1ª visita",
-                          "tipo": "sem_intervalo", "motivo": "mensal"},
-            "du.vis": {"titulo": "Visitas por DU", "tipo": "por_du",
-                       "base": "prod.vis", "grupo": None,
-                       "formato": "decimal1"}} if visitas_ok else {}),
-        "res.inad": {"titulo": "Inadimplência", "tipo": "sem_intervalo",
-                     "motivo": "foto"},
         "res.top30": {"titulo": "TOP 30 que comprou",
                       "tipo": "sem_intervalo", "motivo": "ranking"},
         "res.cad": {"titulo": "Cadastros com compra",
                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "res.inad": {"titulo": "Inadimplência", "tipo": "sem_intervalo",
+                     "motivo": "foto"},
+        **({"prod.vis": {"titulo": "Visitas", "tipo": "soma", "grupo": None,
+                         "formato": "inteiro", "linhas": vis_l,
+                         **({"de": de_vis} if de_vis else {})},
+            "prod.visitados": {"titulo": "Clientes visitados",
+                               "tipo": "distintos", "grupo": None,
+                               "formato": "inteiro", "_ids": "vis",
+                               "linhas": vis_c,
+                               **({"de": de_visc} if de_visc else {})}}
+           if visitas_ok else {}),
+        "prod.convv": {"titulo": "% Conversão nos visitados",
+                       "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.prim": {"titulo": "% 1ª visita",
+                      "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.fora": {"titulo": "% Fora de rota",
+                      "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.jorn": {"titulo": "Jornada líquida",
+                      "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.ini": {"titulo": "1º cliente",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.ult": {"titulo": "Último cliente",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.alm": {"titulo": "Intervalo de almoço",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.tma": {"titulo": "TMA · atendimento",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.tmd": {"titulo": "TMD · deslocamento",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
         "du.fat": {"titulo": "Faturamento por DU", "tipo": "por_du",
                    "base": "res.fat", "grupo": None,
                    "formato": "moeda_compacta"},
@@ -20286,12 +20372,21 @@ def serie_painel_crua(ctx, de, ate, ate_b=None) -> dict:
                    "base": "res.pos", "grupo": None, "formato": "decimal1"},
         "du.ped": {"titulo": "Pedidos faturados por DU", "tipo": "por_du",
                    "base": "res.ped", "grupo": None, "formato": "decimal1"},
+        **({"du.vis": {"titulo": "Visitas por DU", "tipo": "por_du",
+                       "base": "prod.vis", "grupo": None,
+                       "formato": "decimal1",
+                       **({"de": de_vis} if de_vis else {})}}
+           if visitas_ok else {}),
         "du.pecas": {"titulo": "Faturamento de peças por DU",
                      "tipo": "por_du", "base": "res.pecas", "grupo": None,
                      "formato": "moeda_compacta"},
+        "du.cad": {"titulo": "Cadastros com compra por DU",
+                   "tipo": "sem_intervalo", "motivo": "mensal"},
     }
     serie = {"titulo": "Painel Executivo · série diária",
-             "versao_serie": SERIE_VERSAO, "ano": ate.year, "mes": ate.month,
+             "versao_serie": SERIE_VERSAO,
+             "ano": ano if ano is not None else ate.year,
+             "mes": mes if mes is not None else ate.month,
              "de": de.isoformat(), "ate": ate.isoformat(),
              "ate_b": (ate_b or (ate - timedelta(days=1))).isoformat(),
              "ufs": ufs, "indicadores": ind}

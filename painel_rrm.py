@@ -33,6 +33,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from datetime import date, timedelta
+from pathlib import Path
 
 import painel_cartoes as pcx
 
@@ -666,7 +667,7 @@ def calcular(ctx, ano, mes, dd=None, dc=None) -> dict:
                       ate_a, ndp, ndp_a, ndm, proj, metas,
                       dd.get("_ndp_vis") or ndp)
     except Exception as erro:               # noqa: BLE001
-        saida["avisos"].append("Filtro de tempo indisponível neste período.")
+        saida["avisos"].append(AVISO_TEMPO_INDISPONIVEL)
         if getattr(ctx, "log", None):
             try:
                 ctx.log(f"Filtro de tempo: {type(erro).__name__}")
@@ -1000,7 +1001,7 @@ def comparativo_ate_du(serie, chave, real, meses_comp, rotulos, du,
         ini = date(ano, mes, 1)
         fim = rn._fim_do_mes(ano, mes)
         ate_du, ate_data = None, None
-        if volume and du == 0:          # 1o DU do mes, grupo B (FT5)
+        if volume and du is not None and du <= 0:  # 1o DU do mes, grupo B (FT5)
             out.append({"rotulo": rot, "ano": ano, "mes": mes, "ate_du": 0,
                         "ate_data": None, "valor": None, "texto": "—",
                         "var": "", "tom": ""})
@@ -1040,18 +1041,38 @@ _VAR_TEMPO = {"markup": v_pp, "desc": v_pp, "convv": v_pp, "prim": v_pp,
 _MENOR_MELHOR = ("desc", "fora", "ini", "alm", "tmd", "inad")
 _CACHE_SERIE = {}                            # 1 serie por rodada
 MESES_HISTORICO = 13                         # M-1 a M-13 (contrato §10.14.9)
+AVISO_TEMPO_INDISPONIVEL = (                 # contrato §10.7.6
+    "Filtro de tempo indisponível neste período. Veja no PC.")
 
 
-def _soma_meses(ano, mes, n):
-    t = ano * 12 + (mes - 1) + n
-    return t // 12, t % 12 + 1
+def _assinatura_visitas(raiz):
+    """Assinatura leve (contagem, maior mtime_ns, soma de tamanhos) dos
+    arquivos de visitas/espelhos em RELATORIOS/Visitas para invalidar o
+    cache da serie quando os dados de visitas mudarem."""
+    pasta = Path(raiz) / "RELATORIOS" / "Visitas"
+    if not pasta.exists():
+        return (0, 0, 0)
+    n, mx, tam = 0, 0, 0
+    for arq in pasta.rglob("*"):
+        if arq.suffix.lower() not in (".csv", ".xlsx", ".xls") and arq.name not in (
+                "_baixados.json", "maxima_equipe.json"):
+            continue
+        try:
+            st = arq.stat()
+        except OSError:
+            continue
+        n += 1
+        if st.st_mtime_ns > mx:
+            mx = st.st_mtime_ns
+        tam += st.st_size
+    return (n, mx, tam)
 
 
 def topo_tempo(ctx, ano, mes, ndp, ndp_a, ndm, ate, ate_a, calendario):
     """§10.14.9 (puro sobre os dados dados): o `tempo` do topo."""
     rn = _rn()
     prim = rn.primeira_nota_do_mes(ctx.tabela["itens"], ano, mes)
-    de = date(*_soma_meses(ano, mes, -MESES_HISTORICO), 1)
+    de = date(*pcx._mes_ant(ano, mes, MESES_HISTORICO), 1)
     return {"versao_tempo": 1, "hoje": ctx.hoje.isoformat(),
             "dados_ate_a": ate_a.isoformat(), "dados_ate_b": ate.isoformat(),
             "du": {"mes": ndm, "passados_a": ndp_a, "fechados_b": ndp},
@@ -1068,36 +1089,37 @@ def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
     valor, legenda, aneis nem faixa."""
     rn = _rn()
     ano, mes = at
-    meses_cal = [_soma_meses(ano, mes, -i)
+    meses_cal = [pcx._mes_ant(ano, mes, i)
                  for i in range(MESES_HISTORICO, -1, -1)]
     calendario = rn.calendario_planner(ctx.raiz, meses_cal)
-    de = date(*_soma_meses(ano, mes, -MESES_HISTORICO), 1)
+    de = date(*pcx._mes_ant(ano, mes, MESES_HISTORICO), 1)
     # a serie nao depende do recorte (UF, supervisor): uma por rodada
     itens_ = ctx.tabela["itens"]
-    chave = (str(ctx.raiz), de, ate_a, ate, ctx.hoje, len(itens_),
-             round(sum(it.get("valor") or 0 for it in itens_), 2))
+    chave = (str(ctx.raiz), ano, mes, de, ate_a, ate, ctx.hoje, len(itens_),
+             round(sum(it.get("valor") or 0 for it in itens_), 2),
+             len(ctx.tabela.get("clientes") or ()),
+             _assinatura_visitas(ctx.raiz))
     if _CACHE_SERIE.get("chave") != chave:
         _CACHE_SERIE.clear()
         _CACHE_SERIE.update(chave=chave, crua=rn.serie_painel_crua(
-            ctx, de, ate_a, ate_b=ate))
-    import secrets                                      # noqa: PLC0415
+            ctx, de, ate_a, ate_b=ate, ano=ano, mes=mes))
     # a crua fica no cache; o sorteio e novo a cada chamada
-    serie = rn.pseudonimizar_serie(_CACHE_SERIE["crua"],
-                                   secrets.SystemRandom())
+    serie = rn.pseudonimizar_serie(_CACHE_SERIE["crua"])
     saida["_serie"] = serie
     saida["_topo_tempo"] = topo_tempo(ctx, ano, mes, ndp, ndp_a, ndm, ate,
                                       ate_a, calendario)
-    n_du = {"fat": ndp_a, "pos": ndp_a, "ped": ndp_a, "vis": ndp_vis}
+    du_m = (dc or {}).get("_du_m") or {}
     for visao in ("res", "prod", "du"):
         for c in saida[visao]:
             k = c["chave"]
             grupo = "B" if k in rn.GRUPO_B_CARTOES else "A"
             fmt = _FMT_TEMPO[visao].get(k, str)
-            du_c = (ndp if grupo == "B" else ndp_a) if corre else ndm
+            du_base = rn.du_corridos(k, ndp, ndp_a)
+            du_c = du_base if corre else ndm
             real = V2[k][at] if k in V2 else None
             pj = None
             if visao == "du":
-                n_ = n_du.get(k) or (ndp if grupo == "B" else ndp_a)
+                n_ = (ndp_vis or du_base) if k == "vis" else du_base
                 real = real / n_ if (real is not None and n_) else None
                 du_c = n_ if corre else ndm
             elif corre:
@@ -1105,24 +1127,33 @@ def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
             mes_ring = next((a for a in c["aneis"] if a[0] in ("MÊS",)), None)
             meta = None
             if mes_ring and visao != "du":
-                meta = {"valor": metas.get(k), "texto": mes_ring[2]}
-                meta["texto"] = (mes_ring[2] if not metas.get(k)
-                                 else fmt(metas[k]))
+                m_val = metas.get(k)
+                meta = {"valor": m_val,
+                        "texto": fmt(m_val) if m_val else mes_ring[2]}
             ating = mes_ring[1] if mes_ring else None
             chave_s = f"{visao}.{k}"
             ind = serie["indicadores"].get(chave_s)
             if ind and ind["tipo"] != "sem_intervalo":
                 comp = comparativo_ate_du(
-                    serie, chave_s, real, comp_m, [r for r in rot],
+                    serie, chave_s, real, comp_m, rot,
                     du_c if corre else None, calendario, fmt,
                     lambda a, b, k=k: _var_tempo(k, a, b))
-            else:                                # fecha o mes: da faixa
-                comp = [{"rotulo": r_, "ano": am[0], "mes": am[1],
-                         "ate_du": None, "ate_data": None, "valor": None,
-                         "texto": txt, "var": var,
-                         "tom": "" if var in ("igual", "") else tom}
-                        for (r_, var, tom, txt), am in zip(c["faixa"],
-                                                           comp_m)]
+            else:                                # sem_intervalo: fechado de V2
+                comp = []
+                for r_, am in zip(rot, comp_m):
+                    val = V2[k].get(am) if k in V2 else None
+                    if visao == "du" and val is not None:
+                        nb = du_m.get(am)
+                        val = val / nb if nb else None
+                    var, tom = (_var_tempo(k, real, val)
+                                if val is not None else ("", ""))
+                    if var in ("igual", "", "0%", "+0%", f"{M}0%"):
+                        tom = ""
+                    comp.append({"rotulo": r_, "ano": am[0], "mes": am[1],
+                                 "ate_du": None, "ate_data": None,
+                                 "valor": val,
+                                 "texto": fmt(val) if val is not None else "—",
+                                 "var": var, "tom": tom})
             periodo = (rn.sufixo_periodo(ate)
                        if corre and ate != ate_a and grupo == "B" else "")
             c["tempo"] = tempo_do_cartao(k, real, pj, meta, ating, grupo,
