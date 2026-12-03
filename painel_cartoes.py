@@ -33,6 +33,14 @@ from pathlib import Path
 
 MESES_C = ["", "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set",
            "out", "nov", "dez"]
+
+
+def mes_txt(ano, mes):
+    """O rotulo do mes na coluna MÊS dos farois ("NOV/26")."""
+    import relatorios_nucleo as rn                      # noqa: PLC0415
+    return rn.rotulo_mes(f"{ano}-{mes:02d}")
+
+
 MESES_L = ["", "janeiro", "fevereiro", "março", "abril", "maio", "junho",
            "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 DIST = (1, 2, 4)                    # os meses de comparacao: -1, -2 e -4
