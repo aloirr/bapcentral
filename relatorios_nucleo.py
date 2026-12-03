@@ -20235,12 +20235,12 @@ def serie_painel_crua(ctx, de, ate, ate_b=None, ano=None, mes=None) -> dict:
     # A Rota fornece os codigos de cliente em memoria. pseudonimizar_serie
     # os substitui por inteiros sorteados no espaco "vis" antes do envio.
     inicio_visitas = date(2026, 8, 27)         # mesmo piso do Painel (Espelho)
+    ate_vis = max(ate, ate_b) if ate_b else ate
     acc_vis, vis_ids = defaultdict(int), set()
     dias_vis, dias_visc = [], []
     visitas_ok = False
     try:
         import visitas_nucleo as vn                     # noqa: PLC0415
-        ate_vis = max(ate, ate_b) if ate_b else ate
         de_vis_lim = max(de, inicio_visitas)
         if de_vis_lim <= ate_vis and de_vis_lim < ctx.hoje:
             regs = [r for r in vn.registros(ctx.raiz)
@@ -20402,7 +20402,7 @@ def serie_painel_crua(ctx, de, ate, ate_b=None, ano=None, mes=None) -> dict:
              "versao_serie": SERIE_VERSAO,
              "ano": ano if ano is not None else ate.year,
              "mes": mes if mes is not None else ate.month,
-             "de": de.isoformat(), "ate": ate.isoformat(),
+             "de": de.isoformat(), "ate": ate_vis.isoformat(),
              "ate_b": (ate_b or (ate - timedelta(days=1))).isoformat(),
              "ufs": ufs, "indicadores": ind}
     for k, ind_ in ind.items():                 # o grupo vem de uma fonte so
@@ -20420,7 +20420,9 @@ def corpo_mes_historico(corpo, ano, mes, montado_em) -> dict:
     """§10.14.11 (puro): o corpo de um mes fechado do historico = o mesmo
     corpo do `mes_anterior` (abas, paineis, avisos, supervisores,
     por_supervisor) com ano, mes, fechado, rotulo, montado_em e titulo.
-    Sem projecao nos cartoes, sem `mes_anterior` nem `historico_meses`."""
+    `corpo` deve ser o bloco web JA filtrado por `bloco_mes_anterior_web`/
+    `selecionar_abas_web`/`selecionar_paineis_web` (nunca `montar("vc_painel")`
+    cru). Sem projecao nos cartoes, sem `mes_anterior` nem `historico_meses`."""
     rotulo = f"{MESES_CURTOS[mes]}/{ano}"
     saida = {"titulo": f"Painel Executivo · {rotulo}", "ano": ano,
              "mes": mes, "fechado": True, "rotulo": rotulo,

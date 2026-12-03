@@ -1069,13 +1069,14 @@ def topo_tempo(ctx, ano, mes, ndp, ndp_a, ndm, ate, ate_a, calendario):
     rn = _rn()
     prim = rn.primeira_nota_do_mes(ctx.tabela["itens"], ano, mes)
     de = date(*pcx._mes_ant(ano, mes, MESES_HISTORICO), 1)
+    ate_serie = max(ate_a, ate) if ate else ate_a
     return {"versao_tempo": 1, "hoje": ctx.hoje.isoformat(),
             "dados_ate_a": ate_a.isoformat(), "dados_ate_b": ate.isoformat(),
             "du": {"mes": ndm, "passados_a": ndp_a, "fechados_b": ndp},
             "primeira_nota_do_mes": prim.isoformat() if prim else None,
             "calendario": calendario,
             "intervalo": {"meses_max": 12, "de": de.isoformat(),
-                          "ate": ate_a.isoformat()}}
+                          "ate": ate_serie.isoformat()}}
 
 
 def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
@@ -1085,10 +1086,13 @@ def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
     valor, legenda, aneis nem faixa."""
     rn = _rn()
     ano, mes = at
-    meses_cal = sorted({pcx._mes_ant(ano, mes, i)
-                        for i in range(MESES_HISTORICO, -1, -1)}
-                       | set(comp_m))
+    meses_cal = [pcx._mes_ant(ano, mes, i)
+                 for i in range(MESES_HISTORICO, -1, -1)]
     calendario = rn.calendario_planner(ctx.raiz, meses_cal)
+    extras_cal = [m for m in comp_m if m not in meses_cal]
+    cal_comp = dict(calendario)
+    if extras_cal:
+        cal_comp.update(rn.calendario_planner(ctx.raiz, extras_cal))
     de = date(*pcx._mes_ant(ano, mes, MESES_HISTORICO), 1)
     # a serie nao depende do recorte (UF, supervisor): uma por rodada
     itens_ = ctx.tabela["itens"]
@@ -1133,7 +1137,7 @@ def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
             if corre and ind and ind["tipo"] in _TIPOS_VOLUME:
                 comp = comparativo_ate_du(
                     serie, chave_s, real, comp_m, rot,
-                    du_c, calendario, fmt,
+                    du_c, cal_comp, fmt,
                     lambda a, b, k=k: _var_tempo(k, a, b))
             else:                        # fechado, razao, por_du ou sem_intervalo
                 comp = []
