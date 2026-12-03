@@ -84,11 +84,13 @@ ROTULO_PER_ANT = "per. ant."
 REGRA_COMPARATIVO = "Mês atual: comparativo até o mesmo DU (com hoje; visitas e clientes sem hoje)."
 # FT6 (RN-GER-021, item 7a): os cabeçalhos das tabelas de Faturamento e Volume. Mês atual: "REALIZADO" e "PROJEÇÃO DO MÊS";
 # nos outros períodos (mês anterior, mês escolhido): só "REALIZADO", nunca "REAL". Voltar ao que o PC manda = esvaziar as constantes.
-ROTULOS_TABELA_MES_ATUAL = {"REAL": "REALIZADO", "PROJEÇÃO": "PROJEÇÃO DO MÊS"}
-ROTULOS_TABELA_OUTROS = {"REAL": "REALIZADO"}
+ROTULO_TAB_REALIZADO = "REALIZADO"
+ROTULO_TAB_PROJECAO = "PROJEÇÃO DO MÊS"
+ROTULOS_TABELA_MES_ATUAL = {"REAL": ROTULO_TAB_REALIZADO, "PROJEÇÃO": ROTULO_TAB_PROJECAO}
+ROTULOS_TABELA_OUTROS = {"REAL": ROTULO_TAB_REALIZADO}
 # A tabela do Volume do PC tem as colunas VOLUME e PROJEÇÃO (em unidades; `relatorios_nucleo.py` cols_vol): mesma troca de rótulos
-ROTULOS_TABELA_VOLUME_MES_ATUAL = {"VOLUME": "REALIZADO", "PROJEÇÃO": "PROJEÇÃO DO MÊS"}
-ROTULOS_TABELA_VOLUME_OUTROS = {"VOLUME": "REALIZADO"}
+ROTULOS_TABELA_VOLUME_MES_ATUAL = {"VOLUME": ROTULO_TAB_REALIZADO, "PROJEÇÃO": ROTULO_TAB_PROJECAO}
+ROTULOS_TABELA_VOLUME_OUTROS = {"VOLUME": ROTULO_TAB_REALIZADO}
 PAINEIS_ROTULOS_TABELA = ("faturamento", "volume")
 
 
@@ -108,8 +110,8 @@ def rotular_tabelas(tela_f: dict | None, mes_atual: bool = True, aba: str = "fat
 # FT6 (RN-GER-021, 7a): o cabeçalho das abas Faturamento e Volume. A web só troca os RÓTULOS dos cartões que o PC manda; nenhum
 # número é inventado nem recalculado (o "Real" e a "Projeção" do Faturamento e o "Volume" e a "Projeção" do Volume vêm do PC).
 # aba -> {rótulo do PC (começo): rótulo da tela}. No mês atual: REALIZADO e PROJEÇÃO DO MÊS; nos outros períodos só REALIZADO.
-ROTULOS_CABECALHO = {"faturamento": {"Real": "REALIZADO", "Projeção": "PROJEÇÃO DO MÊS"},
-                     "volume": {"Volume": "REALIZADO", "Projeção": "PROJEÇÃO DO MÊS"}}
+ROTULOS_CABECALHO = {"faturamento": {"Real": ROTULO_TAB_REALIZADO, "Projeção": ROTULO_TAB_PROJECAO},
+                     "volume": {"Volume": ROTULO_TAB_REALIZADO, "Projeção": ROTULO_TAB_PROJECAO}}
 ROTULO_PROJECAO_PC = "Projeção"
 
 

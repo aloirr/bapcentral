@@ -194,7 +194,7 @@ def inicio_sem_dados(serie: dict, chave: str, ini: date) -> bool:
     pendentes, vistos = [chave], set()
     while pendentes:
         atual = pendentes.pop()
-        if atual in vistos:
+        if not isinstance(atual, str) or atual in vistos:
             continue
         vistos.add(atual)
         ind = indicadores.get(atual) or {}
@@ -207,11 +207,15 @@ def inicio_sem_dados(serie: dict, chave: str, ini: date) -> bool:
     return False
 
 
-def agregar(serie: dict, chave: str, ini: date, fim: date, uf: str | None = None, calendario: dict | None = None):
+def agregar(serie: dict, chave: str, ini: date, fim: date, uf: str | None = None,
+            calendario: dict | None = None, _vistos: frozenset[str] = frozenset()):
     """O valor do indicador `chave` em [ini, fim] (`uf=None` = BAP inteira, todas as linhas). None = "—"."""
+    if not isinstance(chave, str) or chave in _vistos:
+        return None
     ind = (serie.get("indicadores") or {}).get(chave)
     if not isinstance(ind, dict):
         return None
+    vistos = _vistos | {chave}
     tipo = ind.get("tipo")
     serie_de = serie.get("de")
     if serie_de and ini < date.fromisoformat(serie_de):
@@ -236,11 +240,17 @@ def agregar(serie: dict, chave: str, ini: date, fim: date, uf: str | None = None
     if tipo == "distintos":
         return len({ln[2] for ln in _linhas(serie, ind, ini, fim, uf)})
     if tipo == "divisao":
-        n = agregar(serie, ind.get("num"), ini, fim, uf, calendario)
-        d = agregar(serie, ind.get("den"), ini, fim, uf, calendario)
+        num_ch, den_ch = ind.get("num"), ind.get("den")
+        if not isinstance(num_ch, str) or not isinstance(den_ch, str):
+            return None
+        n = agregar(serie, num_ch, ini, fim, uf, calendario, vistos)
+        d = agregar(serie, den_ch, ini, fim, uf, calendario, vistos)
         return None if n is None or not d else n / d
     if tipo == "por_du":
-        base = agregar(serie, ind.get("base"), ini, fim, uf, calendario)
+        base_ch = ind.get("base")
+        if not isinstance(base_ch, str):
+            return None
+        base = agregar(serie, base_ch, ini, fim, uf, calendario, vistos)
         if base is None or calendario is None:
             return None
         try:

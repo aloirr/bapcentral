@@ -336,6 +336,11 @@ def criar_app() -> FastAPI:
         uf = (uf or "").upper()
         return uf if re.fullmatch(r"[A-Z]{2}", uf) else ""
 
+    def rot_curto(r) -> str:
+        """"NOV/2026" -> "Nov/26"; vazio se o rótulo não tem a forma do contrato."""
+        r = str(r or "")
+        return f"{r[:1]}{r[1:3].lower()}/{r[-2:]}" if len(r) == 8 and r[3] == "/" else ""
+
     def visao_painel(rel0, sup: str, mes: str, hist: dict | None = None):
         """O supervisor vem pelo ÍNDICE na lista `supervisores` (o nome não vai à URL: contrato §10.14.4). Só os 6 painéis de
         `PAINEIS_SUP` seguem o supervisor; as abas RRM e os painéis so_bap ficam da BAP inteira."""
@@ -360,17 +365,8 @@ def criar_app() -> FastAPI:
                     ps[k] = {**miolo, "kpis": [{"rotulo": q.get("rotulo", ""), "valor": "—", "cor": "neutro"}
                                                for q in ps[k].get("kpis") or []], "painel": {"blocos": []}, "avisos": [SEM_DADO_SUPERVISOR]}
             vis = {**base, "paineis": ps}
-        def curto(r):                                    # "NOV/2026" -> "Nov/26" (o `rotulo` vem do robô, contrato §10.14.1)
-            r = str(r or "")
-            return f"{r[:1]}{r[1:3].lower()}/{r[-2:]}" if len(r) == 8 and r[3] == "/" else ""
         quando_ma = fmt_manaus(ma.get("montado_em")) if ma and fechado and ma.get("montado_em") else ""      # "DD/MM/AAAA HH:MM"
-        def indice_em(lista, nome):
-            return str(lista.index(nome)) if nome and nome in lista else ""
-        sups_atual = [str(x) for x in (rel.get("supervisores") or [])]
-        sups_ant = [str(x) for x in ((ma or {}).get("supervisores") or [])]
-        info = {"sup_i_atual": indice_em(sups_atual, sup_nome), "sup_i_ant": indice_em(sups_ant, sup_nome), "sups": sups, "sup": sup_nome, "sup_i": sup_i, "mes": "ant" if fechado else "", "fechado": fechado,
-                "tem_mes": bool(ma), "mes_ant_rot": curto((ma or {}).get("rotulo")) or "Mês anterior",
-                "mes_atual_rot": curto(rel.get("rotulo")) or "Mês atual",
+        info = {"sups": sups, "sup": sup_nome, "sup_i": sup_i, "mes": "ant" if fechado else "", "fechado": fechado,
                 "rotulo": str(rel.get("rotulo") or "Mês atual"), "rotulo_ant": str((ma or {}).get("rotulo") or ""),
                 "montado_iso": (ma.get("montado_em") if ma and fechado else ""),
                 "aviso_hora": (exportar.AVISO_MES_ANTERIOR_HORA.format(dia=quando_ma[:5], hora=quando_ma[-5:].replace(":", "h")) if quando_ma else ""),
@@ -384,13 +380,6 @@ def criar_app() -> FastAPI:
     # como na T-0039), `periodo=atual` (escolha explícita), `periodo=mes&m=AAAA-MM` e `periodo=intervalo&de=..&ate=..`.
     MESES_NOME = ("Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro",
                   "Novembro", "Dezembro")
-
-    def rot_curto(r, minusculo=False) -> str:
-        """"NOV/2026" -> "Nov/26" (ou "nov/26"); vazio se o rótulo não tem a forma do contrato."""
-        r = str(r or "")
-        if not (len(r) == 8 and r[3] == "/"):
-            return ""
-        return f"{r[:3].lower() if minusculo else r[:1] + r[1:3].lower()}/{r[-2:]}"
 
     def pedido_de(request: Request) -> dict:
         qp = request.query_params
@@ -408,7 +397,7 @@ def criar_app() -> FastAPI:
         p = {"modo": "atual", "pq": {}, "hist": None, "avisos": [], "sem_nota": "", "du": "", "ini": None, "fim": None, "serie": None,
              "tempo": tempo, "item": None}
         pedido = q["periodo"] or ("ant" if q["mes"] == "ant" else "")
-        if pedido == "mes" and not q["m"] and q["aa"] and q["mm"].isdigit():
+        if pedido == "mes" and not q["m"] and q["aa"] and q["mm"].isascii() and q["mm"].isdigit():
             q["m"] = f"{q['aa']}-{int(q['mm']):02d}"
         if not pedido:
             if tempo and ma and tempo.get("primeira_nota_do_mes") is None:          # FT1: até a 1ª nota, abre no mês anterior
@@ -548,7 +537,8 @@ def criar_app() -> FastAPI:
                 pac = pacotes.mes_do_pacote(rel0 or {})
                 vi["link_mes"] = ({"periodo": "atual", "de": "", "ate": ""} if pac == (fim.year, fim.month)
                                   else {"periodo": "mes", "m": f"{fim.year}-{fim.month:02d}", "de": "", "ate": ""})
-            return pagina(request, "painel.html", vi=vi, purl=purl, exportar_url="/painel/exportar?" + ex, **kw)
+            return pagina(request, "painel.html", vi=vi, purl=purl,
+                          exportar_url="" if kw.get("so_rrm") else "/painel/exportar?" + ex, **kw)
         abas = render.localizar_abas(rel) if rel else []
         paineis = render.localizar_paineis(rel) if rel else []     # T-0022: as outras 9 abas do PC
         if not abas and not paineis:

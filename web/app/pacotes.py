@@ -23,7 +23,7 @@ from .arquivos import GzipGrande, GzipInvalido, descomprimir_com_teto, gravar_by
 FAROIS = tuple(render.FAROIS)                   # T-0017: forma "farol"
 ACEITOS = ("vc_painel",) + FAROIS
 RID_SERIE = "vc_painel_serie"                  # T-0069 (contrato §10.14.10/11): faróis auxiliares do Painel, fora do menu
-RE_MES_RID = re.compile(r"^vc_painel_mes_(\d{4})_(\d{2})$")
+RE_MES_RID = re.compile(r"^vc_painel_mes_(\d{4})_(0[1-9]|1[0-2])$")
 
 
 def aceito(rid) -> bool:
@@ -475,8 +475,9 @@ def validar_relatorio(k, r) -> list[str]:
     if k == RID_SERIE:
         erro = validar_serie(r)
         return [f"{k}: {erro}"] if erro else []
-    if RE_MES_RID.fullmatch(k):
-        erro = validar_mes_historico(r, int(k[-7:-3]), int(k[-2:]))
+    m_mes = RE_MES_RID.fullmatch(k) if isinstance(k, str) else None
+    if m_mes:
+        erro = validar_mes_historico(r, int(m_mes.group(1)), int(m_mes.group(2)))
         return [f"{k}: {erro}"] if erro else []
     if k in FAROIS:
         return validar_farol(k, r)
@@ -574,7 +575,8 @@ def _supervisores_limpos(bloco: dict) -> bool:
 
 def _mes_anterior_erro(ma, esperado: tuple[int, int] | None) -> str | None:
     """Só o `mes_anterior` (o resto do `vc_painel` fica). Validado por `abas` e `paineis`, como o `vc_painel`, sem exigir `titulo`."""
-    if not isinstance(ma, dict) or esperado is None:
+    if not isinstance(ma, dict) or not isinstance(esperado, tuple) or len(esperado) != 2 \
+            or not _int(esperado[0], 2000, 2100) or not _int(esperado[1], 1, 12):
         return "inválido"
     if ma.get("fechado") is not True or "mes_anterior" in ma:
         return "inválido"
@@ -582,12 +584,8 @@ def _mes_anterior_erro(ma, esperado: tuple[int, int] | None) -> str | None:
         return "fora do mês anterior"
     if ma.get("rotulo") != f"{MESES_CURTOS[esperado[1] - 1]}/{esperado[0]}":
         return "rótulo inválido"
-    try:
-        quando = datetime.fromisoformat(str(ma.get("montado_em")))
-    except (TypeError, ValueError):
+    if not _montado_ok(ma.get("montado_em")):
         return "montado_em inválido"
-    if quando.utcoffset() != timedelta(hours=-4):                  # hora de Manaus, com o fuso (−04:00)
-        return "montado_em sem o fuso de Manaus"
     if _chave_proibida({k: v for k, v in ma.items() if k not in ("abas", "paineis", "por_supervisor")}):
         return "chave não aceita"
     erros = _abas_erros("mes_anterior", ma.get("abas"))
@@ -613,7 +611,6 @@ RE_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 RE_MES_CAL = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 RE_IND = re.compile(r"^(res|prod|du)\.[a-z0-9_]{1,30}$")
 SERIE_INDICADORES_MAX, SERIE_LINHAS_MAX, SERIE_DIAS_MAX, ID_MAX = 60, 400_000, 450, 10_000_000
-FORMATOS_SERIE = ("moeda_compacta", "moeda", "inteiro", "decimal1", "decimal2", "pct0", "pct1", "horas", "minutos")
 _LARG_LINHA = {"soma": 3, "razao": 4, "distintos_positivos": 4, "distintos": 3}
 
 
@@ -646,6 +643,8 @@ def validar_tempo_cartao(t, fechado: bool) -> str | None:
     """§10.14.8 + §10.14.14. Devolve o motivo do erro (sem dado pessoal) ou None."""
     if not isinstance(t, dict):
         return "inválido"
+    if _chave_proibida(t):
+        return "chave proibida"
     if not isinstance(t.get("titulo"), str) or not _valor_ok(t.get("realizado")):
         return "sem realizado"
     if not _valor_ok(t.get("projecao"), True) or not _valor_ok(t.get("meta"), True):
@@ -718,6 +717,8 @@ def validar_tempo_topo(t) -> str | None:
     """§10.14.9 + §10.14.14. A conta de DU do calendário tem de bater (seg a sex menos os feriados)."""
     if not isinstance(t, dict) or not _int(t.get("versao_tempo"), 1, 1000):
         return "inválido"
+    if _chave_proibida(t):
+        return "chave proibida"
     if t["versao_tempo"] > VERSAO_TEMPO:
         return "versão"
     if _data(t.get("hoje")) is None or _data(t.get("dados_ate_a")) is None or _data(t.get("dados_ate_b")) is None:
@@ -833,7 +834,9 @@ def validar_serie(s) -> str | None:
     """§10.14.10: a série diária. Qualquer erro recusa a série inteira. Só números nas `linhas`; nunca texto."""
     if not isinstance(s, dict) or not isinstance(s.get("titulo"), str):
         return "titulo ausente"
-    if not _int(s.get("versao_serie"), 1, 1000) or s["versao_serie"] > 1:
+    if _chave_proibida(s):
+        return "chave proibida"
+    if not _int(s.get("versao_serie"), 1, 1000) or s["versao_serie"] > intervalo.VERSAO_SERIE:
         return "versão da série"
     de, ate, ate_b = _data(s.get("de")), _data(s.get("ate")), _data(s.get("ate_b"))
     if None in (de, ate, ate_b) or not _int(s.get("ano"), 2000, 2100) or not _int(s.get("mes"), 1, 12):
@@ -853,8 +856,7 @@ def validar_serie(s) -> str | None:
         tipo = ind.get("tipo")
         if tipo == "sem_intervalo":
             continue
-        if tipo not in ("soma", "razao", "distintos_positivos", "distintos", "divisao", "por_du") \
-                or ind.get("grupo") not in ("A", "B") or ind.get("formato") not in FORMATOS_SERIE:
+        if tipo not in intervalo.TIPOS or ind.get("grupo") not in ("A", "B") or ind.get("formato") not in intervalo.FORMATOS:
             return "tipo, grupo ou formato"
         if ind.get("de") is not None and _data(ind["de"]) is None:
             return "de do indicador"
@@ -862,7 +864,7 @@ def validar_serie(s) -> str | None:
             return "bom"
         if tipo in ("divisao", "por_du"):
             for ref in ((ind.get("num"), ind.get("den")) if tipo == "divisao" else (ind.get("base"),)):
-                if ref not in inds:
+                if not isinstance(ref, str) or ref not in inds:
                     return "referência"
             continue
         if tipo == "razao" and ind.get("escala") is not None and not _num(ind["escala"]):
@@ -880,6 +882,25 @@ def validar_serie(s) -> str | None:
                 return "dia ou uf"
             if tipo in ("distintos_positivos", "distintos") and not _int(ln[2], 1, ID_MAX):
                 return "id"
+    estado: dict[str, int] = {}
+
+    def _tem_ciclo(nome: str) -> bool:
+        st = estado.get(nome, 0)
+        if st == 1:
+            return True
+        if st == 2:
+            return False
+        estado[nome] = 1
+        ind_ = inds.get(nome) or {}
+        t_ = ind_.get("tipo")
+        refs = (ind_.get("num"), ind_.get("den")) if t_ == "divisao" else ((ind_.get("base"),) if t_ == "por_du" else ())
+        if any(isinstance(r, str) and _tem_ciclo(r) for r in refs):
+            return True
+        estado[nome] = 2
+        return False
+
+    if any(_tem_ciclo(k) for k in inds):
+        return "ciclo"
     return None
 
 
@@ -915,7 +936,9 @@ def limpar_painel(rel: dict) -> list[str]:
                     ma["avisos"] = [*anteriores, AVISO_SUPERVISOR_RECUSADO]
                 log_.append("mes_anterior: supervisor tirado")
             if _tempo_cartoes_limpos(ma, True):
-                avisos.append(AVISO_TEMPO_RECUSADO)
+                anteriores = ma.get("avisos") or []
+                if AVISO_TEMPO_RECUSADO not in anteriores:
+                    ma["avisos"] = [*anteriores, AVISO_TEMPO_RECUSADO]
                 log_.append("mes_anterior: tempo dos cartões tirado")
     if avisos:
         rel["avisos"] = [*(rel.get("avisos") or []), *dict.fromkeys(avisos)]

@@ -18,7 +18,7 @@
       {# T-0052: todo cartão tem a mesma estrutura: título, valor, legenda (linha sempre reservada), faixa e gráfico #}
       <div class="rc-valor"{% if c.aviso_valor %} title="{{ c.aviso_valor }}"{% endif %}>{{ c.valor }}</div>
       {# T-0069: realizado como número; "Projeção do mês" só no mês atual; "per. ant." no intervalo #}
-      <div class="rc-leg"{% if c.legenda %} title="{{ c.legenda }}"{% endif %}>{% if c.proj %}{{ c.real_rot }}<span class="rc-proj">{{ c.proj_rot }} <b>{{ c.proj }}</b></span>{% elif c.per_ant %}<span class="fr">{{ c.per_ant.rot }}</span> <b class="t-{{ c.per_ant.tom or 'neutro' }}">{{ c.per_ant.var }}</b> {{ c.per_ant.real }}{% else %}{{ c.legenda }}{% endif %}</div>
+      <div class="rc-leg"{% if c.legenda %} title="{{ c.legenda }}"{% endif %}>{% if c.proj %}{{ c.real_rot }}<span class="rc-proj">{{ c.proj_rot }} <b>{{ c.proj }}</b></span>{% elif c.per_ant %}<span class="fr">{{ c.per_ant.rot }}</span> <b class="t-{{ c.per_ant.tom or 'neutro' }}">{{ c.per_ant.var }}</b> {{ c.per_ant.real }}{% if c.legenda %}<span class="rc-proj">{{ c.legenda }}</span>{% endif %}{% else %}{{ c.legenda }}{% endif %}</div>
     </div>
     {% if c.aneis %}
     <div class="rc-aneis">

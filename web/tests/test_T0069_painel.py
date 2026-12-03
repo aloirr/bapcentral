@@ -69,7 +69,8 @@ def test_T0069_projecao_em_mes_fechado_recusa_o_tempo_do_mes_anterior(admin, amb
     assert postar(admin, p).status_code == 200
     rel = guardado(amb)["relatorios"]["vc_painel"]
     assert "tempo" not in rel["mes_anterior"]["abas"]["resultado"]["painel"]["blocos"][0]["dados"]["res"][0]
-    assert pacotes.AVISO_TEMPO_RECUSADO in rel["avisos"]
+    assert pacotes.AVISO_TEMPO_RECUSADO in rel["mes_anterior"]["avisos"]
+    assert pacotes.AVISO_TEMPO_RECUSADO not in (rel.get("avisos") or [])
 
 
 @pytest.mark.parametrize("mexe", [
@@ -708,4 +709,57 @@ def test_T0069_agregar_antes_do_inicio_da_serie_retorna_none():
     assert antes < date.fromisoformat(s["de"])
     for chave in ("res.fat", "res.pos", "prod.visitados", "res.ticket", "du.fat"):
         assert intervalo.agregar(s, chave, antes, fim, None, cal) is None
+
+
+def test_T0069_rid_mes_fora_de_1_a_12_recusado_sem_500():
+    assert not pacotes.aceito("vc_painel_mes_2026_00")
+    assert not pacotes.aceito("vc_painel_mes_2026_13")
+    assert pacotes.validar_relatorio("vc_painel_mes_2026_13", {}) == ["relatório não aceito: vc_painel_mes_2026_13"]
+    assert pacotes._mes_anterior_erro({"fechado": True}, (2026, 13)) == "inválido"  # noqa: SLF001
+
+
+def test_T0069_serie_ref_nao_str_e_ciclo_recusados_sem_500():
+    cal = pacote69()["relatorios"]["vc_painel"]["tempo"]["calendario"]
+    s_ref = serie()
+    s_ref["indicadores"]["res.ticket"]["num"] = ["res.fat"]
+    assert pacotes.validar_serie(s_ref) == "referência"
+    assert intervalo.agregar(s_ref, "res.ticket", date(2026, 11, 1), date(2026, 11, 27), None, cal) is None
+
+    s_ciclo = serie()
+    s_ciclo["indicadores"]["res.a"] = {"titulo": "A", "tipo": "divisao", "num": "res.b", "den": "res.b", "grupo": "A", "formato": "moeda"}
+    s_ciclo["indicadores"]["res.b"] = {"titulo": "B", "tipo": "por_du", "base": "res.a", "grupo": "A", "formato": "moeda"}
+    assert pacotes.validar_serie(s_ciclo) == "ciclo"
+    assert intervalo.agregar(s_ciclo, "res.a", date(2026, 11, 1), date(2026, 11, 27), None, cal) is None
+
+
+def test_T0069_chaves_proibidas_recusadas_em_tempo_e_serie():
+    p = pacote69()
+    cartao_t = deepcopy(_rel(p)["abas"]["resultado"]["painel"]["blocos"][0]["dados"]["res"][0]["tempo"])
+    cartao_t["_priv"] = 1
+    assert pacotes.validar_tempo_cartao(cartao_t, False) == "chave proibida"
+    topo_t = deepcopy(_rel(p)["tempo"])
+    topo_t["edicao"] = {}
+    assert pacotes.validar_tempo_topo(topo_t) == "chave proibida"
+    s = serie()
+    s["indicadores"]["res.fat"]["tabelas"] = []
+    assert pacotes.validar_serie(s) == "chave proibida"
+
+
+def test_T0069_parametro_mm_unicode_nao_da_500(com_tempo):
+    r = com_tempo.get("/painel?periodo=mes&aa=2026&mm=%C2%B2")
+    assert r.status_code == 200
+
+
+def test_T0069_grupo_b_no_intervalo_mostra_ate_dd_mm_visivel(com_tempo):
+    h = com_tempo.get("/painel?aba=produtividade&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+    cartao = next(c for c in re.findall(r'<article class="rc[^"]*">.*?</article>', h, re.S)
+                  if 'class="rc-rot">VISITAS</div>' in c)
+    leg_html = re.search(r'<div class="rc-leg"[^>]*>(.*?)</div>', cartao, re.S).group(1)
+    assert "per. ant." in leg_html and "até 26/11" in leg_html
+
+
+def test_T0069_intervalo_so_rrm_oculta_exportar_excel(com_tempo):
+    h = com_tempo.get("/painel?aba=faturamento&periodo=intervalo&de=2026-10-15&ate=2026-11-27").text
+    assert "Exportar Excel" not in h and "/painel/exportar" not in h
+
 
