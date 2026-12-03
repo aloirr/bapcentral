@@ -24,6 +24,8 @@ REGRAS (03/10/2026):
 """
 from __future__ import annotations
 
+import copy
+import json
 import math
 import re
 from collections import Counter, defaultdict
@@ -2830,7 +2832,7 @@ SUFIXO_PERIODO = " · até {:%d/%m}"
 GRUPO_B_CARTOES = frozenset({
     "visitas", "conv_visitados", "primeira_visita", "aderencia", "jornada",
     "pecas", "cad", "vis", "convv", "prim", "fora", "jorn", "ini", "ult",
-    "alm", "tma", "tmd", "ader"})
+    "alm", "tma", "tmd", "ader", "visitados"})
 
 
 def sufixo_periodo(d) -> str:
@@ -8998,6 +9000,12 @@ def _mom(vals):
                      for a, b in zip(vals, vals[1:])]
 
 
+def _periodo_corrente(hoje, ano, mes) -> bool:
+    """T-0069: so o mes (ou o ano) que esta correndo tem projecao; o mes
+    fechado (anterior, historico) mostra so o realizado."""
+    return ano == hoje.year and (not mes or mes == hoje.month)
+
+
 def painel_executivo(ctx):
     """
     PAINEL EXECUTIVO (reuniao), desenhado no Claude Design: cartoes (meta,
@@ -9339,7 +9347,9 @@ def painel_executivo(ctx):
     rot_m = [MESES_CURTOS[int(m[5:])] for m in meses]
     proj_m = [l[9] for l in lm]
     claro = "#A9DBA9"
-    g_fat = {"titulo": f"Faturamento projetado · {ano}", "rotulos": rot_m,
+    g_fat = {"titulo": (f"Faturamento projetado · {ano}"
+                        if _periodo_corrente(hoje, ano, mes)
+                        else f"Faturamento · {ano}"), "rotulos": rot_m,
              "series": [{"nome": "R$", "cor": VERDE, "valores": proj_m,
                          "cores": [claro if m == corre and f_corre > 1
                                    else VERDE for m in meses]}],
@@ -9881,7 +9891,9 @@ def _abas_do_painel(ctx, r, d):
                    + pm[m]["vol_ped"]) if m == corre else pm[m]["vol"]
                   for m in meses]
     _ = vol_m
-    g_vol = {"titulo": f"Volume (unidades, projetado) · {ano}",
+    g_vol = {"titulo": (f"Volume (unidades, projetado) · {ano}"
+                        if _periodo_corrente(hoje, ano, mes)
+                        else f"Volume (unidades) · {ano}"),
              "rotulos": rot_m,
              "series": [{"nome": "unidades", "cor": VERDE,
                          "valores": vol_m_proj,
@@ -10254,6 +10266,12 @@ def _abas_do_painel(ctx, r, d):
                 dc = pcx.calcular(ctx, ano, mes, dd,
                                   dist=pcx.dist_rrm(mes))
                 dr = prm.calcular(ctx, ano, mes, dd, dc)
+                # T-0069: o tempo do topo e a serie (chave interna `_`,
+                # que o robo tira antes do envio)
+                if dr.get("_topo_tempo"):
+                    r["tempo"] = dr.pop("_topo_tempo")
+                if dr.get("_serie"):
+                    r["_serie_painel"] = dr.pop("_serie")
                 for i_, (vis_, tit_) in enumerate(prm.VISOES):
                     paineis.insert(i_, {
                         "titulo": tit_, "kpis": [],
@@ -19965,3 +19983,462 @@ def montar(rid: str, raiz, hoje=None, log=None, params=None,
         return detalhe_pedido(ctx, v("filial"), v("pedido"), v("nf"))
     rel["detalhe_pedido"] = detalhe
     return rel
+
+
+# ---- T-0069 (RN-GER-021): filtro de tempo do Painel Executivo -------------
+# Funcoes puras: calendario, DU do intervalo, serie diaria somavel,
+# soma de referencia e FT1. Contrato: relatorio.md §10.14.8 a §10.14.12.
+SERIE_VERSAO = 1
+
+
+def primeira_nota_do_mes(itens, ano, mes):
+    """FT1: a data da 1a nota de VENDA (VND, conta valida) do mes, ou None."""
+    ds = [it["dt_nf"] for it in itens
+          if it.get("dt_nf") and it.get("tipo") == "VND"
+          and it["dt_nf"].year == ano and it["dt_nf"].month == mes
+          and _conta_valida(it)]
+    return min(ds) if ds else None
+
+
+def _eh_du(d, feriados) -> bool:
+    return d.weekday() < 5 and d not in feriados
+
+
+def _feriados_do_dia(calendario, d) -> set:
+    item = (calendario or {}).get(f"{d.year}-{d.month:02d}")
+    if item is None:
+        raise KeyError(f"{d.year}-{d.month:02d}")
+    return {date.fromisoformat(f) if isinstance(f, str) else f
+            for f in item.get("feriados") or []}
+
+
+def du_do_mes(ano, mes, feriados=()) -> int:
+    """DU do mes: seg a sex menos os feriados (RN-GER-007)."""
+    return bd.dias_uteis_entre(date(ano, mes, 1) - timedelta(days=1),
+                               _fim_do_mes(ano, mes), set(feriados))
+
+
+def du_intervalo(ini, fim, calendario, grupo="A", ate_b=None) -> int:
+    """DU de [ini, fim] pelos feriados do Planner de cada mes (soma dos
+    trechos de cada mes, bd.dias_uteis_entre). Grupo B: o fim vira
+    min(fim, ate_b) (hoje fora, RN-GER-007). KeyError = mes sem
+    calendario."""
+    if grupo == "B" and ate_b is not None:
+        fim = min(fim, ate_b)
+    n, d = 0, ini
+    while d <= fim:
+        fim_m = min(fim, _fim_do_mes(d.year, d.month))
+        n += bd.dias_uteis_entre(d - timedelta(days=1), fim_m,
+                                 _feriados_do_dia(calendario, d))
+        d = fim_m + timedelta(days=1)
+    return n
+
+
+def data_do_du(ano, mes, n, calendario):
+    """A data do n-esimo DU do mes; o ultimo dia do mes se ele tem menos
+    (None se n <= 0)."""
+    if not n or n <= 0:
+        return None
+    fer = _feriados_do_dia(calendario, date(ano, mes, 1))
+    d, i = date(ano, mes, 1), 0
+    ultimo = d
+    while d.month == mes:
+        ultimo = d
+        if _eh_du(d, fer):
+            i += 1
+            if i == n:
+                return d
+        d += timedelta(days=1)
+    return ultimo
+
+
+def calendario_planner(raiz, meses) -> dict:
+    """{"AAAA-MM": {"du", "feriados"}} do Planner de cada mes. Mes sem
+    Planner: "planner": False e so os feriados nacionais fixos."""
+    import pastas_bap as pb                             # noqa: PLC0415
+    saida = {}
+    for ano, mes in meses:
+        chave = f"{ano}-{mes:02d}"
+        arq = pb.config_do_mes(raiz, chave)
+        tem = arq.exists()
+        fer = set()
+        if tem:
+            try:
+                cfg = json.loads(arq.read_text("utf-8"))
+                fer = {bd.data_de(f) for f in cfg.get("feriados") or []}
+                fer.discard(None)
+            except (OSError, ValueError):
+                tem = False
+        if not tem:                     # §10.14.9: os nacionais fixos
+            try:
+                import pos_venda                        # noqa: PLC0415
+                fer = set(pos_venda._feriados_padrao())  # noqa: SLF001
+            except Exception:                           # noqa: BLE001
+                fer = set()
+        fer = {f for f in fer if (f.year, f.month) == (ano, mes)}
+        item = {"du": du_do_mes(ano, mes, fer),
+                "feriados": sorted(f.isoformat() for f in fer)}
+        if not tem:
+            item["planner"] = False
+        saida[chave] = item
+    return saida
+
+
+def liquido_positivo(v) -> bool:
+    """O corte da positivacao na serie: round(v, 2) > 0 (a web espelha)."""
+    return round(v, 2) > 0
+
+
+def agregar_serie(serie, chave, ini, fim, uf=None, calendario=None):
+    """A soma de referencia dos 7 tipos da serie (§10.14.10) em [ini, fim];
+    uf None = BAP inteira. A web espelha esta funcao (teste de paridade)."""
+    ind = serie["indicadores"][chave]
+    tipo = ind["tipo"]
+    de = date.fromisoformat(serie["de"])
+    if ini < de:
+        return None
+    ind_de = ind.get("de")
+    if ind_de and ini < date.fromisoformat(ind_de):
+        return None
+    if ind.get("grupo") == "B" and serie.get("ate_b"):
+        fim = min(fim, date.fromisoformat(serie["ate_b"]))  # hoje fora
+    d0, d1 = (ini - de).days, (fim - de).days
+    ufs = serie.get("ufs") or []
+
+    def linhas():
+        for ln in ind.get("linhas") or []:
+            if not d0 <= ln[0] <= d1:
+                continue
+            if uf is not None and ufs[ln[1]] != uf:
+                continue
+            yield ln
+    if tipo == "soma":
+        return sum(ln[2] for ln in linhas())
+    if tipo == "razao":
+        den = sum(ln[3] for ln in linhas())
+        if not den:
+            return None
+        return sum(ln[2] for ln in linhas()) / den * ind.get("escala", 1)
+    if tipo == "distintos_positivos":
+        liq = defaultdict(float)
+        for ln in linhas():
+            liq[ln[2]] += ln[3]
+        return sum(1 for v in liq.values() if liquido_positivo(v))
+    if tipo == "distintos":
+        return len({ln[2] for ln in linhas()})
+    if tipo == "divisao":
+        a = agregar_serie(serie, ind["num"], ini, fim, uf, calendario)
+        b = agregar_serie(serie, ind["den"], ini, fim, uf, calendario)
+        return a / b if a is not None and b else None
+    if tipo == "por_du":
+        base = agregar_serie(serie, ind["base"], ini, fim, uf, calendario)
+        ate_b = serie.get("ate_b")
+        du = du_intervalo(ini, fim, calendario or {}, ind.get("grupo", "A"),
+                          date.fromisoformat(ate_b) if ate_b else None)
+        return base / du if base is not None and du else None
+    return None                                         # sem_intervalo
+
+
+def pseudonimizar_serie(serie, rng=None) -> dict:
+    """Troca o id de cliente e de pedido por um inteiro sorteado (1 a
+    10.000.000), um espaco para cada; a tabela de volta nao sai daqui.
+    Devolve outra serie (regra 6). Sem `rng`, usa secrets.SystemRandom()."""
+    if rng is None:
+        import secrets                                  # noqa: PLC0415
+        rng = secrets.SystemRandom()
+    saida = dict(serie)
+    saida["indicadores"] = {}
+    espacos = {"cli": {}, "ped": {}, "vis": {}}
+    usados = {"cli": set(), "ped": set(), "vis": set()}
+
+    def sortear(esp, k):
+        m = espacos[esp]
+        if k not in m:
+            while True:
+                n = rng.randint(1, 10_000_000)
+                if n not in usados[esp]:
+                    break
+            usados[esp].add(n)
+            m[k] = n
+        return m[k]
+    for chave, ind in serie["indicadores"].items():
+        ind = dict(ind)
+        esp = ind.pop("_ids", None)
+        if esp and ind.get("linhas"):
+            ind["linhas"] = [[ln[0], ln[1], sortear(esp, ln[2])] + ln[3:]
+                             for ln in ind["linhas"]]
+        saida["indicadores"][chave] = ind
+    return saida
+
+
+def serie_painel(ctx, de, ate, rng=None, ate_b=None,
+                 ano=None, mes=None) -> dict:
+    """A serie ja pseudonimizada (a unica camada: pseudonimizar_serie)."""
+    return pseudonimizar_serie(
+        serie_painel_crua(ctx, de, ate, ate_b=ate_b, ano=ano, mes=mes), rng)
+
+
+def _uf_do_supervisor(nome) -> str | None:
+    """Estado do supervisor pelo prefixo em SUPERVISOR_UF (sem import circular)."""
+    n_ = sem_acento(str(nome or "")).upper()
+    return next((u for p_, u in SUPERVISOR_UF.items() if n_.startswith(p_)),
+                None)
+
+
+def serie_painel_crua(ctx, de, ate, ate_b=None, ano=None, mes=None) -> dict:
+    """§10.14.10: devolve a serie diaria CRUA, APENAS EM MEMORIA, por estado
+    (filial da nota nos itens de venda/devolucao, sem internos e sem a conta
+    000040; estado do supervisor nas visitas). Ja inclui visitas (`prod.vis`,
+    `prod.visitados`, `du.vis`) quando disponiveis. Contem ids crus de
+    cliente/pedido e EXIGE `pseudonimizar_serie` (ou usar `serie_painel`)
+    antes de qualquer saida, cache em disco, log ou envio."""
+    ufs_base = ["AM", "MA", "PA", "RR"]
+    extras_uf = set()
+
+    def norm_uf(u):
+        u_ = str(u or "").strip().upper()
+        if re.fullmatch(r"[A-Z]{2}", u_):
+            if u_ not in ufs_base:
+                extras_uf.add(u_)
+            return u_
+        return ""
+
+    fat, pec = defaultdict(float), defaultdict(float)
+    cli, ped = defaultdict(float), defaultdict(float)
+    mk = defaultdict(lambda: [0.0, 0.0])
+    tem_custo = hasattr(ctx, "comercial")
+    for it in ctx.tabela["itens"]:
+        d = it.get("dt_nf")
+        if not d or d < de or d > ate or not _conta_valida(it):
+            continue                                    # RN-GER-005
+        v = _liquido(it)
+        if v is None:
+            continue
+        dia = (d - de).days
+        u = norm_uf(uf_da_filial(it.get("filial")))
+        fat[(dia, u)] += v
+        if it["tipo"] == "VND":
+            if tem_custo:
+                # a mesma regra do vc_markup: so a venda com custo
+                cu, su, _o = _custo_do_item(ctx, it)
+                custo = (cu + su) * (it.get("qtd") or 0)
+                if custo:
+                    mk[(dia, u)][0] += it["valor"] - custo
+                    mk[(dia, u)][1] += custo
+        if _eh_pecas(ctx, it["cod"]):
+            pec[(dia, u)] += v
+        cli[(dia, u, it["cliente"])] += v
+        if it.get("pedido"):
+            ped[(dia, u, (it.get("filial"), it["pedido"]))] += v
+
+    # grupo B: visitas e clientes visitados (Farol de Visita), sem hoje.
+    # A Rota fornece os codigos de cliente em memoria. pseudonimizar_serie
+    # os substitui por inteiros sorteados no espaco "vis" antes do envio.
+    inicio_visitas = date(2026, 8, 27)         # mesmo piso do Painel (Espelho)
+    ate_vis = max(ate, ate_b) if ate_b else ate
+    acc_vis, vis_ids = defaultdict(int), set()
+    dias_vis, dias_visc = [], []
+    visitas_ok = False
+    try:
+        import visitas_nucleo as vn                     # noqa: PLC0415
+        de_vis_lim = max(de, inicio_visitas)
+        if de_vis_lim <= ate_vis and de_vis_lim < ctx.hoje:
+            regs = [r for r in vn.registros(ctx.raiz)
+                    if de_vis_lim <= r["data"] <= ate_vis]
+            regs = com_cadastro_como_visita(ctx, regs, de_vis_lim, ate_vis)
+            clis = vn.clientes_do_espelho(ctx.raiz, de_vis_lim, ate_vis, regs)
+            linhas_vis = vn.visitas_por_dia(
+                regs, clis, de_vis_lim, ate_vis, hoje=ctx.hoje,
+                uf_do_supervisor=_uf_do_supervisor)
+            for ln in linhas_vis:
+                # estado = o do SUPERVISOR (SUPERVISOR_UF), como no RRM (§10.14.10)
+                u = norm_uf(ln["uf"])
+                k = ((ln["dia"] - de).days, u)
+                if ln["visitas"]:
+                    dias_vis.append(ln["dia"])
+                    acc_vis[k] += ln["visitas"]
+                if ln["ids"]:
+                    dias_visc.append(ln["dia"])
+                    vis_ids.update(k + (i,) for i in ln["ids"])
+            visitas_ok = bool(acc_vis)
+    except Exception:                                   # noqa: BLE001
+        acc_vis.clear()
+        vis_ids.clear()
+        visitas_ok = False                  # sem visitas: o cartao cai
+
+    # teto de 10 UFs do contrato §10.14.10 (4 base + ate 5 extras + "")
+    ufs = ufs_base + sorted(extras_uf)[:5] + [""]
+    pos_uf = {u: i for i, u in enumerate(ufs)}
+    sem_uf = pos_uf[""]
+
+    def _u(u):
+        return pos_uf.get(u, sem_uf)
+
+    def soma(m):
+        acc = defaultdict(float)
+        for (dia, u), v in m.items():
+            acc[(dia, _u(u))] += v
+        return [[k[0], k[1], round(v, 2)] for k, v in sorted(acc.items())]
+
+    def ids(m):
+        acc = defaultdict(float)
+        for (dia, u, ident), v in m.items():
+            acc[(dia, _u(u), ident)] += v
+        return [[k[0], k[1], k[2], round(v, 2)]
+                for k, v in sorted(acc.items(), key=lambda kv: kv[0][:2]
+                                   + (str(kv[0][2]),))]
+
+    def razao(m):
+        acc = defaultdict(lambda: [0.0, 0.0])
+        for (dia, u), (a, b) in m.items():
+            par = acc[(dia, _u(u))]
+            par[0] += a
+            par[1] += b
+        return [[k[0], k[1], round(a, 2), round(b, 2)]
+                for k, (a, b) in sorted(acc.items())]
+
+    def _ajustar_de_vis(d_min):
+        if d_min is None:
+            return None
+        ini_m = date(d_min.year, d_min.month, 1)
+        if d_min > ini_m:
+            cal_m = calendario_planner(ctx.raiz, [(d_min.year, d_min.month)])
+            if du_intervalo(ini_m, d_min - timedelta(days=1), cal_m) == 0:
+                d_min = ini_m
+        return d_min.isoformat() if d_min > de else None
+
+    vis_l = []
+    vis_c = []
+    de_vis = None
+    de_visc = None
+    if visitas_ok:
+        acc_i = defaultdict(int)
+        for (dia, u), v in acc_vis.items():
+            acc_i[(dia, _u(u))] += v
+        vis_l = [[k[0], k[1], v] for k, v in sorted(acc_i.items())]
+        de_vis = _ajustar_de_vis(min(dias_vis))
+    if vis_ids:
+        vis_c = [list(x) for x in sorted({(d, _u(u), i)
+                                          for d, u, i in vis_ids})]
+        de_visc = _ajustar_de_vis(min(dias_visc))
+
+    ind = {
+        "res.fat": {"titulo": "Faturamento líquido", "tipo": "soma",
+                    "grupo": None, "formato": "moeda_compacta",
+                    "linhas": soma(fat)},
+        "res.pos": {"titulo": "Positivação", "tipo": "distintos_positivos",
+                    "grupo": None, "formato": "inteiro", "_ids": "cli",
+                    "linhas": ids(cli)},
+        "res.ped": {"titulo": "Pedidos faturados",
+                    "tipo": "distintos_positivos", "grupo": None,
+                    "formato": "inteiro", "_ids": "ped",
+                    "linhas": ids(ped)},
+        "res.ticket": {"titulo": "Ticket por cliente", "tipo": "divisao",
+                       "num": "res.fat", "den": "res.pos", "grupo": None,
+                       "formato": "moeda_compacta"},
+        "res.pecas": {"titulo": "Faturamento de peças", "tipo": "soma",
+                      "grupo": None, "formato": "moeda_compacta",
+                      "linhas": soma(pec)},
+        "res.markup": {"titulo": "Markup", "tipo": "razao", "escala": 100,
+                       "grupo": None, "formato": "pct1",
+                       "linhas": razao(mk)},
+        # desconto: o Farol de Saldo usa outra base (o cartao arredonda e
+        # diverge da razao dos itens); fora do intervalo ate conciliar
+        "res.desc": {"titulo": "Desconto comercial",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "res.top30": {"titulo": "TOP 30 que comprou",
+                      "tipo": "sem_intervalo", "motivo": "ranking"},
+        "res.cad": {"titulo": "Cadastros com compra",
+                    "tipo": "sem_intervalo", "motivo": "mensal"},
+        "res.inad": {"titulo": "Inadimplência", "tipo": "sem_intervalo",
+                     "motivo": "foto"},
+        **({"prod.vis": {"titulo": "Visitas", "tipo": "soma", "grupo": None,
+                         "formato": "inteiro", "linhas": vis_l,
+                         **({"de": de_vis} if de_vis else {})}}
+           if visitas_ok else {}),
+        **({"prod.visitados": {"titulo": "Clientes visitados",
+                               "tipo": "distintos", "grupo": None,
+                               "formato": "inteiro", "_ids": "vis",
+                               "linhas": vis_c,
+                               **({"de": de_visc} if de_visc else {})}}
+           if vis_ids else {}),
+        "prod.convv": {"titulo": "% Conversão nos visitados",
+                       "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.prim": {"titulo": "% 1ª visita",
+                      "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.fora": {"titulo": "% Fora de rota",
+                      "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.jorn": {"titulo": "Jornada líquida",
+                      "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.ini": {"titulo": "1º cliente",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.ult": {"titulo": "Último cliente",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.alm": {"titulo": "Intervalo de almoço",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.tma": {"titulo": "TMA · atendimento",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "prod.tmd": {"titulo": "TMD · deslocamento",
+                     "tipo": "sem_intervalo", "motivo": "mensal"},
+        "du.fat": {"titulo": "Faturamento por DU", "tipo": "por_du",
+                   "base": "res.fat", "grupo": None,
+                   "formato": "moeda_compacta"},
+        "du.pos": {"titulo": "Positivação por DU", "tipo": "por_du",
+                   "base": "res.pos", "grupo": None, "formato": "decimal1"},
+        "du.ped": {"titulo": "Pedidos faturados por DU", "tipo": "por_du",
+                   "base": "res.ped", "grupo": None, "formato": "decimal1"},
+        **({"du.vis": {"titulo": "Visitas por DU", "tipo": "por_du",
+                       "base": "prod.vis", "grupo": None,
+                       "formato": "decimal1",
+                       **({"de": de_vis} if de_vis else {})}}
+           if visitas_ok else {}),
+        "du.pecas": {"titulo": "Faturamento de peças por DU",
+                     "tipo": "por_du", "base": "res.pecas", "grupo": None,
+                     "formato": "moeda_compacta"},
+        "du.cad": {"titulo": "Cadastros com compra por DU",
+                   "tipo": "sem_intervalo", "motivo": "mensal"},
+    }
+    serie = {"titulo": "Painel Executivo · série diária",
+             "versao_serie": SERIE_VERSAO,
+             "ano": ano if ano is not None else ate.year,
+             "mes": mes if mes is not None else ate.month,
+             "de": de.isoformat(), "ate": ate_vis.isoformat(),
+             "ate_b": (ate_b or (ate - timedelta(days=1))).isoformat(),
+             "ufs": ufs, "indicadores": ind}
+    for k, ind_ in ind.items():                 # o grupo vem de uma fonte so
+        if "grupo" in ind_:
+            ind_["grupo"] = "B" if k.split(".")[-1] in GRUPO_B_CARTOES \
+                else "A"
+    return serie
+
+
+_CHAVES_CORPO_MES = ("abas", "paineis", "avisos", "supervisores",
+                     "por_supervisor")
+
+
+def corpo_mes_historico(corpo, ano, mes, montado_em) -> dict:
+    """§10.14.11 (puro): o corpo de um mes fechado do historico = o mesmo
+    corpo do `mes_anterior` (abas, paineis, avisos, supervisores,
+    por_supervisor) com ano, mes, fechado, rotulo, montado_em e titulo.
+    `corpo` deve ser o bloco web JA filtrado por `bloco_mes_anterior_web`/
+    `selecionar_abas_web`/`selecionar_paineis_web` (nunca `montar("vc_painel")`
+    cru). Sem projecao nos cartoes, sem `mes_anterior` nem `historico_meses`."""
+    rotulo = f"{MESES_CURTOS[mes]}/{ano}"
+    saida = {"titulo": f"Painel Executivo · {rotulo}", "ano": ano,
+             "mes": mes, "fechado": True, "rotulo": rotulo,
+             "montado_em": montado_em}
+    for k in _CHAVES_CORPO_MES:
+        if k in corpo:
+            saida[k] = copy.deepcopy(corpo[k])
+
+    def sem_proj(o):
+        if isinstance(o, dict):
+            if isinstance(o.get("tempo"), dict):
+                o["tempo"]["projecao"] = None
+            for v in o.values():
+                sem_proj(v)
+        elif isinstance(o, list):
+            for v in o:
+                sem_proj(v)
+    sem_proj(saida)
+    return saida
