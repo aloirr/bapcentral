@@ -6774,6 +6774,13 @@ def _com_fuso_manaus(quando=None) -> datetime:
     return quando
 
 
+def _iso_manaus_web(quando) -> datetime:
+    """ISO (naive ou outro fuso) normalizado para Manaus (-04:00)."""
+    from datetime import timezone                       # noqa: PLC0415
+    return _com_fuso_manaus(datetime.fromisoformat(str(quando))).astimezone(
+        timezone(timedelta(hours=-4)))
+
+
 # de onde vem o "baixado em" de cada farol: (subpasta da raiz, padrao do arquivo
 # que o robo baixou do ERP; vale o de nome mais novo). Os proximos farois
 # (Pedidos, Entregas, Visita) ganham a propria fonte aqui.
@@ -6826,7 +6833,7 @@ def _baixado_em_da_base(rid: str, raiz=None, arquivo=None):
 
 
 def recortes_por_uf(cartoes, visao=None, serie=None, topo=None, ano=None,
-                    mes=None) -> dict:
+                    mes=None, raiz=None) -> dict:
     """Funcao pura (T-0014, RN-GER-006): as visoes prontas por estado, para o
     filtro da web. Nada e calculado: cada cartao da visao de um estado mostra
     a barra que o PC ja desenha para esse estado (texto e % ou variacao, com
@@ -6866,7 +6873,7 @@ def recortes_por_uf(cartoes, visao=None, serie=None, topo=None, ano=None,
                 "ajuda": c.get("ajuda") or ""}
             if visao and serie and topo and b:
                 t_uf = tempo_do_estado_web(c, uf, visao, serie, topo, ano,
-                                           mes)
+                                           mes, raiz=raiz)
                 if t_uf:
                     novo["tempo"] = t_uf
             lista.append(novo)
@@ -6874,7 +6881,7 @@ def recortes_por_uf(cartoes, visao=None, serie=None, topo=None, ano=None,
     return {"uf": por_uf}
 
 
-def selecionar_abas_web(r: dict) -> dict:
+def selecionar_abas_web(r: dict, raiz=None) -> dict:
     """Funcao pura: do vc_painel montado, so as abas resultado e produtividade
     ({"titulo", "abas": {...}, "avisos"?}). A tela RRM le so dados[visao],
     sub[visao] e como_ler; o "diretor" (dd) nao e lido por ela e fica fora."""
@@ -6908,7 +6915,8 @@ def selecionar_abas_web(r: dict) -> dict:
             # (T-0014) visoes prontas por estado (filtro da web)
             "recortes": recortes_por_uf(
                 d.get(vis), vis, (r or {}).get("_serie_painel"),
-                (r or {}).get("tempo"), d.get("ano"), d.get("mes")),
+                (r or {}).get("tempo"), d.get("ano"), d.get("mes"),
+                raiz=raiz),
         }
     for chave in _ABAS_WEB.values():
         if chave not in abas:
@@ -7424,9 +7432,21 @@ def _rotulo_mes_web(ano: int, mes: int) -> str:
     return f"{_rn.MESES_CURTOS[int(mes)]}/{int(ano)}"
 
 
-def _aviso_painel_web(aviso: str, motivo: str) -> str:
-    """Funcao pura: o aviso com o {motivo} (pacote grande | tempo | falha)."""
-    return aviso.replace("{motivo}", motivo)
+def _aviso_painel_web(aviso: str, motivo: str, lista=None) -> str:
+    """Funcao pura: o aviso com o {motivo} (pacote grande | tempo | falha)
+    e {lista} opcional."""
+    txt = aviso.replace("{motivo}", motivo)
+    return txt.replace("{lista}", lista) if lista is not None else txt
+
+
+def _gravar_json_atomico_web(arq, dado, *, ensure_ascii: bool = False,
+                              allow_nan: bool = True) -> None:
+    arq = Path(arq)
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    tmp = arq.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dado, ensure_ascii=ensure_ascii,
+                              allow_nan=allow_nan), encoding="utf-8")
+    os.replace(tmp, arq)
 
 
 def _pasta_cache_web() -> Path:
@@ -7544,7 +7564,7 @@ def bloco_por_supervisor_web(r_por_sup, grafico_com_nome=None) -> dict:
 
 def bloco_mes_anterior_web(ano: int, mes: int, r_ant, por_uf=None,
                            por_sup=None, grafico_com_nome=None,
-                           montado_em=None) -> dict:
+                           montado_em=None, raiz=None) -> dict:
     """Funcao pura (T-0039, 10.14.1): o `mes_anterior` do vc_painel do pacote.
     `ano`/`mes` = o mes ANTERIOR; `r_ant` = vc_painel montado com esse mes;
     `por_uf` = {UF: r} do mesmo mes; `por_sup` = {SUP: r} do mesmo mes.
@@ -7554,7 +7574,8 @@ def bloco_mes_anterior_web(ano: int, mes: int, r_ant, por_uf=None,
     montagem valida: {}."""
     if not isinstance(r_ant, dict) or r_ant.get("erro_montagem"):
         return {}
-    base = selecionar_abas_web(r_ant)
+    base = (selecionar_abas_web(r_ant, raiz=raiz) if raiz is not None
+            else selecionar_abas_web(r_ant))
     rotulo = _rotulo_mes_web(ano, mes)
     bloco = {"ano": int(ano), "mes": int(mes), "fechado": True,
              "rotulo": rotulo, "abas": base.get("abas") or {},
@@ -7590,11 +7611,9 @@ def _gravar_cache_mes_anterior_web(pasta, raiz, hoje, bloco: dict) -> None:
         arq = _arquivo_cache_web(pasta, raiz)
         arq.parent.mkdir(parents=True, exist_ok=True)
         _arquivar_mes_anterior_no_historico_web(pasta, raiz, bloco)
-        tmp = arq.with_suffix(".tmp")
-        tmp.write_text(json.dumps(
-            {"dia": hoje.isoformat(), "marca": _marca_cache_web(),
-             "pasta": _hash_pasta_web(raiz), "bloco": bloco}, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, arq)
+        _gravar_json_atomico_web(
+            arq, {"dia": hoje.isoformat(), "marca": _marca_cache_web(),
+                  "pasta": _hash_pasta_web(raiz), "bloco": bloco})
     except OSError as erro:
         log.warning("Pacote web: cache do mes anterior nao gravado (%s).",
                     type(erro).__name__)
@@ -7647,7 +7666,38 @@ def meses_historico_web(ano: int, mes: int) -> list:
 def _rotulo_curto_web(ano: int, mes: int) -> str:
     """Funcao pura: "jul/26" (os rotulos da lista de AVISO_HISTORICO_FORA)."""
     import relatorios_nucleo as _rn                     # noqa: PLC0415
-    return f"{_rn.MESES_CURTOS[int(mes)].lower()}/{int(ano) % 100:02d}"
+    return _rn.rotulo_mes(f"{int(ano):04d}-{int(mes):02d}").lower()
+
+
+def _consolidar_aviso_historico_web(painel: dict, novos_rots: list,
+                                    motivo: str) -> None:
+    """Garante no maximo 1 AVISO_HISTORICO_FORA em `painel["avisos"]`
+    (contrato 10.7.6), fundindo os rotulos caso ja exista um."""
+    if not novos_rots:
+        return
+    pre, mid = AVISO_HISTORICO_FORA.split("{lista}", 1)
+    mid_mot, pos = mid.split("{motivo}", 1)
+    rots, motivos, restantes = [], [], []
+    for a in painel.get("avisos") or []:
+        s = str(a)
+        if s.startswith(pre) and mid_mot in s and s.endswith(pos):
+            corpo = s[len(pre):-len(pos)]
+            lista_txt, mot_txt = corpo.split(mid_mot, 1)
+            for r in lista_txt.split(", "):
+                if r and r not in rots:
+                    rots.append(r)
+            if mot_txt and mot_txt not in motivos:
+                motivos.append(mot_txt)
+        else:
+            restantes.append(a)
+    for r in novos_rots:
+        if r and r not in rots:
+            rots.append(r)
+    if motivo and motivo not in motivos:
+        motivos.append(motivo)
+    painel["avisos"] = restantes
+    _avisar_web("vc_painel", painel, _aviso_painel_web(
+        AVISO_HISTORICO_FORA, "/".join(motivos), ", ".join(rots)))
 
 
 def _marca_hist_web() -> str:
@@ -7682,13 +7732,9 @@ def _gravar_cache_hist_web(pasta, raiz, corpo: dict) -> bool:
     """Grava inteiro-ou-nada (copia + troca). False se nao deu."""
     try:
         arq = _arquivo_cache_hist_web(pasta, raiz, corpo["ano"], corpo["mes"])
-        arq.parent.mkdir(parents=True, exist_ok=True)
-        tmp = arq.with_suffix(".tmp")
-        tmp.write_text(json.dumps(
-            {"marca": _marca_hist_web(), "pasta": _hash_pasta_web(raiz),
-             "corpo": corpo}, ensure_ascii=False, allow_nan=False),
-            encoding="utf-8")
-        os.replace(tmp, arq)
+        _gravar_json_atomico_web(
+            arq, {"marca": _marca_hist_web(), "pasta": _hash_pasta_web(raiz),
+                  "corpo": corpo}, allow_nan=False)
         return True
     except (OSError, ValueError, KeyError) as erro:
         log.warning("Pacote web: cache de um mes do historico nao gravado "
@@ -7758,7 +7804,7 @@ def _montar_bloco_mes_fechado_web(raiz, ano: int, mes: int, hoje=None,
         por_sup = {}                    # tira inteiro, nunca pela metade
     bloco = _para_json(bloco_mes_anterior_web(
         ano, mes, r_mes, por_uf, por_sup,
-        montado_em=_agora_manaus().isoformat(timespec="seconds")))
+        montado_em=_agora_manaus().isoformat(timespec="seconds"), raiz=raiz))
     if bloco:
         av = bloco.setdefault("avisos", [])
         if motivo_sup:
@@ -7772,7 +7818,8 @@ def _montar_bloco_mes_fechado_web(raiz, ano: int, mes: int, hoje=None,
 
 def montar_historico_painel(raiz, hoje, log=None, limite_s=None,
                             pasta_cache=None, usar_cache: bool = True,
-                            max_novos=None, prazo=None, situacao=None) -> list:
+                            max_novos=None, prazo=None, situacao=None,
+                            ano=None, mes=None) -> list:
     """Os meses fechados M-2 a M-13 prontos, do mais novo ao mais velho:
     [{"ano","mes","rotulo","du","fechado","montado_em","rid","corpo"}].
     Le o cache por pasta (`painel_mes_<AAAA>_<MM>_<hash>.json`, marca
@@ -7784,13 +7831,15 @@ def montar_historico_painel(raiz, hoje, log=None, limite_s=None,
     import relatorios_nucleo as _rn                     # noqa: PLC0415
     lg = log or globals()["log"]
     hoje_d = hoje.date() if hasattr(hoje, "date") else hoje
+    ref_a = int(ano) if ano is not None else hoje_d.year
+    ref_m = int(mes) if mes is not None else hoje_d.month
     max_novos = WEB_PAINEL_HIST_NOVOS if max_novos is None else max_novos
     if prazo is None:
         prazo = time.monotonic() + (WEB_PAINEL_EXTRA_LIMITE_S
                                     if limite_s is None else limite_s)
     pasta = pasta_cache or _pasta_cache_web()
     usar_cache = usar_cache and _cache_fora_do_checkout_web(pasta)
-    meses = meses_historico_web(hoje_d.year, hoje_d.month)
+    meses = meses_historico_web(ref_a, ref_m)
     cal = _rn.calendario_planner(Path(raiz), meses)
     saida, fora, novos, tentativas = [], {}, 0, 0
     total = 0
@@ -7807,7 +7856,7 @@ def montar_historico_painel(raiz, hoje, log=None, limite_s=None,
             rot = _rotulo_curto_web(a, m)
             if time.monotonic() > prazo:
                 fora.setdefault("tempo", []).append(rot)
-                continue
+                break
             tentativas += 1
             try:
                 bloco, completo, motivo, _ms = _montar_bloco_mes_fechado_web(
@@ -7818,7 +7867,10 @@ def montar_historico_painel(raiz, hoje, log=None, limite_s=None,
                 fora.setdefault("falha", []).append(rot)
                 continue
             if motivo or not bloco or not bloco.get("abas"):
-                fora.setdefault(motivo or "falha", []).append(rot)
+                mot = motivo or "falha"
+                fora.setdefault(mot, []).append(rot)
+                if mot == "tempo":
+                    break
                 continue
             novos += 1
             corpo = _rn.corpo_mes_historico(bloco, a, m, bloco["montado_em"])
@@ -7901,7 +7953,7 @@ def serie_sem_meses_web(serie: dict, calendario: dict) -> dict:
 
 
 def tempo_do_estado_web(cartao, uf: str, visao: str, serie, topo,
-                        ano: int, mes: int):
+                        ano: int, mes: int, raiz=None):
     """Funcao pura (10.14.8, pedido do modulo-farois): o `tempo` do cartao no
     recorte do estado `uf`, com os numeros do estado (a mesma conta do
     cartao da BAP, `agregar_serie(..., uf=uf)`, a projecao so no mes atual,
@@ -7922,23 +7974,31 @@ def tempo_do_estado_web(cartao, uf: str, visao: str, serie, topo,
         ck = f"{visao}.{chave}"
         fmt = _prm._FMT_TEMPO.get(visao, {}).get(chave, str)  # noqa: SLF001
         cal = topo.get("calendario") or {}
+        comp_m = [(c["ano"], c["mes"]) for c in t.get("comparativo") or []]
+        cal_comp = dict(cal)
+        faltam = [(a, m) for a, m in comp_m
+                  if f"{int(a):04d}-{int(m):02d}" not in cal_comp]
+        if faltam:
+            cal_comp.update(_rn.calendario_planner(
+                Path(raiz) if raiz is not None else PASTA_LOCAL, faltam))
         hoje = date.fromisoformat(topo["hoje"])
         corre = (hoje.year, hoje.month) == (int(ano), int(mes))
         ini = date(int(ano), int(mes), 1)
         fim = (date.fromisoformat(topo["dados_ate_a"]) if corre else
                _rn._fim_do_mes(int(ano), int(mes)))   # noqa: SLF001
-        real = _rn.agregar_serie(serie, ck, ini, fim, uf, cal)
+        real = _rn.agregar_serie(serie, ck, ini, fim, uf, cal_comp)
         du = t.get("du")
         pj = None
         ndm = (topo.get("du") or {}).get("mes")
         if (corre and visao != "du" and t.get("projecao") is not None
                 and real is not None and du and ndm):
             pj = _rn.projecao_ritmo(real, du / ndm)
+        du_comp = (du if (corre and ind.get("tipo") in _prm._TIPOS_VOLUME)
+                   else None)
         comp = _prm.comparativo_ate_du(
-            serie, ck, real,
-            [(c["ano"], c["mes"]) for c in t.get("comparativo") or []],
+            serie, ck, real, comp_m,
             [c["rotulo"] for c in t.get("comparativo") or []],
-            du if corre else None, cal, fmt,
+            du_comp, cal_comp, fmt,
             lambda a, b, k=chave: _prm._var_tempo(k, a, b),  # noqa: SLF001
             uf=uf)
         return _prm.tempo_do_cartao(chave, real, pj, None, None,
@@ -8032,17 +8092,23 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
             meses_h = montar_historico_painel(
                 raiz, hoje or hoje_d, None, None,
                 pasta_cache or _pasta_cache_web(),
-                usar_cache, prazo=prazo, situacao=sit_h)
+                usar_cache, prazo=prazo, situacao=sit_h, ano=ano, mes=mes)
             if meses_h:
                 saida["vc_painel_hist"] = meses_h
-            for motivo, rots in (sit_h.get("fora") or {}).items():
-                avisos.append(AVISO_HISTORICO_FORA.replace(
-                    "{lista}", ", ".join(rots)).replace("{motivo}", motivo))
+            fora_h = sit_h.get("fora") or {}
+            if fora_h:
+                rots_h = []
+                for rs in fora_h.values():
+                    for r_ in rs:
+                        if r_ not in rots_h:
+                            rots_h.append(r_)
+                avisos.append(_aviso_painel_web(
+                    AVISO_HISTORICO_FORA, "/".join(fora_h), ", ".join(rots_h)))
         except Exception as erro:                       # noqa: BLE001
             log.warning("Pacote web: historico do Painel fora (%s).",
                         type(erro).__name__)
-            avisos.append(AVISO_HISTORICO_FORA.replace(
-                "{lista}", "meses anteriores").replace("{motivo}", "falha"))
+            avisos.append(_aviso_painel_web(
+                AVISO_HISTORICO_FORA, "falha", "meses anteriores"))
     if avisos:
         saida["vc_painel_avisos"] = avisos
     return saida
@@ -8399,11 +8465,6 @@ _CORTES_FAROL_WEB = {
     # (T-0039, 10.14.5) o mes atual do Painel nunca sai por corte
     "vc_painel": ("supervisor_mes_anterior_fora", "mes_anterior_fora",
                   "supervisor_fora"),
-    # (T-0069, 10.14.13) os auxiliares do Painel: o corte que tira o farol
-    # inteiro e o ultimo e leva o aviso no vc_painel
-    # (_cortar_auxiliares_painel_web)
-    "vc_painel_serie": ("serie_visitados_fora", "serie_fora"),
-    "vc_painel_mes_*": ("supervisor_fora", "mes_fora"),
     # (T-0036, 10.11.5) os outros tres do Analista so perdem as `tabelas`
     "vc_markup": ("markup_todos_ativos", "markup_todos_fora",
                   "markup_produto_fora", "tabelas"),
@@ -10057,6 +10118,8 @@ def _cortar_farol_web(rid: str, farol: dict, teto_mb=None) -> dict:
     AVISO_ABAS_FORA. Os anexos que cabem nao entram na conta nem sao tocados.
     Devolve outro dicionario; o de entrada nao muda."""
     import copy                                         # noqa: PLC0415
+    if _eh_auxiliar_painel_web(rid):
+        return farol
     mb = teto_mb if teto_mb is not None else WEB_FAROL_TETO_MB
     limite = int(mb * 1024 * 1024)
     farol, _ = _limitar_anexos_web(rid, farol)
@@ -10698,19 +10761,28 @@ def _anexar_auxiliares_painel_web(limpos: dict, rel: dict,
                 log.info("Série do Painel: %d KB.",
                          len(_json_farol_web(serie)) // 1024)
             elif rel.get("tempo"):      # o nucleo montou o tempo, nao a serie
-                painel["avisos"] = list(painel.get("avisos") or []) + [
-                    _aviso_painel_web(AVISO_SERIE_FORA, "falha")]
+                _avisar_web("vc_painel", painel,
+                            _aviso_painel_web(AVISO_SERIE_FORA, "falha"))
         except Exception as erro:                       # noqa: BLE001
             log.warning("Pacote web: serie do Painel fora (%s).",
                         type(erro).__name__)
-            painel["avisos"] = list(painel.get("avisos") or []) + [
-                _aviso_painel_web(AVISO_SERIE_FORA, "falha")]
+            _avisar_web("vc_painel", painel,
+                        _aviso_painel_web(AVISO_SERIE_FORA, "falha"))
+    fora_hist = []
     for item in resultados.get("vc_painel_hist") or []:
         try:
             limpos[item["rid"]] = _para_json(item["corpo"])
         except Exception as erro:                       # noqa: BLE001
             log.warning("Pacote web: um mes do historico fora (%s).",
                         type(erro).__name__)
+            if isinstance(painel.get("historico_meses"), list):
+                painel["historico_meses"] = [
+                    h for h in painel["historico_meses"]
+                    if h.get("rid") != item.get("rid")]
+            if item.get("ano") and item.get("mes"):
+                fora_hist.append(_rotulo_curto_web(item["ano"], item["mes"]))
+    if fora_hist:
+        _consolidar_aviso_historico_web(painel, fora_hist, "falha")
 
 
 def pacote_formato1_web(pacote: dict) -> dict:
@@ -10733,6 +10805,16 @@ def pacote_formato1_web(pacote: dict) -> dict:
             painel["historico_meses"] = hist
         else:
             painel.pop("historico_meses", None)
+        pre_ser = AVISO_SERIE_FORA.split("{", 1)[0]
+        pre_hist = AVISO_HISTORICO_FORA.split("{", 1)[0]
+        if isinstance(painel.get("avisos"), list):
+            avs = [a for a in painel["avisos"]
+                   if not (str(a).startswith(pre_ser)
+                           or str(a).startswith(pre_hist))]
+            if avs:
+                painel["avisos"] = avs
+            else:
+                painel.pop("avisos", None)
         rels["vc_painel"] = painel
     novo["relatorios"] = rels
     return novo
@@ -10755,7 +10837,8 @@ def montar_pacote_web(resultados: dict, ano: int, mes: int,
     limpos = {}
     rel = (resultados or {}).get("vc_painel")
     if isinstance(rel, dict):
-        val = _para_json(selecionar_abas_web(rel))
+        val = _para_json(selecionar_abas_web(rel, raiz=raiz)
+                         if raiz is not None else selecionar_abas_web(rel))
         if isinstance(val, dict):
             try:                    # (T-0022) as outras 9 abas do Painel
                 pn = _para_json(selecionar_paineis_web(
@@ -10990,18 +11073,15 @@ def _cortar_auxiliares_painel_web(pacote: dict, teto_mb=None) -> dict:
             log.warning("Pacote web: a serie do Painel saiu (teto).")
             if isinstance(painel, dict):
                 painel = rels["vc_painel"] = dict(painel)
-                painel["avisos"] = list(painel.get("avisos") or []) + [
-                    _aviso_painel_web(AVISO_SERIE_FORA, "pacote grande")]
+                _avisar_web("vc_painel", painel,
+                            _aviso_painel_web(AVISO_SERIE_FORA, "pacote grande"))
     fora = []
     for rid in [r for r in rels if _RE_RID_MES_WEB.match(r)]:
         corpo = rels[rid]
         if tam(corpo) <= limite:
             continue
         corpo = rels[rid] = copy.deepcopy(corpo)
-        if corpo.pop("por_supervisor", None) is not None:
-            corpo.pop("supervisores", None)
-            corpo["avisos"] = list(corpo.get("avisos") or []) + [
-                _aviso_painel_web(AVISO_SUPERVISOR_FORA, "pacote grande")]
+        _corte_supervisor_web(rid, corpo)
         if tam(corpo) > limite:
             rels.pop(rid)
             fora.append((corpo.get("ano"), corpo.get("mes")))
@@ -11010,10 +11090,9 @@ def _cortar_auxiliares_painel_web(pacote: dict, teto_mb=None) -> dict:
         painel["historico_meses"] = [
             h for h in painel.get("historico_meses") or []
             if (h.get("ano"), h.get("mes")) not in fora]
-        painel["avisos"] = list(painel.get("avisos") or []) + [
-            AVISO_HISTORICO_FORA.replace("{lista}", ", ".join(
-                _rotulo_curto_web(a, m) for a, m in sorted(fora, reverse=True)
-            )).replace("{motivo}", "pacote grande")]
+        rots_fora = [_rotulo_curto_web(a, m)
+                     for a, m in sorted(fora, reverse=True)]
+        _consolidar_aviso_historico_web(painel, rots_fora, "pacote grande")
         log.warning("Pacote web: %d mes(es) do historico sairam (teto).",
                     len(fora))
     return novo
@@ -11040,7 +11119,7 @@ def rids_para_manter_web(prontos: dict, estado: dict, gerado_em: str) -> list:
     mudou desde o ultimo lote aceito e cujo lote de origem tem ate
     WEB_MANTER_HORAS h; a primeira rodada do dia (estado de outro dia) manda
     todos. `prontos` = {rid: (sha, gz)}."""
-    agora = datetime.fromisoformat(str(gerado_em))
+    agora = _iso_manaus_web(gerado_em)
     if estado.get("dia") != agora.date().isoformat():
         return []
     saida = []
@@ -11049,7 +11128,7 @@ def rids_para_manter_web(prontos: dict, estado: dict, gerado_em: str) -> list:
             continue
         ant = estado["farois"].get(rid) or {}
         try:
-            idade = agora - datetime.fromisoformat(ant["lote"])
+            idade = agora - _iso_manaus_web(ant["lote"])
         except (KeyError, ValueError, TypeError):
             continue
         if (ant.get("sha") == sha
@@ -11064,7 +11143,7 @@ def _estado_envio_novo_web(estado: dict, aceitos: dict, manter: list,
     """Funcao pura: o estado depois de um lote fechado. Meses aceitos levam
     o `sha` e o `lote` novos; os do `manter` guardam os antigos. Na primeira
     rodada do dia (estado de outro dia) recomeca do zero."""
-    dia = datetime.fromisoformat(str(gerado_em)).date().isoformat()
+    dia = _iso_manaus_web(gerado_em).date().isoformat()
     antigos = estado["farois"] if estado.get("dia") == dia else {}
     farois = {}
     for rid in manter:
@@ -11167,8 +11246,10 @@ def enviar_pacote_por_farol(pacote: dict, url=None, token=None, log=print,
                 sem_farol.add(rid)
         return True
     sem_farol = set()
-    arq_estado = estado_arq or _estado_envio_web()
-    estado = _ler_estado_envio_web(arq_estado)
+    arq_estado = Path(estado_arq or _estado_envio_web())
+    usar_estado = _cache_fora_do_checkout_web(arq_estado.parent)
+    estado = (_ler_estado_envio_web(arq_estado) if usar_estado
+              else {"dia": None, "farois": {}})
     manter.extend(rids_para_manter_web(prontos, estado, pacote["gerado_em"]))
     if not rodar(list(prontos)):            # o mes sem mudanca nem sobe
         return False
@@ -11215,14 +11296,12 @@ def enviar_pacote_por_farol(pacote: dict, url=None, token=None, log=print,
             log(f"Pacote web enviado por farol: {len(aceitos)} farois, "
                 f"{bytes_gz / 1024:.0f} KB gzip, {len(manter)} no manter.")
             try:                # o estado do `manter` so depois do fechar
-                if not any(_RE_RID_MES_WEB.match(x) for x in prontos):
+                if not usar_estado or not any(
+                        _RE_RID_MES_WEB.match(x) for x in prontos):
                     return True
                 novo_estado = _estado_envio_novo_web(
                     estado, aceitos, manter, pacote["gerado_em"])
-                tmp = Path(arq_estado).with_suffix(".tmp")
-                tmp.parent.mkdir(parents=True, exist_ok=True)
-                tmp.write_text(json.dumps(novo_estado), encoding="utf-8")
-                os.replace(tmp, arq_estado)
+                _gravar_json_atomico_web(arq_estado, novo_estado)
             except Exception:                           # noqa: BLE001
                 pass
             return True
@@ -12309,6 +12388,7 @@ def gravar_lote_simulado_web(pacote: dict, pasta) -> dict:
     `indice.json` (so tamanhos e sha). Devolve {rid: {bytes_json, bytes_gz}}."""
     import gzip                                         # noqa: PLC0415
     import hashlib                                      # noqa: PLC0415
+    pacote = _cortar_auxiliares_painel_web(pacote)
     dest = Path(pasta) / _lote_web(pacote["gerado_em"])
     dest.mkdir(parents=True, exist_ok=True)
     tam, indice = {}, {}
@@ -12370,18 +12450,20 @@ def passo_pacote_web(simular_pacote: bool = False) -> dict:
                                            log=lambda m: log.warning("%s", m)),
             envios=_envio_parcial_web(PASTA_LOCAL),
             cortar=False)           # T-0035: corta no envio (por farol ou global)
-        tam = len(json.dumps(pacote, ensure_ascii=False).encode("utf-8"))
         if simular_pacote:
             pasta = Path(tempfile.gettempdir()) / "BAP_PACOTE_WEB"
             pasta.mkdir(parents=True, exist_ok=True)
             arq = pasta / f"pacote_web_{hoje.year}{hoje.month:02d}.json"
-            arq.write_text(json.dumps(_cortar_pacote_web(
-                pacote_formato1_web(pacote)),
-                                      ensure_ascii=False), encoding="utf-8")
+            texto_f1 = json.dumps(
+                _cortar_pacote_web(pacote_formato1_web(pacote)),
+                ensure_ascii=False)
+            arq.write_text(texto_f1, encoding="utf-8")
+            tam_f1 = len(texto_f1.encode("utf-8"))
             log.info("Pacote web simulado gravado em %s (%d KB).", arq,
-                     tam // 1024)
+                     tam_f1 // 1024)
             lote = gravar_lote_simulado_web(pacote, pasta)
-            return {"simulado": str(arq), "kb": tam // 1024, "lote": lote}
+            return {"simulado": str(arq), "kb": tam_f1 // 1024, "lote": lote}
+        tam = len(json.dumps(pacote, ensure_ascii=False).encode("utf-8"))
         ok = enviar_pacote(pacote, log=log.info)
         return {"enviado": ok, "kb": tam // 1024}
     except Exception as erro:                           # noqa: BLE001
