@@ -20094,10 +20094,12 @@ def agregar_serie(serie, chave, ini, fim, uf=None, calendario=None):
     uf None = BAP inteira. A web espelha esta funcao (teste de paridade)."""
     ind = serie["indicadores"][chave]
     tipo = ind["tipo"]
+    de = date.fromisoformat(serie["de"])
+    if ini < de:
+        return None
     ind_de = ind.get("de")
     if ind_de and ini < date.fromisoformat(ind_de):
         return None
-    de = date.fromisoformat(serie["de"])
     if ind.get("grupo") == "B" and serie.get("ate_b"):
         fim = min(fim, date.fromisoformat(serie["ate_b"]))  # hoje fora
     d0, d1 = (ini - de).days, (fim - de).days
@@ -20232,27 +20234,36 @@ def serie_painel_crua(ctx, de, ate, ate_b=None, ano=None, mes=None) -> dict:
     # grupo B: visitas e clientes visitados (Farol de Visita), sem hoje.
     # A Rota fornece os codigos de cliente em memoria. pseudonimizar_serie
     # os substitui por inteiros sorteados no espaco "vis" antes do envio.
+    inicio_visitas = date(2026, 8, 27)         # mesmo piso do Painel (Espelho)
     acc_vis, vis_ids = defaultdict(int), set()
     dias_vis, dias_visc = [], []
     visitas_ok = False
     try:
         import visitas_nucleo as vn                     # noqa: PLC0415
-        regs = com_cadastro_como_visita(ctx, vn.registros(ctx.raiz))
-        clis = vn.clientes_do_espelho(ctx.raiz, de, ate, regs)
-        linhas_vis = vn.visitas_por_dia(regs, clis, de, ate, hoje=ctx.hoje,
-                                        uf_do_supervisor=_uf_do_supervisor)
-        for ln in linhas_vis:
-            # estado = o do SUPERVISOR (SUPERVISOR_UF), como no RRM (§10.14.10)
-            dias_vis.append(ln["dia"])
-            u = norm_uf(ln["uf"])
-            k = ((ln["dia"] - de).days, u)
-            if ln["visitas"]:
-                acc_vis[k] += ln["visitas"]
-            if ln["ids"]:
-                dias_visc.append(ln["dia"])
-                vis_ids.update(k + (i,) for i in ln["ids"])
-        visitas_ok = bool(acc_vis or vis_ids)
+        ate_vis = max(ate, ate_b) if ate_b else ate
+        de_vis_lim = max(de, inicio_visitas)
+        if de_vis_lim <= ate_vis and de_vis_lim < ctx.hoje:
+            regs = [r for r in vn.registros(ctx.raiz)
+                    if de_vis_lim <= r["data"] <= ate_vis]
+            regs = com_cadastro_como_visita(ctx, regs, de_vis_lim, ate_vis)
+            clis = vn.clientes_do_espelho(ctx.raiz, de_vis_lim, ate_vis, regs)
+            linhas_vis = vn.visitas_por_dia(
+                regs, clis, de_vis_lim, ate_vis, hoje=ctx.hoje,
+                uf_do_supervisor=_uf_do_supervisor)
+            for ln in linhas_vis:
+                # estado = o do SUPERVISOR (SUPERVISOR_UF), como no RRM (§10.14.10)
+                u = norm_uf(ln["uf"])
+                k = ((ln["dia"] - de).days, u)
+                if ln["visitas"]:
+                    dias_vis.append(ln["dia"])
+                    acc_vis[k] += ln["visitas"]
+                if ln["ids"]:
+                    dias_visc.append(ln["dia"])
+                    vis_ids.update(k + (i,) for i in ln["ids"])
+            visitas_ok = bool(acc_vis)
     except Exception:                                   # noqa: BLE001
+        acc_vis.clear()
+        vis_ids.clear()
         visitas_ok = False                  # sem visitas: o cartao cai
 
     # teto de 10 UFs do contrato §10.14.10 (4 base + ate 5 extras + "")
@@ -20286,6 +20297,16 @@ def serie_painel_crua(ctx, de, ate, ate_b=None, ano=None, mes=None) -> dict:
         return [[k[0], k[1], round(a, 2), round(b, 2)]
                 for k, (a, b) in sorted(acc.items())]
 
+    def _ajustar_de_vis(d_min):
+        if d_min is None:
+            return None
+        ini_m = date(d_min.year, d_min.month, 1)
+        if d_min > ini_m:
+            cal_m = calendario_planner(ctx.raiz, [(d_min.year, d_min.month)])
+            if du_intervalo(ini_m, d_min - timedelta(days=1), cal_m) == 0:
+                d_min = ini_m
+        return d_min.isoformat() if d_min > de else None
+
     vis_l = []
     vis_c = []
     de_vis = None
@@ -20295,18 +20316,11 @@ def serie_painel_crua(ctx, de, ate, ate_b=None, ano=None, mes=None) -> dict:
         for (dia, u), v in acc_vis.items():
             acc_i[(dia, _u(u))] += v
         vis_l = [[k[0], k[1], v] for k, v in sorted(acc_i.items())]
+        de_vis = _ajustar_de_vis(min(dias_vis))
+    if vis_ids:
         vis_c = [list(x) for x in sorted({(d, _u(u), i)
                                           for d, u, i in vis_ids})]
-        if dias_vis:
-            d_min = min(dias_vis)
-            if d_min > de:
-                de_vis = d_min.isoformat()
-        if dias_visc:
-            dc_min = min(dias_visc)
-            if dc_min > de:
-                de_visc = dc_min.isoformat()
-        elif de_vis:
-            de_visc = de_vis
+        de_visc = _ajustar_de_vis(min(dias_visc))
 
     ind = {
         "res.fat": {"titulo": "Faturamento líquido", "tipo": "soma",
@@ -20340,13 +20354,14 @@ def serie_painel_crua(ctx, de, ate, ate_b=None, ano=None, mes=None) -> dict:
                      "motivo": "foto"},
         **({"prod.vis": {"titulo": "Visitas", "tipo": "soma", "grupo": None,
                          "formato": "inteiro", "linhas": vis_l,
-                         **({"de": de_vis} if de_vis else {})},
-            "prod.visitados": {"titulo": "Clientes visitados",
+                         **({"de": de_vis} if de_vis else {})}}
+           if visitas_ok else {}),
+        **({"prod.visitados": {"titulo": "Clientes visitados",
                                "tipo": "distintos", "grupo": None,
                                "formato": "inteiro", "_ids": "vis",
                                "linhas": vis_c,
                                **({"de": de_visc} if de_visc else {})}}
-           if visitas_ok else {}),
+           if vis_ids else {}),
         "prod.convv": {"titulo": "% Conversão nos visitados",
                        "tipo": "sem_intervalo", "motivo": "mensal"},
         "prod.prim": {"titulo": "% 1ª visita",

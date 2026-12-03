@@ -41,7 +41,6 @@ M = "−"
 ORDEM_UF = ["PA", "MA", "AM", "RR"]      # [SUPOSICAO] faturamento no ano
 MESES_C = pcx.MESES_C
 MESES_L = pcx.MESES_L
-SUP_UF = {"DENYLSON": "MA", "LAIS": "PA", "FRANCISCO": "AM"}
 # metas fixas das taxas e dos horarios (Alexandre, 09/11)
 META_MARKUP, META_DESC, META_FORA = 15.0, 15.0, 20.0
 META_JORN, META_INI, META_ULT, META_ALM = 8.0, 8.0, 17.0, 1.5
@@ -153,12 +152,6 @@ def v_min(a, b, bom=True):
 
 
 # ------------------------------------------------------------ por estado
-def _uf_sup(nome):
-    import relatorios_nucleo as rn                      # noqa: PLC0415
-    n_ = rn.sem_acento(str(nome or "")).upper()
-    return next((u for p_, u in SUP_UF.items() if n_.startswith(p_)), None)
-
-
 def _coluna(cols, *nomes):
     for n_ in nomes:
         if n_ in cols:
@@ -172,9 +165,10 @@ def _por_sup(tab, *nomes, conv=None):
     i = _coluna(cols, *nomes)
     if i is None:
         return {}
+    rn = _rn()
     out = {}
     for l in linhas:
-        uf = _uf_sup(l[0])
+        uf = rn._uf_do_supervisor(l[0])
         if uf:
             v = conv(l[i]) if conv else _num(l[i])
             if v is not None:
@@ -667,7 +661,6 @@ def calcular(ctx, ano, mes, dd=None, dc=None) -> dict:
                       ate_a, ndp, ndp_a, ndm, proj, metas,
                       dd.get("_ndp_vis") or ndp)
     except Exception as erro:               # noqa: BLE001
-        saida["avisos"].append(AVISO_TEMPO_INDISPONIVEL)
         if getattr(ctx, "log", None):
             try:
                 ctx.log(f"Filtro de tempo: {type(erro).__name__}")
@@ -986,6 +979,18 @@ def tempo_do_cartao(chave, real, proj, meta, ating, grupo, du, periodo,
             "comparativo": list(comparativo or [])}
 
 
+def _item_comparativo(rot, ano, mes, val, fmt, var_fn, real,
+                      ate_du=None, ate_data=None) -> dict:
+    txt, tom = var_fn(real, val) if val is not None else ("", "")
+    if txt in ("igual", "", "0%", "+0%", f"{M}0%"):
+        tom = ""
+    return {"rotulo": rot, "ano": ano, "mes": mes,
+            "ate_du": ate_du,
+            "ate_data": ate_data.isoformat() if ate_data else None,
+            "valor": val, "texto": fmt(val) if val is not None else "—",
+            "var": txt, "tom": tom}
+
+
 def comparativo_ate_du(serie, chave, real, meses_comp, rotulos, du,
                        calendario, fmt, var_fn, uf=None) -> list:
     """FT5 (puro): o comparativo do mes atual. Nos indicadores de volume,
@@ -1002,9 +1007,8 @@ def comparativo_ate_du(serie, chave, real, meses_comp, rotulos, du,
         fim = rn._fim_do_mes(ano, mes)
         ate_du, ate_data = None, None
         if volume and du is not None and du <= 0:  # 1o DU do mes, grupo B (FT5)
-            out.append({"rotulo": rot, "ano": ano, "mes": mes, "ate_du": 0,
-                        "ate_data": None, "valor": None, "texto": "—",
-                        "var": "", "tom": ""})
+            out.append(_item_comparativo(rot, ano, mes, None, fmt, var_fn,
+                                         real))
             continue
         if volume and du:
             ate_data = rn.data_do_du(ano, mes, du, calendario)
@@ -1013,14 +1017,8 @@ def comparativo_ate_du(serie, chave, real, meses_comp, rotulos, du,
         val = None
         if ind and ind.get("tipo") != "sem_intervalo":
             val = rn.agregar_serie(serie, chave, ini, fim, uf, calendario)
-        txt, tom = var_fn(real, val) if val is not None else ("", "")
-        if txt == "igual" or txt in ("0%", "+0%", "−0%"):
-            tom = ""
-        out.append({"rotulo": rot, "ano": ano, "mes": mes,
-                    "ate_du": ate_du,
-                    "ate_data": ate_data.isoformat() if ate_data else None,
-                    "valor": val, "texto": fmt(val) if val is not None
-                    else "—", "var": txt, "tom": tom})
+        out.append(_item_comparativo(rot, ano, mes, val, fmt, var_fn, real,
+                                     ate_du, ate_data))
     return out
 
 
@@ -1041,8 +1039,6 @@ _VAR_TEMPO = {"markup": v_pp, "desc": v_pp, "convv": v_pp, "prim": v_pp,
 _MENOR_MELHOR = ("desc", "fora", "ini", "alm", "tmd", "inad")
 _CACHE_SERIE = {}                            # 1 serie por rodada
 MESES_HISTORICO = 13                         # M-1 a M-13 (contrato §10.14.9)
-AVISO_TEMPO_INDISPONIVEL = (                 # contrato §10.7.6
-    "Filtro de tempo indisponível neste período. Veja no PC.")
 
 
 def _assinatura_visitas(raiz):
@@ -1089,8 +1085,9 @@ def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
     valor, legenda, aneis nem faixa."""
     rn = _rn()
     ano, mes = at
-    meses_cal = [pcx._mes_ant(ano, mes, i)
-                 for i in range(MESES_HISTORICO, -1, -1)]
+    meses_cal = sorted({pcx._mes_ant(ano, mes, i)
+                        for i in range(MESES_HISTORICO, -1, -1)}
+                       | set(comp_m))
     calendario = rn.calendario_planner(ctx.raiz, meses_cal)
     de = date(*pcx._mes_ant(ano, mes, MESES_HISTORICO), 1)
     # a serie nao depende do recorte (UF, supervisor): uma por rodada
@@ -1133,27 +1130,21 @@ def _anexar_tempo(saida, ctx, dd, dc, V2, at, comp_m, rot, corre, ate, ate_a,
             ating = mes_ring[1] if mes_ring else None
             chave_s = f"{visao}.{k}"
             ind = serie["indicadores"].get(chave_s)
-            if ind and ind["tipo"] != "sem_intervalo":
+            if corre and ind and ind["tipo"] in _TIPOS_VOLUME:
                 comp = comparativo_ate_du(
                     serie, chave_s, real, comp_m, rot,
-                    du_c if corre else None, calendario, fmt,
+                    du_c, calendario, fmt,
                     lambda a, b, k=k: _var_tempo(k, a, b))
-            else:                                # sem_intervalo: fechado de V2
+            else:                        # fechado, razao, por_du ou sem_intervalo
                 comp = []
                 for r_, am in zip(rot, comp_m):
                     val = V2[k].get(am) if k in V2 else None
                     if visao == "du" and val is not None:
                         nb = du_m.get(am)
                         val = val / nb if nb else None
-                    var, tom = (_var_tempo(k, real, val)
-                                if val is not None else ("", ""))
-                    if var in ("igual", "", "0%", "+0%", f"{M}0%"):
-                        tom = ""
-                    comp.append({"rotulo": r_, "ano": am[0], "mes": am[1],
-                                 "ate_du": None, "ate_data": None,
-                                 "valor": val,
-                                 "texto": fmt(val) if val is not None else "—",
-                                 "var": var, "tom": tom})
+                    comp.append(_item_comparativo(
+                        r_, am[0], am[1], val, fmt,
+                        lambda a, b, k=k: _var_tempo(k, a, b), real))
             periodo = (rn.sufixo_periodo(ate)
                        if corre and ate != ate_a and grupo == "B" else "")
             c["tempo"] = tempo_do_cartao(k, real, pj, meta, ating, grupo,
