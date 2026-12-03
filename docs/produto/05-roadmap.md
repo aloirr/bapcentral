@@ -1,23 +1,34 @@
 # 05 — Roadmap
 
-## Plano até o fim (revisto em 30/11/2026)
-> Revisão RM1 (Alexandre, 30/11/2026, ~15h10: "RM1 sim"). Desde 30/11 a prioridade do time é o ERP e o FDV; a BAP Central só avança quando o Alexandre pedir. Por isso as previsões do quadro foram revistas e os marcos abaixo estão **em risco**. Todas as datas são **[estimativa do gerente, 30/11]**.
+## Plano até o fim (revisto em 30/11/2026; atualizado em 03/12/2026)
+> Revisão RM1 (Alexandre, 30/11/2026, ~15h10: "RM1 sim"). Desde 30/11 a prioridade do time é o ERP e o FDV; a BAP Central só avança quando o Alexandre pedir. Por isso as previsões do quadro foram revistas e os marcos em aberto abaixo seguem **em risco**, sem data nova até priorização.
 
-**Em produção:** web 0.19.x no Render (T-0064, diagnóstico de visitas).
+**Em produção:** web **0.22.0** no Render (T-0069, filtro de tempo, série pseudonimizada e histórico de 13 meses no Painel Executivo; `#293`, `327ba84`).
 
 **Decisão do Alexandre, 30/11/2026 (literal):** "esqueça atualizar do pc. nao vai mais ter essa opção."
 
+### Entregues no `main` após a revisão RM1 (30/11 a 03/12)
+- **T-0037** (web `0.15.0`, `#205` e `#169`, 30/11): Farol de Fretes no site com edição "Notas com frete".
+- **T-0038 Etapa 1** (web `0.17.1`, `#242`, `#246`, `#247`, `#248`, `#250`, 30/11): Farol de Metas no site com Enviar parcial (modo só Outlook no robô), PDF por pessoa e Exportar para o RH.
+- **T-0062** (web `0.18.0`, `#255`, 30/11): Pedidos, Visita e Entregas no site com Enviar parcial e Gerar PDF.
+- **T-0050 Parte 2** (`web/app/acesso.py` e `test_T0050_acesso.py`, decisões P1 B e 69 P2/P3/P4 A): liberar faróis além do perfil (só Resumo), Painel na lista e farol novo seguindo o perfil.
+- **T-0063** (web `0.18.1`, `#257`, `#258`, `#260`, 30/11): agenda diária das visitas sempre ligada (RN-VIS-009).
+- **T-0066** (web `0.20.0`, `#269`–`#276`, 30/11): Retomar da pausa DADO_PESSOAL lê o recado do Alexandre (`BAP_RECADOS_LEITURA_TOKEN` no Render) e remoção de "Atualizar visitas" pelo PC do site.
+- **T-0067** (`#275`–`#279`, 30/11): zonas e segmentos do vendedor na aba 3 do Planner (RN-ROT-004).
+- **T-0039** (web `0.21.0`, `#241`, `#252`, `#254`, `#249`, `#286`, `#287`, `#289`, 02/12): Painel Executivo no site com supervisor, mês anterior fechado e Exportar Excel.
+- **T-0069** (web `0.22.0`, `#282`, `#288`, `#290`–`#294`, 02–03/12): filtro de tempo no Painel Executivo, série diária pseudonimizada e histórico de 13 meses (RN-GER-021, ADR 0006).
+
+### Marcos em aberto
 | Marco | Conteúdo | Previsão | Dependência |
 |---|---|---|---|
-| T-0066 | Retomar a pausa pelo recado do Alexandre | 30/11 a 01/12 **[estimativa do gerente, 30/11]** | T-0064 em produção |
-| T-0037 | Farol de Fretes com edição (faltam #205 web 0.17.0 e #169) | em risco, sem data nova **[estimativa do gerente, 30/11]** | robô novo rodando no PC |
-| T-0038 | Parcial BAP, Exportar para o RH e PDF por pessoa | em risco: simulação do quadro (30/11 12h) vencida; sem data nova **[estimativa do gerente, 30/11]** | PRs parados |
-| T-0039 | Painel Executivo completo, com filtro por supervisor | em risco: simulação do quadro (01/12 12h) vencida; sem data nova **[estimativa do gerente, 30/11]** | T-0038 |
-| T-0060 e T-0048 | Revalidação dos números ("hoje conta") e desconto comercial com 1 casa (PRs #240 a #254 parados) | em risco, sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar |
-| T-0040 | Trocar a loja de coleta pela web (só admin) | em risco: previsão do quadro 01/12 18h vencida; sem data nova **[estimativa do gerente, 30/11]** | T-0025 |
-| T-0041 e T-0042 | Cadastros do Analista: leitura, depois edição pela web | em risco: previsões do quadro 02/12 e 04/12 vencidas; sem data nova **[estimativa do gerente, 30/11]** | T-0038; "autorizo" do Alexandre por config |
-| T-0043 | Página "Dados e robô" | em risco: previsão do quadro 04/12 vencida; sem data nova **[estimativa do gerente, 30/11]** | T-0039 |
-| T-0049 | Uma fonte só para a regra do dado pessoal (RN-GER-011) | em risco: previsão do quadro 05/12 vencida; sem data nova **[estimativa do gerente, 30/11]** | T-0043 |
+| T-0048 | Desconto comercial total do Diretor com 1 casa do número cheio (15,0% → 15,1%; `"D1 sim"` aprovada em 30/11) | PR limpo `modulo-farois` sobre `5ae9d06` em 03/12; depois remoção do `xfail` por `testes` | revisão e merge por squash |
+| T-0038 Etapa 2 | Exportar para o RH do Painel Executivo e PDF por pessoa de Inadimplência e Rota (`docs/desenho/T-0038.md` §6) | em risco: sem data nova **[estimativa do gerente]** | decisão de retomar |
+| T-0060 (lote 2) | Revalidação dos números D1 a D16 (`#253` rascunho) | em risco: sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar |
+| T-0025 | Farol DDR, Campanhas e Expositores na web; parâmetros de campanhas pela web | em risco: sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar |
+| T-0040 | Trocar a loja de coleta pela web (só admin) | em risco: sem data nova **[estimativa do gerente, 30/11]** | T-0025 |
+| T-0041 e T-0042 | Cadastros do Analista: leitura, depois edição pela web | em risco: sem data nova **[estimativa do gerente, 30/11]** | "autorizo" do Alexandre por config |
+| T-0043 | Página "Dados e robô" | em risco: sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar |
+| T-0049 | Uma fonte só para a regra do dado pessoal (RN-GER-011) | em risco: sem data nova **[estimativa do gerente, 30/11]** | T-0043 |
 | T-0044 | Desligar o PC farol a farol | a partir de 19/12 **[estimativa do gerente, 30/11]** | cada farol 2 semanas igual no site; "ok" do Alexandre |
 
 **Fim do projeto:** cada farol igual no site por 2 semanas e o PC desligado (T-0044).
