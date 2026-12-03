@@ -698,3 +698,14 @@ def test_T0069_seletor_ssr_desativa_so_campos_do_modo_inativo(com_tempo, consult
               for c in ("mm", "aa", "de", "ate")}
     assert {c for c, html in campos.items() if "disabled" in html} == set(desligados)
     assert all('value="' in campos[c] for c in ("de", "ate"))
+
+
+def test_T0069_agregar_antes_do_inicio_da_serie_retorna_none():
+    s = serie()
+    cal = pacote69()["relatorios"]["vc_painel"]["tempo"]["calendario"]
+    antes = date(2025, 7, 1)
+    fim = date(2025, 7, 31)
+    assert antes < date.fromisoformat(s["de"])
+    for chave in ("res.fat", "res.pos", "prod.visitados", "res.ticket", "du.fat"):
+        assert intervalo.agregar(s, chave, antes, fim, None, cal) is None
+

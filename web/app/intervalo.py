@@ -213,6 +213,9 @@ def agregar(serie: dict, chave: str, ini: date, fim: date, uf: str | None = None
     if not isinstance(ind, dict):
         return None
     tipo = ind.get("tipo")
+    serie_de = serie.get("de")
+    if serie_de and ini < date.fromisoformat(serie_de):
+        return None
     if ind.get("de") and ini < date.fromisoformat(ind["de"]):
         return None
     if ind.get("grupo") == "B" and serie.get("ate_b"):
