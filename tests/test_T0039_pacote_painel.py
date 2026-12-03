@@ -425,7 +425,8 @@ def test_T0039_trava_de_tempo_para_o_extra_e_avisa(ficticio, monkeypatch):
     assert "vc_painel_sup" not in ext
     assert ext["vc_painel_avisos"] == [
         ba._aviso_painel_web(ba.AVISO_SUPERVISOR_FORA, "tempo"),
-        ba._aviso_painel_web(ba.AVISO_MES_ANTERIOR_FORA, "tempo")]
+        ba._aviso_painel_web(ba.AVISO_MES_ANTERIOR_FORA, "tempo"),
+        ba._aviso_painel_web(ba.AVISO_HISTORICO_FORA, "tempo", "set/26")]
     assert "vc_painel_ant" not in ext
     assert not any(p.get("MÊS") == "10" for _r, p in ficticio.chamadas)
     vp = _pacote(ficticio, ext)
@@ -433,6 +434,8 @@ def test_T0039_trava_de_tempo_para_o_extra_e_avisa(ficticio, monkeypatch):
     assert ("Filtro por supervisor fora desta atualização (tempo). Veja no PC."
             in vp["avisos"])
     assert ("Mês anterior fora desta atualização (tempo). Veja no PC."
+            in vp["avisos"])
+    assert ("Histórico de set/26 fora desta atualização (tempo). Veja no PC."
             in vp["avisos"])
     # o mês atual (abas e paineis) nunca espera o extra
     assert set(vp["abas"]) == {"resultado", "produtividade", "por_dia_util"}

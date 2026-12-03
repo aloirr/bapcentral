@@ -298,7 +298,7 @@ def _texto(s):
 def _cartoes_da_tela(h):
     """[(rótulo, valor no cartão ou None, [(mês, variação, fechamento)])] como a web desenha."""
     out = []
-    for art in re.findall(r'<article class="rc">(.*?)</article>', h, re.S):
+    for art in re.findall(r'<article class="rc[^"]*">(.*?)</article>', h, re.S):
         rot = _texto(re.search(r'class="rc-rot">(.*?)</div>', art, re.S).group(1))
         val = re.search(r'class="rc-valor">(.*?)</div>', art, re.S)
         fx = re.findall(r'<span class="fr">(.*?)</span> <b class="t-[a-z]*">(.*?)</b><div class="fv">(.*?)</div>', art, re.S)
@@ -314,6 +314,17 @@ def _numeros_na_faixa(h):
     return _texto(h.split('class="bc3-ks"')[1].split("</header>")[0])
 
 
+def _esperado_cartao(c: dict, t0069: bool):
+    t = c.get("tempo") if t0069 and isinstance(c.get("tempo"), dict) else None
+    if t:
+        fx = [(k.get("rotulo", ""),
+               "0%" if k.get("var") == "igual" else str(k.get("var", "")),
+               k.get("texto", "—"))
+              for k in (t.get("comparativo") or [])[:3]]
+        return str(t.get("titulo") or c["titulo"]).upper(), t["realizado"]["texto"], fx
+    return c["titulo"].upper(), c["valor"], [(f[0], f[1], f[3] or "—") for f in c["faixa"]]
+
+
 def test_RN_PAINEL_011_web_T0034_mostra_em_cada_cartao_a_comparacao_do_pc(web, mundo):
     """Web × pacote × PC: o rótulo, o número e as 3 comparações de cada cartão são os do Painel do PC (painel_rrm).
 
@@ -321,23 +332,25 @@ def test_RN_PAINEL_011_web_T0034_mostra_em_cada_cartao_a_comparacao_do_pc(web, m
     - web até a T-0050 (RD-0063): a faixa do topo tem os números (`bc3-ks`) e os 3 primeiros cartões levam o
       número lá, sem `rc-valor`; os demais trazem o `rc-valor`;
     - web da T-0052 (decisão do Alexandre, R-20261127-093750 e R-20261127-094731): a faixa RRM não tem `bc3-ks`
-      e TODO cartão traz o seu `rc-valor`, igual ao `valor` do PC.
-    Um estado misto (faixa com números e cartão repetindo o valor, ou faixa sem números e cartão sem valor)
-    falha, e as 3 abas precisam estar no mesmo caso."""
+      e TODO cartão traz o seu `rc-valor`, igual ao `valor` do PC;
+    - web da T-0069 (contrato §10.14.8, `app/intervalo.py`): com `tempo` no cartão, o rótulo, o `rc-valor` (realizado)
+      e a faixa de comparação vêm de `c["tempo"]`."""
     pc, _rel, _pac, _f = mundo
+    t0069 = (_web_origem() / "app" / "intervalo.py").is_file()
     casos = set()
     for chave, v, _t in ABAS:
         h = web.get(f"/painel?aba={chave}").text
         tela = _cartoes_da_tela(h)
-        assert [t[0] for t in tela] == [c["titulo"].upper() for c in pc[v]], chave
+        esp = [_esperado_cartao(c, t0069) for c in pc[v]]
+        assert [t[0] for t in tela] == [e[0] for e in esp], chave
         faixa_topo = _numeros_na_faixa(h)
         casos.add("faixa" if faixa_topo is not None else "T-0052")
-        for i, ((rot, val, fx), c) in enumerate(zip(tela, pc[v])):
-            assert fx == [(f[0], f[1], f[3] or "—") for f in c["faixa"]], (chave, rot)
+        for i, ((rot, val, fx), (_e_rot, e_val, e_fx)) in enumerate(zip(tela, esp)):
+            assert fx == e_fx, (chave, rot)
             if faixa_topo is not None and i < 3:
-                assert val is None and c["valor"] in faixa_topo, (chave, rot)
+                assert val is None and e_val in faixa_topo, (chave, rot)
             else:
-                assert val == c["valor"], (chave, rot, val, c["valor"])
+                assert val == e_val, (chave, rot, val, e_val)
         com_numero = [tuple(f[2] for f in fx) for _r, _v, fx in tela if any(f[2] != "—" for f in fx)]
         assert len(com_numero) == len(set(com_numero)), (chave, com_numero)   # nenhum cartão repete a comparação de outro
     assert len(casos) == 1, casos                                   # as 3 abas no mesmo caso (faixa × T-0052)

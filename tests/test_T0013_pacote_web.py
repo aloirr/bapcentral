@@ -563,14 +563,8 @@ def test_T0013_criterio3_sem_url_nem_token_nem_monta(monkeypatch, caplog):
     assert "pulado" in caplog.text
 
 
-def _robo_com_mes_anterior() -> bool:
-    """transição T-0039: até o #249; o robô da T-0039 (#249) monta também o
-    vc_painel do mês anterior fechado (contrato §10.14.1)."""
-    return hasattr(ba, "montar_extras_painel_web")
-
-
 def test_T0013_coletar_chama_montar_vc_painel_e_farois_web(monkeypatch,
-                                                           tmp_path):
+                                                          tmp_path):
     import relatorios_nucleo
     chamadas = []
 
@@ -578,13 +572,44 @@ def test_T0013_coletar_chama_montar_vc_painel_e_farois_web(monkeypatch,
         chamadas.append((rid, params))
         return {"id": rid}
     monkeypatch.setattr(relatorios_nucleo, "montar", _montar)
-    # T-0039 (§10.14.5): o cache diário do mês anterior vai para a pasta do
-    # teste, nunca para o temp do PC (sem raising: o main antes do #249 não
-    # tem a função)
-    monkeypatch.setattr(ba, "_pasta_cache_web", lambda: tmp_path / "cache",
-                        raising=False)
+    # (T-0069) o dia do pacote fixo: o historico conta M-2 a partir de hoje
+    monkeypatch.setattr(ba, "_agora_manaus", lambda: datetime(
+        2026, 11, 27, 6, 45, tzinfo=timezone(timedelta(hours=-4))))
+    # cache dos extras em tmp: nada no disco e nenhum mes ja pronto
+    monkeypatch.setattr(ba, "_pasta_cache_web", lambda: tmp_path / "cache")
+    # Setembro é M−2 no cenário. A seleção dos meses só lê o Planner do teste.
+    monkeypatch.setattr(ba, "PASTA_LOCAL", tmp_path)
+    planner = tmp_path / "SISTEMA BAP" / "PLANNER_MESES"
+    planner.mkdir(parents=True)
+    (planner / "planner_config_2026-09.json").write_text(
+        json.dumps({"feriados": []}), encoding="utf-8")
+    historicos = []
+    _hist_real = ba.montar_historico_painel
+
+    def _hist(*a, **k):
+        r = _hist_real(*a, **k)
+        historicos.append(r)
+        return r
+    monkeypatch.setattr(ba, "montar_historico_painel", _hist)
     saida = ba.coletar_relatorios_web(2026, 11)
     params = {"ANO": "2026", "MÊS": "11"}
+    # (T-0039 e T-0069, RN-GER-021) os extras do Painel montam OUTROS meses:
+    # o mes anterior (1 vez) e o historico M-2 a M-13 (no maximo 1 mes novo
+    # por rodada; montagem que falha gasta uma tentativa)
+    do_pacote = ("11", "2026-11")
+    extras = [c for c in chamadas if (c[1] or {}).get("MÊS") not in do_pacote]
+    assert chamadas[:2] == [("vc_painel", params),
+                            ("vc_painel", {"ANO": "2026", "MÊS": "10"})]
+    chamadas = [c for c in chamadas if c not in extras]
+    assert all(rid == "vc_painel" and "UF" not in p for rid, p in extras)
+    assert extras.count(("vc_painel", {"ANO": "2026", "MÊS": "10"})) == 1
+    hist = [c for c in extras if c[1] != {"ANO": "2026", "MÊS": "10"}]
+    meses_h = {(str(a), str(m)) for a, m in ba.meses_historico_web(2026, 11)}
+    assert all((p["ANO"], p["MÊS"]) in meses_h for _r, p in hist)
+    assert 1 <= len(hist) <= (ba.WEB_PAINEL_HIST_NOVOS
+                              + ba.WEB_PAINEL_HIST_TENTATIVAS - 1)
+    assert len(historicos) == 1
+    assert len(historicos[0]) <= ba.WEB_PAINEL_HIST_NOVOS == 1
     farois = _farois_web()
     assert FAROIS_OBRIGATORIOS <= set(farois) <= FAROIS_PERMITIDOS
     assert {"vc_painel", *farois} <= set(saida)      # T-0022 soma os recortes por estado (_uf)
@@ -594,16 +619,9 @@ def test_T0013_coletar_chama_montar_vc_painel_e_farois_web(monkeypatch,
     if "pv_indicadores" in esperado:
         esperado["pv_indicadores"] = {"MÊS": "2026-11"}
     # uma chamada por farol, na ordem, com o mês do pacote; as chamadas com
-    # UF são as do recorte por estado (montar_por_uf_web) e as com SUPERVISOR
-    # as do filtro por supervisor (T-0039; aqui o PC não lista nenhum)
-    assert not [c for c in chamadas if "SUPERVISOR" in (c[1] or {})]
-    # transição T-0039: até o #249 (testes/T-0039-pacote): com o robô da
-    # T-0039, logo depois do vc_painel do mês vem o do mês anterior fechado
-    # (OUT/2026, painel_diretor._mes_ant), uma vez só; sem ele, nenhuma
-    ant = ([("vc_painel", {"ANO": "2026", "MÊS": "10"})]
-           if _robo_com_mes_anterior() else [])
+    # UF são as do recorte por estado (montar_por_uf_web)
     assert [c for c in chamadas if "UF" not in (c[1] or {})] == [
-        ("vc_painel", params)] + ant + [(rid, esperado[rid]) for rid in farois]
+        ("vc_painel", params)] + [(rid, esperado[rid]) for rid in farois]
     # o recorte por estado do PC é montado para quem o usa (T-0022, T-0024)
     for rid in farois:
         if REGRA_UF_PERMITIDOS[rid][0] in ("meta", "kpis_uf"):
