@@ -16,7 +16,7 @@ from datetime import date, datetime
 from io import BytesIO
 from xml.sax.saxutils import escape
 
-from . import marca, pacotes, tabelas
+from . import marca, pacotes, render, tabelas
 from .render import RE_DATA
 
 MAX_LINHAS_PDF = 3000                      # a tabela é para olhar; o resto vai no Excel
@@ -300,6 +300,30 @@ def painel_para_xlsx(rel: dict, aba: str, vi: dict, uf: str, gerado_em: str = ""
             insights += [[ln[1]] for ln in b.get("linhas") or [] if len(ln) > 1]
     if insights:
         tabs.append(_tab_xlsx("Leitura", [("FRASE", "texto")], insights, topo=topo))
+    return tabs
+
+
+def intervalo_para_xlsx(rel: dict, aba_rrm: dict, p: dict, uf: str, sup: str, gerado_em: str = "") -> list[dict]:
+    """T-0069 (§10.14.12): o Excel do intervalo de datas de uma aba RRM. Folha "Cartões" (RÓTULO, VALOR, DETALHE = "per. ant. ...")
+    e folha "Por estado" (ESTADO e uma coluna por cartão, o realizado). O cabeçalho diz o período, o filtro e a hora do PC."""
+    tela = render.aba_para_tela(aba_rrm, uf or None)
+    cards, _ = render.cartoes_intervalo(tela["brutos"], tela["visao"], p["serie"], p["tempo"], p["ini"], p["fim"], uf or None)
+    ini, fim = p["ini"], p["fim"]
+    filtro = AVISO_FILTRO_NAO_VALE if sup else (f"Estado: {uf}" if uf else "BAP inteira")
+    topo = [f"{marca.EMPRESA} · Painel Executivo · {str(aba_rrm.get('titulo', '')).replace('Painel · ', '').capitalize()}",
+            f"Período: {ini.strftime('%d/%m/%Y')} a {fim.strftime('%d/%m/%Y')} ({p['du']})", filtro, f"Dados do PC de: {gerado_em}"]
+    ks = [[c["titulo"], c["valor"], (f"{c['per_ant']['rot']} {c['per_ant']['var']} ({c['per_ant']['real']})" if c["per_ant"] else "")]
+          for c in cards]
+    tabs = [_tab_xlsx("Cartões", [("RÓTULO", "texto"), ("VALOR", "texto"), ("DETALHE", "texto")], ks, topo=topo)]
+    if not uf:
+        ufs = [b["uf"] for c in cards for b in ((c["estados"] or {}).get("barras") or [])]
+        ufs = list(dict.fromkeys(ufs))
+        com = [c for c in cards if c["estados"]]
+        if ufs and com:
+            def txt(c, u):
+                return next((b["txt"] for b in c["estados"]["barras"] if b["uf"] == u), "—")
+            tabs.append(_tab_xlsx("Por estado", [("ESTADO", "texto")] + [(c["titulo"], "texto") for c in com],
+                                  [[u] + [txt(c, u) for c in com] for u in ufs], topo=topo))
     return tabs
 
 

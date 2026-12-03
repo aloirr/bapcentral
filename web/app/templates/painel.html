@@ -6,29 +6,19 @@
 {# PC: a página não rola (§7.1); gráfico e tabelas ficam lado a lado, cada caixa rola por dentro (classe `painel-corpo`, bc3.js) #}
 {% block mainclass2 %} painel-corpo{% endblock %}
 {% block faixa %}
-{% if not tela and not tela_f %}{{ faixa_simples("Painel Executivo") }}
+{% if not tela and not tela_f and not so_rrm %}{{ faixa_simples("Painel Executivo") }}
 {% else %}{% include "_painel_cab.html" %}{% endif %}
 {% endblock %}
 {% block corpo %}
-{% if aviso_sup %}<p class="aviso atencao">{{ aviso_sup }}</p>{% endif %}
-{% for a in (vi.avisos if vi else []) %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
-{% if not tela and not tela_f %}
-{# sem pacote, o aviso é o da casca (base.html); com pacote que veio sem o painel, este #}
-{% if gerado_em %}<p class="aviso atencao">O painel não veio no último pacote do PC.</p>{% endif %}
-{% elif tela_f %}
-{% for a in tela_f.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
-{% with tela=tela_f, rot_resumo="O que o painel diz" %}{% include "_resumo.html" %}{% endwith %}
-{% else %}
-{% for a in tela.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
-<section class="rrm{{ ' rrm-recorte' if tela.uf }}">
-{% for c in tela.cartoes %}
-<article class="rc">
+{% macro cartao_rrm(c) %}
+<article class="rc{{ ' rc-sem-barras' if not c.estados }}">
   <div class="rc-topo">
     <div class="rc-id">
       <div class="rc-rot">{{ c.titulo }}</div>
       {# T-0052: todo cartão tem a mesma estrutura: título, valor, legenda (linha sempre reservada), faixa e gráfico #}
-      <div class="rc-valor">{{ c.valor }}</div>
-      <div class="rc-leg"{% if c.legenda %} title="{{ c.legenda }}"{% endif %}>{{ c.legenda }}</div>
+      <div class="rc-valor"{% if c.aviso_valor %} title="{{ c.aviso_valor }}"{% endif %}>{{ c.valor }}</div>
+      {# T-0069: realizado como número; "Projeção do mês" só no mês atual; "per. ant." no intervalo #}
+      <div class="rc-leg"{% if c.legenda %} title="{{ c.legenda }}"{% endif %}>{% if c.proj %}{{ c.real_rot }}<span class="rc-proj">{{ c.proj_rot }} <b>{{ c.proj }}</b></span>{% elif c.per_ant %}<span class="fr">{{ c.per_ant.rot }}</span> <b class="t-{{ c.per_ant.tom or 'neutro' }}">{{ c.per_ant.var }}</b> {{ c.per_ant.real }}{% if c.legenda %}<span class="rc-proj">{{ c.legenda }}</span>{% endif %}{% else %}{{ c.legenda }}{% endif %}</div>
     </div>
     {% if c.aneis %}
     <div class="rc-aneis">
@@ -49,14 +39,31 @@
   {% if c.faixa %}
   <div class="rc-faixa">
     {% for f in c.faixa %}
-    <div><span class="fr">{{ f.rot }}</span> <b class="t-{{ f.tom }}">{{ f.var }}</b><div class="fv">{{ f.real }}</div></div>
+    <div><span class="fr">{{ f.rot }}</span> <b class="t-{{ f.tom or 'neutro' }}">{{ f.var }}</b><div class="fv">{{ f.real }}</div></div>
     {% endfor %}
   </div>
-  {% elif not tela.uf %}<div class="rc-faixa vazia" aria-hidden="true"></div>
+  {% elif not tela.uf and vi.modo != 'intervalo' and tela.cartoes|selectattr('faixa')|first %}<div class="rc-faixa vazia" aria-hidden="true"></div>
   {% endif %}
   {% if not tela.uf %}<div class="rc-filete"></div>{% endif %}
   {{ barras_estados(c.estados) }}
 </article>
+{% endmacro %}
+{% if aviso_sup %}<p class="aviso atencao">{{ aviso_sup }}</p>{% endif %}
+{% for a in (vi.avisos if vi else []) %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
+{# T-0069: o painel abriu no mês anterior porque o mês atual ainda não tem nota (FT1); uma vez só, com a saída para o mês atual #}
+{% if vi and vi.sem_nota %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(periodo='atual', mes='') }}">Ver {{ vi.sel.atual_rot }}</a></p>{% endif %}
+{% if tela and tela.sem_nota and vi and vi.sel.tem_ant %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(mes='ant', periodo='') }}">Ver {{ vi.sel.ant_rot }} (fechado)</a></p>{% endif %}
+{% if so_rrm %}<p class="aviso atencao">{{ vi.so_rrm_txt }} <a href="{{ purl(**vi.link_mes) }}">Ver o mês</a></p>
+{% elif not tela and not tela_f %}
+{# sem pacote, o aviso é o da casca (base.html); com pacote que veio sem o painel, este #}
+{% if gerado_em %}<p class="aviso atencao">O painel não veio no último pacote do PC.</p>{% endif %}
+{% elif tela_f %}
+{% for a in tela_f.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
+{% with tela=tela_f, rot_resumo="O que o painel diz" %}{% include "_resumo.html" %}{% endwith %}
+{% else %}
+{% for a in tela.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
+<section class="rrm{{ ' rrm-recorte' if tela.uf }}{{ ' rrm-vazio' if tela.sem_nota }}">
+{% for c in tela.cartoes %}{{ cartao_rrm(c) }}
 {% endfor %}
 </section>
 {% endif %}
