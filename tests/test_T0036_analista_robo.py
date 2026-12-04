@@ -718,9 +718,6 @@ def test_RN_GER_006_numero_do_diretor_desconto_comercial_bate_com_o_saldo(
     assert set(barras) == set(uf_pct)
 
 
-@pytest.mark.xfail(strict=False, reason="T-0048 em transição: verde com e "
-                   "sem a correção do #245; vira teste normal depois do "
-                   "merge")
 def test_RN_GER_006_numero_do_diretor_desconto_comercial_total_com_uma_casa(
         com_diretor):
     _rels, pac = com_diretor
