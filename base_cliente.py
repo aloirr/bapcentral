@@ -32,8 +32,13 @@ Regras combinadas com o Alexandre:
 from __future__ import annotations
 
 import datetime as dt
+import json
+import os
 import re
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 
 # (29/10, Alexandre: "o minimo de pasta possivel") o cache do Python fica fora
 # da pasta do BAP (no %LOCALAPPDATA%\BAP_TOOLS\cache de cada maquina): sem
@@ -1183,6 +1188,17 @@ def gerar_base_cliente(caminho_tabela, caminho_saida, referencia=None,
     out.close()
     gerar_base_cliente.ultimo_historico = {"notas": len(hist_nf),
                                            "itens": len(hist_det)}
+    gerar_base_cliente.ultimo_envio_catalogo = {"enviado": False, "motivo": "nao_configurado"}
+    if not caminho_saida.name.upper().startswith("SIMULACAO"):
+        if os.environ.get("BAP_CATALOGO_HISTORICO_URL") and os.environ.get("BAP_CATALOGO_CHAVE_INTERNA"):
+            try:
+                payload_cat = montar_payload_historico_catalogo(linhas, hist_det, ref)
+                gerar_base_cliente.ultimo_envio_catalogo = enviar_historico_catalogo(payload_cat)
+            except Exception as exc:  # noqa: BLE001
+                gerar_base_cliente.ultimo_envio_catalogo = {
+                    "enviado": False,
+                    "motivo": f"erro:{type(exc).__name__}",
+                }
     return len(linhas), ref
 
 
@@ -1214,3 +1230,154 @@ def colunas_faltando(caminho) -> list:
     except (OSError, ValueError, StopIteration, KeyError):
         return []
     return [c for c in CABECALHO if c not in cab]
+
+
+# ---------------------------------------------------------------------------
+# CAT-SIM (03/12/2026): exportação do histórico por CNPJ para o BAP Catálogo.
+# Regra inegociável: ZERO preço, ZERO valor, ZERO desconto, ZERO estoque e
+# ZERO dado pessoal (CPF/telefone/e-mail). Só CNPJ (14 dígitos), nome da
+# empresa e códigos BAP comprados com última data e quantidade.
+# ---------------------------------------------------------------------------
+_CONTA_TESTE_CATALOGO = "000040"
+
+
+def _e_interno_catalogo(nome: str = "", fantasia: str = "") -> bool:
+    try:
+        from bap_dados import _interno  # noqa: PLC0415
+        return bool(_interno(nome, fantasia))
+    except ImportError:
+        s = f"{nome or ''} {fantasia or ''}".upper()
+        return bool(re.search(r"\bFRW\b", s)) or "BAP AUTOPARTS" in s or "BAP AUTO PARTS" in s or "PMZ DISTRIBUIDORA" in s
+
+
+def _cnpj14(valor) -> str:
+    dig = re.sub(r"\D", "", texto(valor))
+    return dig if len(dig) == 14 else ""
+
+
+def montar_payload_historico_catalogo(linhas_clientes, hist_det, referencia=None) -> dict:
+    """Função pura (CAT-SIM): monta o JSON de histórico por CNPJ para o BAP Catálogo.
+
+    Regras:
+    - Exclui CNPJs internos (BAP AUTOPARTS / FRW / PMZ DISTRIBUIDORA) e conta 000040.
+    - Aceita apenas CNPJ com 14 dígitos (CPF de 11 dígitos e vazios ficam fora).
+    - Lista branca estrita de campos: nunca envia preço, valor, tabela, desconto ou estoque.
+    - Considera apenas linhas de compra com quantidade > 0 e código de produto preenchido.
+    """
+    idx_cod = CABECALHO.index("COD_CLIENTE")
+    idx_cnpj = CABECALHO.index("CNPJ")
+    idx_nome = CABECALHO.index("NOME_CLIENTE")
+    idx_fant = CABECALHO.index("NOME_FANTASIA")
+
+    nomes_por_cnpj: dict[str, str] = {}
+    internos_cod: set[str] = {_CONTA_TESTE_CATALOGO}
+    internos_cnpj: set[str] = set()
+
+    for linha in linhas_clientes or []:
+        if isinstance(linha, dict):
+            cod = texto(linha.get("COD_CLIENTE")).zfill(6)
+            cnpj = _cnpj14(linha.get("CNPJ"))
+            nome = texto(linha.get("NOME_CLIENTE"))
+            fant = texto(linha.get("NOME_FANTASIA"))
+        else:
+            cod = texto(linha[idx_cod]).zfill(6) if len(linha) > idx_cod else ""
+            cnpj = _cnpj14(linha[idx_cnpj]) if len(linha) > idx_cnpj else ""
+            nome = texto(linha[idx_nome]) if len(linha) > idx_nome else ""
+            fant = texto(linha[idx_fant]) if len(linha) > idx_fant else ""
+        if cod == _CONTA_TESTE_CATALOGO or _e_interno_catalogo(nome, fant):
+            if cod:
+                internos_cod.add(cod)
+            if cnpj:
+                internos_cnpj.add(cnpj)
+            continue
+        if cnpj and cnpj not in nomes_por_cnpj:
+            nomes_por_cnpj[cnpj] = fant or nome
+
+    # hist_det: [cod, cnpj, nf, pedido, data, forma, cod_prod, desc_prod, qtd, tabela, desconto, total]
+    por_cnpj: dict[str, dict[str, dict]] = defaultdict(dict)
+    for row in hist_det or []:
+        if len(row) < 9:
+            continue
+        cod = texto(row[0]).zfill(6)
+        cnpj = _cnpj14(row[1])
+        if not cnpj or cod in internos_cod or cnpj in internos_cnpj:
+            continue
+        cod_prod = texto(row[6]).upper()
+        qtd = numero(row[8])
+        if not cod_prod or qtd <= 0:
+            continue
+        nf = texto(row[2])
+        d = row[4] if isinstance(row[4], dt.date) else data_de(row[4])
+        data_iso = d.isoformat() if isinstance(d, dt.date) else ""
+
+        atual = por_cnpj[cnpj].get(cod_prod)
+        if atual is None:
+            por_cnpj[cnpj][cod_prod] = {
+                "codigo": cod_prod,
+                "ultima_compra": data_iso,
+                "qtd_total": round(qtd, 4),
+                "_nfs": {nf} if nf else set(),
+            }
+        else:
+            atual["qtd_total"] = round(atual["qtd_total"] + qtd, 4)
+            if data_iso and (not atual["ultima_compra"] or data_iso > atual["ultima_compra"]):
+                atual["ultima_compra"] = data_iso
+            if nf:
+                atual["_nfs"].add(nf)
+
+    clientes = []
+    for cnpj in sorted(por_cnpj.keys()):
+        itens = []
+        for item in por_cnpj[cnpj].values():
+            itens.append({
+                "codigo": item["codigo"],
+                "ultima_compra": item["ultima_compra"] or None,
+                "qtd_total": int(item["qtd_total"]) if float(item["qtd_total"]).is_integer() else item["qtd_total"],
+                "compras": max(1, len(item["_nfs"])),
+            })
+        itens.sort(key=lambda x: (x["ultima_compra"] or "", x["codigo"]), reverse=True)
+        clientes.append({
+            "cnpj": cnpj,
+            "nome": nomes_por_cnpj.get(cnpj, ""),
+            "itens": itens,
+        })
+
+    ref_iso = referencia.isoformat() if isinstance(referencia, dt.date) else (texto(referencia) or None)
+    return {
+        "versao": 1,
+        "referencia": ref_iso,
+        "gerado_em": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "clientes": clientes,
+    }
+
+
+def enviar_historico_catalogo(payload: dict, url: str | None = None, chave: str | None = None, timeout: int = 30) -> dict:
+    """Envia o payload de histórico ao serviço do BAP Catálogo via HTTPS + X-Chave-Interna.
+
+    Variáveis de ambiente (nunca em arquivo/log):
+    - BAP_CATALOGO_HISTORICO_URL (ex.: https://bapajudacatalogo-login.onrender.com/interno/historico-clientes)
+    - BAP_CATALOGO_CHAVE_INTERNA
+    """
+    destino = (url if url is not None else os.environ.get("BAP_CATALOGO_HISTORICO_URL", "")).strip()
+    segredo = (chave if chave is not None else os.environ.get("BAP_CATALOGO_CHAVE_INTERNA", "")).strip()
+    if not destino or not segredo:
+        return {"enviado": False, "motivo": "nao_configurado"}
+
+    parsed = urllib.parse.urlparse(destino)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and host in ("127.0.0.1", "localhost")):
+        raise ValueError("URL do histórico do catálogo deve usar HTTPS")
+
+    corpo = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    req = urllib.request.Request(
+        destino,
+        data=corpo,
+        method="POST",
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "X-Chave-Interna": segredo,
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        status = getattr(resp, "status", 200)
+        return {"enviado": 200 <= status < 300, "status": status, "clientes": len(payload.get("clientes", []))}
