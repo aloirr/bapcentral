@@ -1244,7 +1244,8 @@ _CONTA_TESTE_CATALOGO = "000040"
 
 
 def _config_envio_catalogo(url: str | None = None, chave: str | None = None) -> tuple[str, str]:
-    destino, segredo = _config_envio_catalogo(url, chave)
+    destino = (url if url is not None else os.environ.get("BAP_CATALOGO_HISTORICO_URL", "")).strip()
+    segredo = (chave if chave is not None else os.environ.get("BAP_CATALOGO_CHAVE_INTERNA", "")).strip()
     return destino, segredo
 
 
@@ -1362,8 +1363,7 @@ def enviar_historico_catalogo(payload: dict, url: str | None = None, chave: str 
     - BAP_CATALOGO_HISTORICO_URL (ex.: https://bapajudacatalogo-login.onrender.com/interno/historico-clientes)
     - BAP_CATALOGO_CHAVE_INTERNA
     """
-    destino = (url if url is not None else os.environ.get("BAP_CATALOGO_HISTORICO_URL", "")).strip()
-    segredo = (chave if chave is not None else os.environ.get("BAP_CATALOGO_CHAVE_INTERNA", "")).strip()
+    destino, segredo = _config_envio_catalogo(url, chave)
     if not destino or not segredo:
         return {"enviado": False, "motivo": "nao_configurado"}
 
