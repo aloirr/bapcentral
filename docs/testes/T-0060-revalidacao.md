@@ -25,7 +25,7 @@ O que o lote 1 já prova não se repete aqui (`tests/test_T0060_painel_x_pedidos
 - parcial de RV no grupo B e no último DU;
 - `fechar_atingimentos`.
 
-O desconto 15,0% × 15,1% é a T-0048, com xfail em `tests/test_T0036_analista_robo.py`.
+O desconto 15,1% (T-0048) já foi corrigido em #296 e coberto sem xfail em `tests/test_T0036_analista_robo.py` (#298).
 
 ## Legenda
 - **A**: hoje conta. Projeção = real ÷ DU passados (com hoje) × DU do mês.
@@ -59,7 +59,7 @@ O desconto 15,0% × 15,1% é a T-0048, com xfail em `tests/test_T0036_analista_r
 | Ticket por cliente | M3M | — | A | ticket ÷ média dos tickets de ago, set e out − 1 | −23% vs ago–out | −23% vs ago–out | ✅ | idem |
 | Markup | Realizado e projeção | Farol de Markup | — | o do farol | 26,9% | 26,9% | ✅ | `test_RN_GER_007_diretor_markup_igual_ao_farol_e_media_du_ate_ontem` |
 | Markup | Média/DU | Farol de Markup (Margem) | — | margem × (fat. até ontem ÷ fat. do mês) ÷ 12 | R$ 2,0 mil | R$ 2,0 mil | ✅ | idem |
-| Desconto comercial | Realizado | Farol de Saldo | — | % com 1 casa do número cheio | 15,1% | 15,0% | ❌ T-0048 | `tests/test_T0036_analista_robo.py` (xfail) |
+| Desconto comercial | Realizado | Farol de Saldo | — | % com 1 casa do número cheio | 15,1% | 15,1% | ✅ (T-0048 corrigida em #296/#298) | `tests/test_T0036_analista_robo.py` |
 | Desconto comercial | Média/DU | Farol de Saldo (R$) | — | R$ 21.036 × fração até ontem ÷ 12 | R$ 1,7 mil | R$ 1,7 mil | ✅ | `test_RN_GER_007_diretor_desconto_media_du_ate_ontem` |
 
 ### Painel do Diretor: bloco 2 · Execução no PDV
@@ -141,7 +141,7 @@ O desconto 15,0% × 15,1% é a T-0048, com xfail em `tests/test_T0036_analista_r
 | Projeção | último DU (30/11) | — | A | o mês corre: "no ritmo de hoje" | não "mês fechado" | não "mês fechado" | ✅ (D14 corrigido em #304) | `test_RN_GER_007_executivo_no_ultimo_du_nao_diz_mes_fechado` |
 | Ating. projetado | valor e nec./dia | Farol de Metas | A | 164.717 ÷ 1,5 mi; (1,5 mi − real) ÷ 6 | 11% · R$ 231.216/dia | igual | ✅ | `test_RN_GER_007_cartoes_por_du_grupo_A_com_hoje_grupo_B_ate_ontem` |
 | Pedidos em aberto | valor, pedidos e atrasados | Farol de Pedidos (Em aberto) | A | VEA | R$ 12.696 · 10 · 3 | igual | ✅ | `test_RN_GER_002_pedidos_em_aberto_cartoes_executivo_e_farol_de_pedidos` |
-| Markup · Desconto | valor | Farol de Markup / Saldo | — | o do farol | 26,9% · 15% | 26,9% · 15% | ✅ (15,0 × 15,1: T-0048) | `test_RN_GER_007_diretor_markup_igual_ao_farol_e_media_du_ate_ontem` |
+| Markup · Desconto | valor | Farol de Markup / Saldo | — | o do farol | 26,9% · 15% | 26,9% · 15% | ✅ (Diretor 15,1%: T-0048 corrigida em #296/#298) | `test_RN_GER_007_diretor_markup_igual_ao_farol_e_media_du_ate_ontem` |
 | Faturamento · M3M | valor | TABELA_BAP | A | média do líquido de ago, set e out; projeção ÷ M3M − 1 | R$ 236.982 · −30,5% | igual | ✅ | `test_RN_GER_002_executivo_devolucoes_m3m_e_volume` |
 | Faturamento · Devoluções | valor e % | TABELA_BAP | A | Σ DEV; ÷ faturado líquido | R$ 5.552 · 4,9% | igual | ✅ | idem |
 | Volume | valor e projeção | TABELA_BAP | A | unidades VND − DEV; ÷ 13 × 19 | 2.497 · 3.649 | igual | ✅ | idem |

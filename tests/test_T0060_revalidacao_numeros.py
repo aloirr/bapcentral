@@ -27,8 +27,8 @@ testes de função pura e os itens injetados usam códigos fictícios
 O que o lote 1 já testa (tests/test_T0060_painel_x_pedidos.py) não se
 repete aqui: projeção do faturamento 164.717, positivação projetada 66,
 peças do RRM até ontem, visitas do Diretor 989 e projeção 1.566, parcial de
-RV. O desconto 15,0% × 15,1% é a T-0048 (xfail em
-tests/test_T0036_analista_robo.py).
+RV. O desconto 15,1% (T-0048) já é coberto sem xfail em
+tests/test_T0036_analista_robo.py (#296/#298).
 
 Todos os 21 defeitos (D1..D16) foram corrigidos nos PRs #302, #303 e #304;
 os 47 testes passam sem xfail. A matriz está em
@@ -280,7 +280,7 @@ def test_RN_GER_007_diretor_markup_igual_ao_farol_e_media_du_ate_ontem(d):
 
 def test_RN_GER_007_diretor_desconto_media_du_ate_ontem(d):
     """Média/DU do desconto = R$ de desconto do Farol de Saldo × (faturado até
-    ontem ÷ do mês) ÷ 12. O % (15,0 × 15,1) é a T-0048."""
+    ontem ÷ do mês) ÷ 12. O % (15,1%, T-0048) já é coberto em #296/#298."""
     k_dc = _kpi(d.saldo, "Desconto comercial")
     dc_rs = _num(k_dc["detalhe"])
     f_ont = _real(d.itens, _ini(HOJE), ONTEM) / _real(
