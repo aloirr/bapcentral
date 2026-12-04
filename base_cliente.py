@@ -36,7 +36,6 @@ import json
 import os
 import re
 import sys
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -1190,10 +1189,13 @@ def gerar_base_cliente(caminho_tabela, caminho_saida, referencia=None,
                                            "itens": len(hist_det)}
     gerar_base_cliente.ultimo_envio_catalogo = {"enviado": False, "motivo": "nao_configurado"}
     if not caminho_saida.name.upper().startswith("SIMULACAO"):
-        if os.environ.get("BAP_CATALOGO_HISTORICO_URL") and os.environ.get("BAP_CATALOGO_CHAVE_INTERNA"):
+        url_cat, chave_cat = _config_envio_catalogo()
+        if url_cat and chave_cat:
             try:
-                payload_cat = montar_payload_historico_catalogo(linhas, hist_det, ref)
-                gerar_base_cliente.ultimo_envio_catalogo = enviar_historico_catalogo(payload_cat)
+                payload_cat = montar_payload_historico_catalogo(linhas + excluidos, hist_det, ref)
+                gerar_base_cliente.ultimo_envio_catalogo = enviar_historico_catalogo(
+                    payload_cat, url=url_cat, chave=chave_cat
+                )
             except Exception as exc:  # noqa: BLE001
                 gerar_base_cliente.ultimo_envio_catalogo = {
                     "enviado": False,
@@ -1241,13 +1243,14 @@ def colunas_faltando(caminho) -> list:
 _CONTA_TESTE_CATALOGO = "000040"
 
 
+def _config_envio_catalogo(url: str | None = None, chave: str | None = None) -> tuple[str, str]:
+    destino, segredo = _config_envio_catalogo(url, chave)
+    return destino, segredo
+
+
 def _e_interno_catalogo(nome: str = "", fantasia: str = "") -> bool:
-    try:
-        from bap_dados import _interno  # noqa: PLC0415
-        return bool(_interno(nome, fantasia))
-    except ImportError:
-        s = f"{nome or ''} {fantasia or ''}".upper()
-        return bool(re.search(r"\bFRW\b", s)) or "BAP AUTOPARTS" in s or "BAP AUTO PARTS" in s or "PMZ DISTRIBUIDORA" in s
+    from bap_dados import _interno  # noqa: PLC0415
+    return bool(_interno(nome, fantasia))
 
 
 def _cnpj14(valor) -> str:
@@ -1307,7 +1310,7 @@ def montar_payload_historico_catalogo(linhas_clientes, hist_det, referencia=None
         if not cod_prod or qtd <= 0:
             continue
         nf = texto(row[2])
-        d = row[4] if isinstance(row[4], dt.date) else data_de(row[4])
+        d = data_de(row[4])
         data_iso = d.isoformat() if isinstance(d, dt.date) else ""
 
         atual = por_cnpj[cnpj].get(cod_prod)
@@ -1342,7 +1345,8 @@ def montar_payload_historico_catalogo(linhas_clientes, hist_det, referencia=None
             "itens": itens,
         })
 
-    ref_iso = referencia.isoformat() if isinstance(referencia, dt.date) else (texto(referencia) or None)
+    ref_d = data_de(referencia)
+    ref_iso = ref_d.isoformat() if ref_d else (texto(referencia) or None)
     return {
         "versao": 1,
         "referencia": ref_iso,
