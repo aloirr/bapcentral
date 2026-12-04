@@ -1,9 +1,10 @@
 {# T-0034: cabeçalho BC3 do Painel Executivo (contrato tela-bc3 §4 e §5; parecer de UX §5.2): faixa com os números da aba,
    abas curtas numa linha ("Indicadores ▾" leva as últimas no PC; "Mais ▾" no celular) e o filtro de estado.
    Os números vêm prontos de `render.faixa_painel` (a web não recalcula). #}
-{% from "_faixa.html" import quando, selo_velho, filtro_uf, filtro_uf_off, numeros %}
+{% from "_faixa.html" import quando, selo_velho, filtro_uf, filtro_uf_off, numeros, trilha_nav %}
 {% set filtro_ufs = (filtros.ufs if filtros else []) or [] %}
 <header class="bc3-faixa">
+  {{ trilha_nav(trilha) }}
   <div class="bc3-tt">
     <h1>Painel Executivo{% if tela and tela.como_ler %}<span class="bc3-info" tabindex="0" role="note" title="{{ tela.como_ler }}" aria-label="Como ler: {{ tela.como_ler }}">ⓘ</span>{% endif %}</h1>
     {# mês fechado: a faixa mostra o carimbo da MONTAGEM do mês anterior (o aviso da hora vai no title) e o selo curto; o mês já está no seletor #}

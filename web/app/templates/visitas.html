@@ -12,7 +12,7 @@
    Sem print da Máxima (D5): o código vai pequeno, "para o suporte". Nenhum nome de vendedor ou de cliente. #}
 {% block faixa %}{% set e = v.e %}{{ faixa_simples("Atualizar visitas", [
   {"rot": "Situação", "valor": v.situacao, "cor": v.situacao_cor},
-  {"rot": "Acessos à Máxima hoje", "valor": v.logins ~ " de " ~ v.logins_max}]) }}{% endblock %}
+  {"rot": "Acessos à Máxima hoje", "valor": v.logins ~ " de " ~ v.logins_max}], trilha=trilha) }}{% endblock %}
 {% block corpo %}
 {% set e = v.e %}{% set a = v.agora %}{% set p = v.periodo %}{% set d = v.diag %}
 <div class="vz"{% if v.espera %} data-atualiza="{{ v.atualiza_s }}"{% endif %}>

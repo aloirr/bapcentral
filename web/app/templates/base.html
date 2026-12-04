@@ -17,9 +17,15 @@
     <a class="bc3-marca" href="/"><i aria-hidden="true"></i><span>BAP Central<small>{{ empresa }}</small></span></a>
     <nav class="bc3-nav" aria-label="Seções">
     {% for g in nav %}
-    <div class="bc3-grupo"><small>{{ g.nome }}</small>
-      {% for i in g.itens %}{% if i.href %}<a href="{{ i.href }}" class="{{ 'on' if i.ativo }}"{{ ' aria-current="page"'|safe if i.ativo }}>{{ i.nome }}</a>{% else %}<span class="indisp">{{ i.nome }}<small>Sem dados hoje</small></span>{% endif %}{% endfor %}
+    {% if g.fixo %}
+    <div class="bc3-grupo bc3-inicio">
+      {% for i in g.itens %}<a href="{{ i.href }}" class="bc3-inicio-link{{ ' on' if i.ativo }}"{{ ' aria-current="page"'|safe if i.ativo }}>Início · {{ i.nome }}</a>{% endfor %}
     </div>
+    {% else %}
+    <div class="bc3-grupo"><small>{{ g.nome }}</small>
+      {% for i in g.itens %}{% if i.href %}<a href="{{ i.href }}" class="{{ 'on' if i.ativo }}"{{ ' aria-current="page"'|safe if i.ativo }}>{{ i.nome }}</a>{% else %}<span class="indisp{{ ' on' if i.ativo }}"{{ ' aria-current="page"'|safe if i.ativo }}>{{ i.nome }}<small>Sem dados hoje</small></span>{% endif %}{% endfor %}
+    </div>
+    {% endif %}
     {% endfor %}
     </nav>
     <form method="post" action="/sair" class="bc3-eu">

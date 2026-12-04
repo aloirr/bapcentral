@@ -4,7 +4,7 @@
 {% block titulo %}PDF de cada pessoa · {{ farol_nome }}{% endblock %}
 {% block cabeca %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {# T-0038: só admin e gerente (o corte é na rota); a meta RH vai dentro dos PDFs, nunca na tela (regra 8) #}
-{% block faixa %}{{ faixa_simples("PDF de cada pessoa · " ~ farol_nome) }}{% endblock %}
+{% block faixa %}{{ faixa_simples("PDF de cada pessoa · " ~ farol_nome, trilha=trilha) }}{% endblock %}
 {% block corpo %}
 {% if not itens %}
 <p class="aviso atencao">Os PDFs ainda não chegaram do PC.</p>
@@ -13,10 +13,10 @@
 {{ aviso_envio(envio_pendente) }}
 
 <div class="pdfs-grade">{% for i in itens %}<div class="pdf-cartao"><b>{{ i.rotulo }}</b><a href="/farol/vc_meta/pdfs/{{ i.id }}.pdf" title="{{ i.kb }} KB">Baixar PDF</a></div>{% endfor %}</div>
-<div class="bc3-sub"><div class="bc3-acoes bc3-acoes-meta" role="group" aria-label="Gerar">
+<div class="bc3-rodape bc3-acoes-meta" role="toolbar" aria-label="Ações da página">
   {% if pode_enviar %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente, rotulo) }}{% endif %}
-  <a class="bc3-bt" href="/farol/vc_meta/pdfs.zip">Baixar todos (.zip)</a>
+  <a class="bc3-bt{{ '' if (pode_enviar and not envio_pendente) else ' bc3-bt-verde' }}" href="/farol/vc_meta/pdfs.zip">Baixar todos (.zip)</a>
   <a class="bc3-bt" href="/farol/vc_meta">Voltar ao farol</a>
-</div></div>
+</div>
 {% endif %}
 {% endblock %}

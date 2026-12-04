@@ -1,17 +1,18 @@
 {# Grade de tabela do farol. `tab` = tabelas.tabela_para_tela (ou uma junta); `base` liga os cabeçalhos à ordenação #}
 {% macro celula(v, curto=false) %}{% set t = selo_curto(v.t) if curto else v.t %}{% if v.b %}<span class="atend"><span class="atend-trilho"><i style="width:{{ v.b.w }}%;background:{{ v.b.f }}"></i></span><b>{{ v.t }}</b></span>{% elif v.f %}<span class="selo" style="background:{{ v.f }};color:{{ v.c }}"{% if t != v.t %} title="{{ v.t }}"{% endif %}>{{ t }}</span>{% else %}{{ t }}{% endif %}{% endmacro %}
-{# T-0021: botão de editar (quem edita o lugar) e marca "Aguardando o PC" / "O PC recusou" numa coluna à esquerda #}
+{# T-0021 / T-0068: ações por linha na última coluna ("Ações"): botão "Editar" à vista + menu acessível "Ações ▾" e marca "Aguardando o PC" / "O PC recusou" #}
 {# T-0037: `longo` (celular, sem hover) escreve a mensagem da linha sem chave em vez do "—" com dica #}
-{% macro edcel(e, longo=false) %}{% if e.url %}<a class="bt-ed" href="{{ e.url }}">Editar</a>{% elif e.sem_chave %}{% set msg = e.msg_sem_chave %}{% if longo %}<span class="ed-nao">{{ msg }}</span>{% else %}<span class="ed-nao" title="{{ msg }}">—</span>{% endif %}{% endif %}{% if e.marca == 'pendente' %}<span class="ed-marca ed-pend" title="{{ e.dica }}">Aguardando o PC</span>{% elif e.marca == 'erro' %}<span class="ed-marca ed-erro" title="{{ e.dica }}">O PC recusou</span>{% endif %}{% endmacro %}
+{% macro edcel(e, longo=false, ed_cab="Editar", sel_url="") %}<div class="bc3-col-acoes-in">{% if e and e.url %}<a class="bt-ed" href="{{ e.url }}">Editar</a>{% elif e and e.sem_chave %}{% set msg = e.msg_sem_chave %}{% if longo %}<span class="ed-nao">{{ msg }}</span>{% else %}<span class="ed-nao" title="{{ msg }}">—</span>{% endif %}{% endif %}{% if (e and e.url) or sel_url %}<details class="bc3-menu-acoes" data-acoes-menu><summary class="bc3-bt bc3-bt-acoes">Ações ▾</summary><div class="bc3-menu-pop" role="menu">{% if e and e.url %}<a class="bc3-menu-item" role="menuitem" href="{{ e.url }}">{{ ed_cab }}</a>{% endif %}{% if sel_url %}<a class="bc3-menu-item" role="menuitem" href="{{ sel_url }}">Ver itens do pedido</a>{% endif %}</div></details>{% endif %}</div>{% if e and e.marca == 'pendente' %}<span class="ed-marca ed-pend" title="{{ e.dica }}">Aguardando o PC</span>{% elif e and e.marca == 'erro' %}<span class="ed-marca ed-erro" title="{{ e.dica }}">O PC recusou</span>{% endif %}{% endmacro %}
 {# T-0033: dl de um popup em blocos: [[título, [[nome, texto], ...]], ...] #}
-{% macro blocos(bs) %}{% for b in bs %}{% if b[0] %}<dt class="bl">{{ b[0] }}</dt><dd class="bl"></dd>{% endif %}{% for p in b[1] %}<dt>{{ p[0] }}</dt><dd>{{ p[1] }}</dd>{% endfor %}{% endfor %}{% endmacro %}
+{% macro blocos(bs) %}{% for b in bs %}{% if b[0] %}<dt class="bl">{{ b[0] }}</dt><dd class="bl"></dd>{% endif %}{% for p in b[1] %}<dt>{{ p[0] }}</dt><dd{{ ' class="bc3-data"'|safe if (p[1]|string|length == 10 and p[1][2:3] == '/' and p[1][5:6] == '/') }}>{{ p[1] }}</dd>{% endfor %}{% endfor %}{% endmacro %}
 {# as linhas do corpo da tabela (<tr>), reaproveitadas pelo "carregar mais" (/farol/<rid>/linhas) #}
 {% macro corpo(tab, base="", fq="") %}
 {% set ed = tab.edicao if tab.edicao is defined else none %}
 {% set g = tab.grade or {"fora": [], "chave": none, "cel": {}, "blocos": []} %}{% set sc = tab.sel_col if (base and tab.sel_col is defined) else none %}
 {% set oc = g.fora %}{% set pc = g.chave %}
 {% set com_pop = pc is not none and (oc|length > 0 or sc is not none) %}
-{% for l in tab.linhas %}<tr class="tom-{{ l.tom }}{{ ' sel' if (tab.sel is defined and tab.sel == l.k) }}">{% if ed %}<td class="ed-col">{{ edcel(l.ed) }}</td>{% endif %}{% for v in l.cel %}<td class="{{ 'num' if tab.cols[loop.index0].num }}{{ ' inteira' if tab.cols[loop.index0].inteira }}{{ ' livre' if tab.cols[loop.index0].livre }}{{ ' oc' if loop.index0 in oc }}"{% if v.t|length > 18 %} title="{{ v.t }}"{% endif %}>{% if com_pop and loop.index0 == pc %}{% set pop = dados_popup(tab, l, true)|tojson|forceescape %}{% set nome_pop = tab.cols[pc].nome %}{% set titulo_pop = (nome_pop|capitalize if nome_pop|length > 3 else nome_pop) ~ " " ~ v.t %}{% if sc is not none %}<a class="sel-link" href="{{ base }}{{ fq }}&amp;sel={{ l.k }}" data-pop="{{ pop }}" data-tit="{{ titulo_pop }}" data-itens="1" aria-describedby="pop-linha">{{ celula(v) }}</a>{% else %}<span class="sel-link" tabindex="0" data-pop="{{ pop }}" data-tit="{{ titulo_pop }}" aria-describedby="pop-linha">{{ celula(v) }}</span>{% endif %}{% else %}{{ celula(v) }}{% endif %}</td>{% endfor %}</tr>
+{% set tem_acoes = ed or (sc is not none) %}
+{% for l in tab.linhas %}<tr class="tom-{{ l.tom }}{{ ' sel' if (tab.sel is defined and tab.sel == l.k) }}">{% for v in l.cel %}{% set col = tab.cols[loop.index0] %}<td class="{{ 'num' if col.num }}{{ ' data' if col.tipo in ('data', 'dia') }}{{ ' inteira' if col.inteira }}{{ ' livre' if col.livre }}{{ ' oc' if loop.index0 in oc }}"{% if v.t|length > 18 %} title="{{ v.t }}"{% endif %}>{% if com_pop and loop.index0 == pc %}{% set pop = dados_popup(tab, l, true)|tojson|forceescape %}{% set nome_pop = tab.cols[pc].nome %}{% set titulo_pop = (nome_pop|capitalize if nome_pop|length > 3 else nome_pop) ~ " " ~ v.t %}{% if sc is not none %}<a class="sel-link" href="{{ base }}{{ fq }}&amp;sel={{ l.k }}" data-pop="{{ pop }}" data-tit="{{ titulo_pop }}" data-itens="1" aria-describedby="pop-linha">{{ celula(v) }}</a>{% else %}<span class="sel-link" tabindex="0" data-pop="{{ pop }}" data-tit="{{ titulo_pop }}" aria-describedby="pop-linha">{{ celula(v) }}</span>{% endif %}{% else %}{{ celula(v) }}{% endif %}</td>{% endfor %}{% if tem_acoes %}<td class="{{ 'ed-col ' if ed }}bc3-col-acoes">{{ edcel(l.ed if ed else none, false, ed.cab if ed else "Editar", (base ~ fq ~ "&sel=" ~ l.k) if sc is not none else "") }}</td>{% endif %}</tr>
 {% endfor %}
 {% endmacro %}
 {# celular (M3): cada linha vira um item que abre; o JS mostra de 10 em 10 #}
@@ -21,25 +22,25 @@
 {% set pc = g.chave %}{% set cc = g.cel %}
 {% for l in tab.linhas %}<details class="bc3-item tom-{{ l.tom }}"><summary><b>{{ l.cel[pc].t }}</b><span class="c">{{ l.cel[cc.cli].t if cc.cli is not none }}</span>{% if cc.sla is not none %}{{ celula(l.cel[cc.sla], true) }}{% endif %}{% if cc.val is not none %}<span class="v">{{ l.cel[cc.val].t }}</span>{% endif %}</summary>
 <dl>{{ blocos(dados_popup(tab, l)) }}</dl>
-{% if ed %}<p class="bc3-ed">{{ edcel(l.ed, true) }}</p>{% endif %}
+{% if ed %}<div class="bc3-ed">{{ edcel(l.ed, true, ed.cab) }}</div>{% endif %}
 {% if sc is not none %}<a class="bc3-sel" href="{{ base }}{{ fq }}&amp;sel={{ l.k }}">Ver os itens deste pedido</a>{% endif %}</details>{% endfor %}
 {% endmacro %}
 {% macro grade(tab, base="", fq="", vazio="Nenhuma linha hoje.", junta=false, mais="") %}
-{# T-0033: GRADE × popup em todos os faróis. `g.fora` = colunas só no popup; `g.chave` = coluna que abre o popup;
-   no celular a tabela some e fica a lista que abre (M3). #}
+{# T-0033 / T-0068: GRADE × popup em todos os faróis; datas sem quebra; última coluna "Ações" quando há ação por linha. #}
 {% set ed = tab.edicao if tab.edicao is defined else none %}
 {% set g = tab.grade or {"fora": [], "chave": none, "cel": {}, "blocos": []} %}
 {% set sc = tab.sel_col if (base and tab.sel_col is defined) else none %}
 {% set oc = g.fora %}
 {% set pc = g.chave %}
 {% set com_pop = pc is not none and (oc|length > 0 or sc is not none) %}
+{% set tem_acoes = ed or (sc is not none) %}
 <div class="rolagem rolagem-dados{{ ' sem-rolagem' if com_pop }}{{ ' com-lista' if (tab.linhas and pc is not none) }}{{ ' vazia' if not tab.linhas }}{{ ' ader' if tab.titulo == 'Aderência dia a dia' }}"{% if mais %} data-mais="{{ mais }}"{% endif %}><table class="tab tab-dados{{ ' zebra' if tab.zebra }}">
-  <thead>{% if tab.grupos %}<tr class="grupos">{% for gr in tab.grupos %}<th colspan="{{ gr.n }}" class="{{ 'g-um' if gr.n == 1 }}">{{ gr.nome }}</th>{% endfor %}</tr>{% endif %}<tr>{% if ed %}<th class="ed-col">{{ ed.cab if ed.pode else "Edição" }}</th>{% endif %}{% for c in tab.cols %}
+  <thead>{% if tab.grupos %}<tr class="grupos">{% for gr in tab.grupos %}<th colspan="{{ gr.n }}" class="{{ 'g-um' if gr.n == 1 }}">{{ gr.nome }}</th>{% endfor %}{% if tem_acoes %}<th class="{{ 'ed-col ' if ed }}bc3-col-acoes"></th>{% endif %}</tr>{% endif %}<tr>{% for c in tab.cols %}
     {% if base %}{% set prox = 'desc' if (tab.ord == c.i and not tab.desc) else 'asc' %}
-    <th class="{{ 'num' if c.num }}{{ ' oc' if loop.index0 in oc }}"><a href="{{ base }}&amp;ord={{ c.i }}&amp;dir={{ prox }}{{ fq }}">{{ c.rot or c.nome }}{{ ' ▲' if tab.ord == c.i and not tab.desc }}{{ ' ▼' if tab.ord == c.i and tab.desc }}</a></th>
-    {% else %}<th class="{{ 'num' if c.num }}{{ ' oc' if loop.index0 in oc }}{{ ' livre' if c.livre }}">{{ c.nome }}</th>{% endif %}{% endfor %}</tr></thead>
-  <tbody>{{ corpo(tab, base, fq) }}{% if not tab.linhas %}<tr><td colspan="{{ tab.cols|length + (1 if ed else 0) }}">{{ vazio }}</td></tr>{% endif %}</tbody>
-  {% if tab.total %}<tfoot><tr>{% if ed %}<td class="ed-col"></td>{% endif %}{% for v in tab.total %}<td class="{{ 'num' if tab.cols[loop.index0].num }}{{ ' oc' if loop.index0 in oc }}"><b>{{ v.t }}</b></td>{% endfor %}</tr></tfoot>{% endif %}
+    <th class="{{ 'num' if c.num }}{{ ' data' if c.tipo in ('data', 'dia') }}{{ ' oc' if loop.index0 in oc }}"><a href="{{ base }}&amp;ord={{ c.i }}&amp;dir={{ prox }}{{ fq }}">{{ c.rot or c.nome }}{{ ' ▲' if tab.ord == c.i and not tab.desc }}{{ ' ▼' if tab.ord == c.i and tab.desc }}</a></th>
+    {% else %}<th class="{{ 'num' if c.num }}{{ ' data' if c.tipo in ('data', 'dia') }}{{ ' oc' if loop.index0 in oc }}{{ ' livre' if c.livre }}">{{ c.nome }}</th>{% endif %}{% endfor %}{% if tem_acoes %}<th class="{{ 'ed-col ' if ed }}bc3-col-acoes">Ações</th>{% endif %}</tr></thead>
+  <tbody>{{ corpo(tab, base, fq) }}{% if not tab.linhas %}<tr><td colspan="{{ tab.cols|length + (1 if tem_acoes else 0) }}">{{ vazio }}</td></tr>{% endif %}</tbody>
+  {% if tab.total %}<tfoot><tr>{% for v in tab.total %}<td class="{{ 'num' if tab.cols[loop.index0].num }}{{ ' data' if tab.cols[loop.index0].tipo in ('data', 'dia') }}{{ ' oc' if loop.index0 in oc }}"><b>{{ v.t }}</b></td>{% endfor %}{% if tem_acoes %}<td class="{{ 'ed-col ' if ed }}bc3-col-acoes"></td>{% endif %}</tr></tfoot>{% endif %}
 </table></div>
 {% if tab.linhas and pc is not none %}
 <div class="bc3-lista"{% if mais %} data-mais="{{ mais }}"{% endif %} data-lote="10">{{ itens(tab, base, fq) }}

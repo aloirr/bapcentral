@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block titulo %}{{ farol_nome }}{% endblock %}
 {% from "_estados.html" import barras_estados, cartoes %}
+{% from "_envio.html" import bt_enviar_parcial, aviso_envio %}
 {% block cabeca %}{% if noindex %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
 {% block corpo %}
-{# T-0033: só o visual BC3 (os ramos do layout antigo saíram, RD-0044) #}
+{# T-0033 / T-0068: visual BC3 + padrão ERP/FDV (trilha na faixa, busca/filtros no topo, botões juntos na barra fixa do rodapé) #}
 {% include "_bc3_cab.html" %}
-{% from "_envio.html" import aviso_envio %}{% if barra_meta is defined and barra_meta %}{{ aviso_envio(envio_pendente) }}{% endif %}
+{% if barra_meta is defined and barra_meta %}{{ aviso_envio(envio_pendente) }}{% endif %}
 {% if not tela and not tabela and fila is not defined %}
 {% if gerado_em %}<p class="aviso atencao">Este farol não veio no último pacote do PC.</p>{% endif %}
 {% elif tabela %}
@@ -16,5 +17,37 @@
 {% if tela.aviso_uf %}<p class="aviso info">{{ tela.aviso_uf }}</p>{% endif %}
 {% for a in tela.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
 {% include "_resumo.html" %}
+{% endif %}
+{% set e_tab = tabela is defined and tabela %}
+{% set tem_novo = e_tab and tabela.novo %}
+{% set tem_parcial = parcial is defined and parcial %}
+{% set tem_envio = enviar_parcial is defined and enviar_parcial and not envio_pendente %}
+{% set tem_rodape = tem_novo or tem_parcial or (enviar_parcial is defined and enviar_parcial) or (tem_pdfs is defined and tem_pdfs) or (exportar_rh is defined and exportar_rh) or (rid == "vc_visitas" and pode_visitas) or e_tab %}
+{% if tem_rodape %}
+{% set rot_parcial = {"pv_pedidos": "Parcial Pedidos", "vc_visitas": "Parcial Visitas e Conversão", "pl_entregas": "Parcial Entregas"} %}
+<div class="bc3-rodape{{ ' bc3-acoes-meta' if (barra_meta is defined and barra_meta) }}" role="toolbar" aria-label="Ações da página">
+  {% if tem_novo %}{% set nv = tabela.novo %}
+  <a class="bc3-bt bc3-bt-verde" href="{{ nv.url }}">{{ nv.rotulo }}</a>
+  {% if nv.marca %}<span class="ed-marca ed-pend" title="Linhas novas que o PC ainda não confirmou">{{ nv.marca }}</span>{% endif %}
+  {% if nv.erro %}<span class="ed-marca ed-erro" title="O PC não aceitou a linha nova">{{ nv.erro }}</span>{% endif %}
+  {% endif %}
+  {% if enviar_parcial is defined and enviar_parcial %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente, envio_rotulo) }}{% endif %}
+  {% if tem_parcial %}<a class="bc3-bt{{ '' if (tem_novo or tem_envio) else ' bc3-bt-verde' }}" href="/farol/{{ rid }}/parcial" title="Parcial para o WhatsApp">{{ rot_parcial.get(rid, "Parcial").split(" e ")[0] }}{% if " e " in rot_parcial.get(rid, "") %}<span class="rot-long"> e {{ rot_parcial[rid].split(" e ")[1] }}</span>{% endif %}</a>{% endif %}
+  {% if tem_pdfs is defined and tem_pdfs %}<a class="bc3-bt" href="/farol/vc_meta/pdfs">PDF de cada pessoa</a>{% endif %}
+  {% if exportar_rh is defined and exportar_rh %}<a class="bc3-bt" href="/farol/vc_meta/rh.xlsx" title="Excel com a meta RH, para o RH">Exportar para o RH</a>{% endif %}
+  {% if rid == "vc_visitas" and pode_visitas %}<a class="bc3-bt" href="/visitas/atualizar" title="Baixar as visitas da Máxima">Atualizar visitas</a>{% endif %}
+  {% if e_tab %}
+  <details class="bc3-exp"><summary class="bc3-bt{{ '' if (tem_novo or tem_parcial or tem_envio) else ' bc3-bt-verde' }}">Exportar</summary>
+    <div>{% set qs = request.url.query %}
+      <a href="/farol/{{ rid }}/exportar?{{ qs }}&amp;formato=xlsx">Excel desta tabela</a>
+      <a href="/farol/{{ rid }}/exportar?{{ qs }}&amp;formato=pdf">PDF desta tabela</a>
+      <a href="/farol/{{ rid }}/exportar?todas=1&amp;formato=xlsx">Excel de todas as abas</a>
+      {% if correcao is defined and correcao %}<a href="/farol/an_divergencias/correcao.xlsx">Excel para corrigir no Protheus</a>{% endif %}
+      {% if csvs is defined and csvs %}<small>Arquivos para importar no Protheus</small>
+      {% for c in csvs %}<a href="/farol/pv_pedidos/csv/{{ c.nome|urlencode }}" download="{{ c.nome }}">{{ c.nome }}</a>{% endfor %}{% endif %}
+    </div>
+  </details>
+  {% endif %}
+</div>
 {% endif %}
 {% endblock %}

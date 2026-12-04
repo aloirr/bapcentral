@@ -968,3 +968,130 @@ body.uma-tela .painel-corpo .graficos-fit>.graf:not(.graf-tab) .gb{min-height:24
 .bc3 .graficos-fit .graf .gb-rot{text-align:center}
 .graficos-fit .tab-dados th{white-space:normal;line-height:1.2;vertical-align:bottom}
 .graficos-fit .tab-dados{width:100%}
+
+/* ===================== T-0068: padrão ERP/FDV com cores e fonte da BAP AUTOPARTS (100% tokens do :root) ===================== */
+/* 1. Menu lateral único: Início · Painel Executivo fixo no topo */
+.bc3-inicio{margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--borda)}
+.bc3-inicio .bc3-inicio-link{font-weight:700;color:var(--texto);border-radius:8px;padding:8px 10px}
+.bc3-inicio .bc3-inicio-link.on{background:var(--verde-claro);color:var(--verde-escuro);box-shadow:inset 3px 0 0 var(--verde-escuro)}
+
+/* 2. Trilha clicável no topo da faixa verde (todo nível anterior clicável; só o atual sem link) */
+.bc3-trilha{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;margin:0 0 4px;font-size:12px;line-height:1.25;color:var(--faixa-texto)}
+.bc3-trilha a{color:var(--faixa-texto);opacity:.88;text-decoration:none;font-weight:400}
+.bc3-trilha a:hover{opacity:1;text-decoration:underline}
+.bc3-trilha .bc3-trilha-sep{opacity:.65;user-select:none}
+.bc3-trilha [aria-current="page"]{color:var(--faixa-texto);font-weight:700}
+@media(min-width:701px){.bc3-faixa{min-height:var(--faixa-alt);height:auto;padding-top:10px;padding-bottom:10px}}
+
+/* 3. MENOS É MAIS (Regra 12): última linha de cartões esticada até preencher 100% da largura útil */
+.kpis{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+.kpis>.kpi{flex:1 1 220px;min-width:0}
+.kpis>.kpi.kpi-est{flex:2 1 420px}
+.kpis.faixa{display:flex;flex-wrap:wrap;gap:8px}
+.kpis.faixa>.kpi{flex:1 1 150px}
+.placar{display:flex;flex-wrap:wrap;gap:.6rem}
+.placar>.pl-c{flex:1 1 220px;min-width:0}
+.fila{grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))}
+.graficos{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+
+/* 4. Datas dd/mm/aaaa sempre inteiras (sem quebra nem corte, inclusive a 390 px) */
+.tab-dados td.data,.tab-dados th.data,.bc3-data{white-space:nowrap;font-variant-numeric:tabular-nums;overflow:visible;text-overflow:clip}
+.sem-rolagem .tab-dados td.data{max-width:none;overflow:visible;text-overflow:clip}
+
+/* 5. Barra fixa no rodapé generalizada para toda página (Painel, Faróis, PDFs, Usuários) */
+main.bc3-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 1.8rem + env(safe-area-inset-bottom))}
+body.uma-tela .bc3-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 1.6rem + env(safe-area-inset-bottom))}
+.bc3-rodape{flex-wrap:wrap}
+.bc3-rodape .bc3-exp{position:relative}
+.bc3-rodape .bc3-exp>div{top:auto;bottom:calc(100% + 6px);left:0;right:auto}
+.bc3-rodape .bc3-bt-perigo,.bc3-rodape .u-perigo{margin-left:auto}
+
+/* 6. Coluna final Ações com Editar + menu acessível Ações ▾ */
+.bc3-col-acoes{white-space:nowrap;width:1%;text-align:right;overflow:visible!important;max-width:none!important}
+.tab-dados th.bc3-col-acoes{text-align:right}
+.bc3-col-acoes-in{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:nowrap}
+.bc3-bt-editar{background:var(--ok-claro);border:1px solid var(--verde-escuro);color:var(--verde-escuro);font-weight:600;height:34px;padding:0 12px}
+.bc3-bt-editar:hover{background:var(--verde-claro)}
+.bc3-col-acoes .bt-ed{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 10px;border-radius:7px;background:var(--ok-claro);border:1px solid var(--verde-escuro);color:var(--verde-escuro);font-size:13px;font-weight:600;text-decoration:none}
+.bc3-col-acoes .bt-ed:hover{background:var(--verde-claro)}
+.bc3-menu-acoes{position:relative;display:inline-block}
+.bc3-menu-acoes>summary{list-style:none;cursor:pointer;height:34px;padding:0 10px;font-size:13px;white-space:nowrap}
+.bc3-menu-acoes>summary::-webkit-details-marker{display:none}
+.bc3-col-acoes .bc3-menu-acoes>summary{height:32px}
+.bc3-menu-pop{position:absolute;right:0;top:calc(100% + 4px);z-index:35;min-width:176px;background:var(--cartao);border:1px solid var(--borda);border-radius:var(--raio);box-shadow:0 8px 24px var(--c-0000001f);padding:4px;display:flex;flex-direction:column;text-align:left}
+.bc3-menu-item{display:flex;align-items:center;width:100%;min-height:36px;padding:6px 10px;border:0;border-radius:6px;background:transparent;color:var(--texto);font:inherit;font-size:13px;font-weight:400;text-align:left;text-decoration:none;cursor:pointer;white-space:nowrap}
+.bc3-menu-item:hover,.bc3-menu-item:focus-visible{background:var(--c-f0f4f0)}
+.bc3-menu-item-perigo{color:var(--erro);font-weight:600}
+.bc3-menu-item-perigo:hover{background:var(--erro-claro)}
+.bc3-menu-form{margin:0;display:block}
+.rolagem-dados:has(.bc3-menu-acoes[open]),.u-rolagem:has(.bc3-menu-acoes[open]){overflow:visible}
+
+/* 7. Cadastro de Usuários: barra de filtros + tabela padrão + modais em abas sobre a lista */
+.u-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;background:var(--cartao);border:1px solid var(--borda);border-radius:10px;padding:10px 14px;margin:0 0 12px}
+.u-f-item{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;font-weight:600;color:var(--suave)}
+.u-f-item select,.u-f-item input{min-height:38px;border:1px solid var(--borda);border-radius:8px;background:var(--cartao);color:var(--texto);padding:4px 10px;font-size:14px;font-weight:400}
+.u-f-busca{flex:1 1 220px;min-width:0}
+.u-f-busca input{width:100%;min-width:0}
+.u-rolagem{background:var(--cartao);border:1px solid var(--borda);border-radius:10px;box-shadow:none;overflow-x:auto}
+.u-tabela{width:100%;background:var(--cartao)}
+.u-tabela th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--suave);background:var(--c-f7f9f7);border-bottom:1px solid var(--borda);padding:10px 12px}
+.u-tabela td{padding:10px 12px;border-bottom:1px solid var(--c-f0f2f0);vertical-align:middle}
+.u-tabela tbody tr:last-child td{border-bottom:0}
+.u-padrao{color:var(--suave);font-size:13px}
+.u-tabela .selo+.selo{margin-left:4px}
+
+/* Modal acessível sobre a lista (PC centralizado; celular 390 px tela cheia) */
+body.bc3-modal-aberto{overflow:hidden}
+.bc3-modal{position:fixed;inset:0;z-index:60;background:var(--c-00000059);display:grid;place-items:center;padding:16px}
+.bc3-modal[hidden]{display:none}
+.bc3-modal-cx{width:min(820px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;background:var(--cartao);border-radius:12px;overflow:hidden;box-shadow:0 14px 36px var(--c-00000033)}
+.bc3-modal-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;background:linear-gradient(90deg,var(--faixa-inicio),var(--faixa-fim));color:var(--faixa-texto)}
+.bc3-modal-cab h2{margin:0;font-size:16px;font-weight:700;color:var(--faixa-texto)}
+.bc3-modal-fechar{background:transparent;border:0;color:var(--faixa-texto);font-size:22px;line-height:1;min-width:var(--alvo);min-height:var(--alvo);padding:0;border-radius:8px;cursor:pointer;display:grid;place-items:center}
+.bc3-modal-fechar:hover{background:var(--c-00000026)}
+.bc3-modal-abas{display:flex;gap:6px;padding:0 18px;border-bottom:1px solid var(--borda);background:var(--cartao);flex:none}
+.bc3-modal-aba{background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--suave);font-size:14px;font-weight:600;min-height:var(--alvo);padding:0 12px;cursor:pointer}
+.bc3-modal-aba.on{color:var(--verde-escuro);border-bottom-color:var(--verde-escuro)}
+.bc3-modal-form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.bc3-modal-corpo{flex:1 1 auto;overflow-y:auto;padding:16px 18px;min-height:0}
+.bc3-modal-painel[hidden]{display:none}
+.u-modal-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin:0}
+.u-modal-grid label,.u-novo-campos label{display:grid;gap:4px;font-size:13px;font-weight:600;color:var(--suave)}
+.u-modal-grid input,.u-novo-campos input,.u-novo-campos select{min-height:var(--alvo);border:1px solid var(--borda);border-radius:8px;padding:6px 10px;color:var(--texto);background:var(--cartao);font-weight:400}
+.u-modal-grid input[readonly]{background:var(--fundo);color:var(--texto)}
+.bc3-modal-rodape{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 18px;border-top:1px solid var(--borda);background:var(--cartao)}
+.bc3-modal-rodape .bc3-bt{min-height:var(--alvo)}
+.bc3-modal-rodape .u-perigo,.bc3-modal-rodape .u-ativar-form{margin-left:auto;margin-top:0;margin-bottom:0}
+.bc3-modal-rodape .u-det[open]>form{top:auto;bottom:calc(100% + 6px);right:0;left:auto;z-index:70}
+.bc3-modal .f-partes{grid-template-columns:minmax(220px,.85fr) minmax(0,2.2fr);gap:14px 18px}
+.bc3-modal .f-lib .f-grupos{columns:2}
+.bc3-modal .f-partes:not(:has(.f-lib)) .f-perfil .f-grupos{grid-template-columns:repeat(3,minmax(0,1fr))}
+.bc3-modal .f-quando{margin:10px 0 0}
+
+@media(max-width:700px){
+  .tab-dados td.data,.tab-dados th.data,.bc3-data{white-space:nowrap!important;overflow:visible!important;text-overflow:clip!important;font-variant-numeric:tabular-nums}
+  .u-filtros{padding:10px 12px;gap:8px}
+  .u-f-item{flex:1 1 calc(50% - 8px);flex-direction:column;align-items:stretch;gap:4px}
+  .u-f-busca{flex:1 1 100%}
+  .u-f-item select,.u-f-item input{min-height:var(--alvo);width:100%}
+  .u-col-pc{display:none}
+  .u-tabela th,.u-tabela td{padding:8px 8px;font-size:13px}
+  .bc3-bt-editar,.bc3-menu-acoes>summary{min-height:var(--alvo);height:auto}
+  .bc3-menu-item{min-height:var(--alvo)}
+  .bc3-modal{padding:0}
+  .bc3-modal-cx{width:100%;height:100%;max-height:100vh;border-radius:0}
+  .u-modal-grid{grid-template-columns:1fr}
+  .bc3-modal .f-partes,.bc3-modal .f-partes:not(:has(.f-lib)) .f-perfil .f-grupos{grid-template-columns:1fr}
+  .bc3-modal .f-lib .f-grupos{columns:1}
+  .bc3-modal-rodape{padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
+  .bc3-modal-rodape .u-det[open]>form{left:0;right:0;max-width:calc(100vw - 28px);white-space:normal;flex-wrap:wrap}
+  .bc3-rodape{left:0;padding-inline:14px}
+  .bc3-rodape .bc3-bt,.bc3-rodape .bc3-exp{flex:1 1 auto}
+  .bc3-rodape .bc3-bt{justify-content:center}
+  main.bc3-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 2.2rem + env(safe-area-inset-bottom))}
+}
+@media(max-width:600px){
+  .kpis>.kpi{flex:1 1 calc(50% - 4px)}
+  .kpis>.kpi.kpi-est{flex:1 1 100%}
+  .tab-dados td.data,.bc3-data{white-space:nowrap!important;overflow:visible!important;text-overflow:clip!important}
+}

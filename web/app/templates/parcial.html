@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% from "_faixa.html" import quando, selo_velho %}
+{% from "_faixa.html" import quando, selo_velho, trilha_nav %}
 {% block titulo %}Parcial · {{ farol_nome }}{% endblock %}
 {% block cabeca %}<meta name="robots" content="noindex, nofollow">{% endblock %}
-{# T-0034 (RD-0059): a lateral da casca já é o menu; a faixa leva só o título #}
+{# T-0034 (RD-0059): a lateral da casca já é o menu; a faixa leva a trilha e o título #}
 {% block faixa %}<header class="bc3-faixa simples">
+  {{ trilha_nav(trilha) }}
   <div class="bc3-tt"><h1>Parcial · {{ farol_nome }}</h1>{{ quando(gerado_em) }}{{ selo_velho(desatualizado) }}</div>
 </header>{% endblock %}
 {# PC: a página não rola; a imagem rola por dentro da caixa (bc3.js, estilo.css `.parcial-corpo`) #}

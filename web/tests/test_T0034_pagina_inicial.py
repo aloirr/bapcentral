@@ -66,12 +66,12 @@ def test_trocar_senha_no_bc3_com_o_texto_no_subtitulo(cli, admin):
 
 def test_usuarios_um_principal_e_desativar_pede_confirmacao(admin):
     h = admin.get("/usuarios").text
-    assert h.count("bc3-bt-verde") == 1 and "Novo usuário" in h                 # um só botão principal na tela
+    assert h.count("bc3-bt-verde") == 1 and "Novo usuário" in h                 # um só botão principal na tela (na barra do rodapé)
     assert "Ativos" in h and "Desativados" in h and "Troca pendente" in h        # a faixa
     assert "<h1>Usuários</h1>" in h and h.count("<h1>") == 1
-    assert "<table" not in h and ">Admin<" in h and ">admin<" not in h           # rótulos do perfil, lista que cabe no celular
+    assert '<table class="tab tab-dados u-tabela">' in h and ">Admin<" in h and ">admin<" not in h   # T-0068: tabela padrão com rótulos de perfil
     # "Desativar" fica dentro de um <details> de confirmação que diz o verbo e o alvo, e o botão de confirmar repete o verbo
-    conf = re.search(r'<details class="u-det u-perigo">(.*?)</details>', h, re.S).group(1)
+    conf = re.search(r'<details class="u-det u-perigo"[^>]*>(.*?)</details>', h, re.S).group(1)
     assert "Desativar o usuário" in conf and 'value="desativar"' in conf and ">Desativar</button>" in conf
     assert 'value="desativar"' not in h.replace(conf, "")                       # nenhum botão de desativar fora da confirmação
 
@@ -114,7 +114,7 @@ def test_faixa_dentro_do_main_em_toda_tela_para_ter_a_mesma_margem(com_painel):
 
 def test_usuarios_sem_selo_ativo_em_toda_linha(admin):
     h = admin.get("/usuarios").text
-    assert ">Ativo<" not in h and ">Ativos<" in h                               # RD-0068: o normal não leva selo; a faixa conta
+    assert ">Situação<" in h and ">Ativos<" in h and 'class="selo selo-ok">Ativo</span>' in h   # T-0068: cada dado na sua coluna (Situação)
 
 
 def test_nomes_das_abas_do_painel_numa_tabela_so():

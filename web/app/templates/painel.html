@@ -6,7 +6,7 @@
 {# PC: a página não rola (§7.1); gráfico e tabelas ficam lado a lado, cada caixa rola por dentro (classe `painel-corpo`, bc3.js) #}
 {% block mainclass2 %} painel-corpo{% endblock %}
 {% block faixa %}
-{% if not tela and not tela_f and not so_rrm %}{{ faixa_simples("Painel Executivo") }}
+{% if not tela and not tela_f and not so_rrm %}{{ faixa_simples("Painel Executivo", trilha=trilha) }}
 {% else %}{% include "_painel_cab.html" %}{% endif %}
 {% endblock %}
 {% block corpo %}

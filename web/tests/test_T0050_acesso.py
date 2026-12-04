@@ -257,7 +257,7 @@ def test_RN_GER_018_criar_com_faroi_marcados(admin):
     r = admin.post("/usuarios", data={"acao": "criar", "login": "novo.dois", "perfil": "pre_venda", "senha": "senha-de-teste-12",
                                       "farol": ["vc_painel"], "csrf": token_form(admin, "/usuarios")})
     assert r.status_code == 200 and "novo.dois" in r.text
-    linha = r.text.split("novo.dois")[1].split("</li>")[0]
+    linha = r.text.split('data-u-linha="novo.dois"')[1].split("</tr>")[0]
     assert "1 farol liberado" in linha and "tirado" not in linha.replace('class="selo f-tag selo-tirado">tirado', "")
 
 
@@ -266,7 +266,7 @@ def test_RN_GER_018_desativado_guarda_excecoes_e_sem_campo(admin):
     t = token_form(admin, "/usuarios")
     assert admin.post("/usuarios", data={"acao": "desativar", "login": "des.um", "csrf": t}).status_code == 200
     r = admin.post("/usuarios", data={"acao": "ativar", "login": "des.um", "csrf": token_form(admin, "/usuarios")})
-    linha = r.text.split("des.um")[1].split("</li>")[0]
+    linha = r.text.split('data-u-linha="des.um"')[1].split("</tr>")[0]
     assert "1 farol liberado" in linha                           # as exceções ficaram
     # o `usuarios.json` de hoje (sem `acesso`) segue o perfil
     assert acesso.pode_ver({"perfil": "vendas", "ativo": True}, "vc_visitas")

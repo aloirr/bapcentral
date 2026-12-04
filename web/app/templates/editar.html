@@ -2,7 +2,7 @@
 {# T-0021: a janelinha "Editar" do PC na web: uma lista por campo, data por seletor; só o admin #}
 {% from "_faixa.html" import faixa_simples %}
 {% block titulo %}{{ acao }} · {{ farol_nome }}{% endblock %}
-{% block faixa %}{{ faixa_simples(acao ~ " · " ~ farol_nome) }}{% endblock %}
+{% block faixa %}{{ faixa_simples(acao ~ " · " ~ farol_nome, trilha=trilha) }}{% endblock %}
 {% block cabeca %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block corpo %}
 <form method="post" action="/farol/{{ rid }}/editar" class="caixa ed-form{{ ' ed-largo' if campos|length > 6 }}{{ ' ed-fretes' if rid == 'pl_fretes' }}">

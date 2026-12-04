@@ -71,11 +71,12 @@ def test_RN_GER_017_menu_do_analista_tem_o_grupo_analista_comercial():
     no_pacote = {rid: {} for rid in render.FAROIS}
     grupos = render.menu_lateral("analista", no_pacote, None, painel=True)
     nomes = [g["nome"] for g in grupos]
-    assert nomes[0] == "Diretoria" and "Analista Comercial" in nomes and nomes[-1] == "Conta"
+    assert nomes[0] == "Início" and "Analista Comercial" in nomes and "Conta" in nomes
+    assert nomes[1:] == sorted(nomes[1:], key=render.chave_ptbr)
     ana = next(g for g in grupos if g["nome"] == "Analista Comercial")
-    assert [i["nome"] for i in ana["itens"]] == ["Saldo", "Markup", "Preço", "Divergências"]    # lateral curta (UX 7)
+    assert [i["nome"] for i in ana["itens"]] == ["Divergências", "Markup", "Preço", "Saldo"]    # T-0068: ordem alfabética pt-BR
     assert render.FAROIS["an_divergencias"][0] == "Divergências de clientes Planner × Protheus"
-    assert [i["href"] for i in ana["itens"]] == [f"/farol/{r}" for r in RIDS_NOVOS]
+    assert set(i["href"] for i in ana["itens"]) == {f"/farol/{r}" for r in RIDS_NOVOS}
     # o grupo só aparece para quem tem farol dele
     for p in ("trade", "pre_venda", "vendas", "pos_venda"):
         assert "Analista Comercial" not in [g["nome"] for g in render.menu_lateral(p, no_pacote, None)]
@@ -86,13 +87,13 @@ def test_RN_GER_017_menu_do_analista_tem_o_grupo_analista_comercial():
 
 
 def test_T0036_grupo_do_proprio_perfil_vem_primeiro():
+    """T-0068 (padrão ERP/FDV): menu lateral único em ordem alfabética pt-BR para todos os perfis (Início fixo no topo)."""
     no_pacote = {rid: {} for rid in render.FAROIS}
-    assert [g["nome"] for g in render.menu_lateral("analista", no_pacote, None)][0] == "Analista Comercial"
-    assert render.grupos_na_ordem("trade")[0][0] == "Trade"
-    for p in ("diretor", "gerente", "admin", "vendas"):                 # os outros perfis: a ordem de sempre
-        assert render.grupos_na_ordem(p) == render.GRUPOS_MENU
+    esperado = tuple(sorted(render.GRUPOS_MENU, key=lambda g: render.chave_ptbr(g[0])))
+    for p in ("analista", "trade", "diretor", "gerente", "admin", "vendas"):
+        assert render.grupos_na_ordem(p) == esperado
     nomes = [g["nome"] for g in render.menu_lateral("diretor", no_pacote, None)]
-    assert nomes.index("Vendas") < nomes.index("Analista Comercial")
+    assert nomes == ["Analista Comercial", "Conta", "Pós-venda", "Pré-venda", "Vendas"]
 
 
 def test_T0036_pacote_da_simulacao_passa_no_contrato_e_fecha_as_contas():
@@ -350,7 +351,7 @@ def test_T0036_correcao_herdada_junto_do_farol(admin, amb):
 
 # ------------------------------------------------------------------ versão
 def test_T0036_versao_nova_no_saude(cli):
-    assert VERSAO == "0.22.0" and cli.get("/saude").json()["versao"] == VERSAO
+    assert VERSAO == "0.23.0" and cli.get("/saude").json()["versao"] == VERSAO
 
 
 def test_T0036_tabela_fixture_confere_com_a_lista():

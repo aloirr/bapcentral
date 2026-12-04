@@ -366,7 +366,7 @@ def test_T0069_sem_nome_na_url_e_no_log(com_tempo, caplog):
 
 def test_T0069_versao_da_web():
     from app import VERSAO
-    assert VERSAO == "0.22.0"
+    assert VERSAO == "0.23.0"
 
 
 def test_T0069_indicador_que_vira_sem_intervalo_sai_do_cartao_e_entra_no_aviso(admin):
