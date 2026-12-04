@@ -98,8 +98,9 @@ VERDE_DU = (46, 125, 50)
 
 def _du_titulo(dados) -> str:
     """(06/11, Alexandre: "coloque o DU do mes ao lado do titulo") os dias
-    uteis fechados (ate ontem) de quantos o mes tem."""
-    return f"· {dados.get('ndp', 0)} de {dados.get('ndm', 0)} DU"
+    uteis passados do grupo A (hoje conta, decisao 43) de quantos o mes tem."""
+    ndp_a = dados.get("ndp_a", dados.get("ndp", 0))
+    return f"· {ndp_a} de {dados.get('ndm', 0)} DU"
 
 
 BLOCOS = [(1, "RESULTADO DO MÊS", "faturamento líquido = venda − devolução "
@@ -529,9 +530,10 @@ def calcular(ctx, ano=None, mes=None, gravar_hist=True) -> dict:
     ult_v = max((r["data"] for r in regs_m), default=None)
     ndp_v = du_ate(min(corte, ult_v)) if ult_v else 0
     ndp_r = ndp_v
-    # (05/11) o Farol de Visita soma o mes inteiro baixado: as visitas do
-    # Espelho de hoje (dia aberto) saem do realizado do painel
-    if vis is not None and (ano, mes) == (hoje.year, hoje.month):
+    # (05/11) o Farol de Visita montado com hj_f=corte (< hoje) ja vem ate
+    # ontem; so subtrai vis_hoje se o farol veio com a data de hoje
+    if vis is not None and (ano, mes) == (hoje.year, hoje.month) \
+            and not (corte < hoje):
         vis = max(0.0, vis - vis_hoje)
     proj_v = (vis / ndp_v * ndm) if vis is not None and ndp_v else None
     card(2, "visitas", "Visitas", vis, proj_v, f_int, "vc_visitas",
@@ -551,14 +553,8 @@ def calcular(ctx, ano=None, mes=None, gravar_hist=True) -> dict:
     # [SUPOSICAO].
     cli_m, conv_n, prim_n, conv_uf = {}, 0, None, {}
     try:
-        regs = [r for r in regs_m if r["data"] <= corte]
-        regs = rn.com_cadastro_como_visita(ctx, regs, de, corte)
-        visd, compras = rn._visitados_e_compras(ctx, regs, de, corte)
-        for _v, cl in visd.items():
-            for cod, ds in cl.items():
-                cli_m.setdefault(cod, set()).update(ds)
-        conv_n = sum(1 for cod, ds in cli_m.items()
-                     if any(x_ >= min(ds) for x_ in compras.get(cod, ())))
+        conv_n, _nvis, cli_m, visd, compras, regs = rn.conversao_visitados_bap(
+            ctx, regs_m, de, corte)
         antes = None
         if (ano, mes) > INICIO_REGISTRO_CLIENTE:
             antes = ja_visitados(ctx, raiz, de)
@@ -720,7 +716,7 @@ def calcular(ctx, ano=None, mes=None, gravar_hist=True) -> dict:
     soma4 = defaultdict(float)
     for it in itens:
         d = it.get("dt_nf")
-        if d and (d.year, d.month) in meses4:
+        if d and (d.year, d.month) in meses4 and rn._conta_valida(it):
             v = rn._liquido(it)
             if v is not None:
                 soma4[it["cliente"]] += v

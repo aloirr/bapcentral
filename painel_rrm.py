@@ -227,13 +227,11 @@ def _da_tabela_uf(ctx, ano, mes, ate, top):
             if it["cliente"] not in prim or d < prim[it["cliente"]][0]:
                 prim[it["cliente"]] = (d, uf)
     cad = defaultdict(int)
-    # T-0060 (item 4): cadastro com COMPRA = positivado (liquido > 0 ate a
-    # data), a mesma regra do Metas
-    posit = rn.clientes_positivados_ate(ctx.tabela["itens"], ate)
-    for cod, c in (ctx.tabela.get("clientes") or {}).items():
-        dc = rn._dia(c.get("dtcad"))
-        if dc and dc.year == ano and dc.month == mes and dc <= ate \
-                and cod in prim and cod in posit:
+    # T-0060 (D4): cadastro com compra pela regra unica do Farol de Metas
+    # (BASE_CLIENTE + positivado ate a data, sem a conta 000040)
+    for cod in rn.cadastros_com_compra_ate(ctx, ctx.tabela["itens"],
+                                           ano, mes, ate):
+        if cod in prim:
             cad[prim[cod][1]] += 1
     # RN-GER-002, 003 e 005: positivados e pedidos por UF pelas funcoes puras
     pos = {u: len(rn.clientes_positivados_ate(its, ate))
@@ -411,7 +409,7 @@ def calcular(ctx, ano, mes, dd=None, dc=None) -> dict:
          faixa("fat", v_pct, reais, True),
          barras_uf(proj_uf(uf_at["fat"], "fat"), reais, meta_uf["fat"],
                    extras=True),
-         "venda − devolução pela data da NF, sem internos, até ontem; "
+         "venda − devolução pela data da NF, sem internos; "
          "projeção = real ÷ DU passados × DU do mês; estado = filial da "
          "nota; % = projeção do estado ÷ meta do supervisor do estado")
     pj = proj("pos")

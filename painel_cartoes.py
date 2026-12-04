@@ -163,7 +163,7 @@ def _da_tabela(ctx, ano, mes, ate):
         if not d or d.year != ano or d.month != mes or d > ate:
             continue
         v = rn._liquido(it)
-        if v is None:                   # interno
+        if v is None or not rn._conta_valida(it):       # interno / 000040
             continue
         if rn._eh_pecas(ctx, it["cod"]):
             pecas += v
@@ -171,13 +171,7 @@ def _da_tabela(ctx, ano, mes, ate):
             nfs[(it["filial"], it["nf"])].add(it["cod"])
         no_mes.append(it)
     ped = rn.pedidos_faturados_ate(no_mes, ate)     # RN-GER-002, 005
-    positivou = rn.clientes_positivados_ate(no_mes, ate)    # RN-GER-003, 005
-    cad = 0
-    for cod, c in (ctx.tabela.get("clientes") or {}).items():
-        dc = rn._dia(c.get("dtcad"))
-        if dc and dc.year == ano and dc.month == mes and dc <= ate \
-                and cod in positivou:
-            cad += 1
+    cad = len(rn.cadastros_com_compra_ate(ctx, no_mes, ano, mes, ate))
     return {"ped": len(ped), "itens": sum(len(x) for x in nfs.values()),
             "pecas": pecas, "cad": cad}
 
@@ -187,7 +181,8 @@ def _liquido_por_cliente(ctx, meses, ate=None):
     s = defaultdict(float)
     for it in ctx.tabela["itens"]:
         d = it.get("dt_nf")
-        if d and (d.year, d.month) in meses and (ate is None or d <= ate):
+        if d and (d.year, d.month) in meses and (ate is None or d <= ate) \
+                and rn._conta_valida(it):
             v = rn._liquido(it)
             if v is not None:
                 s[it["cliente"]] += v
@@ -369,6 +364,8 @@ def calcular(ctx, ano, mes, dd=None, dist=DIST) -> dict:
 
     def card(chave, titulo, valor, vhead, vars_, linha, gap=None,
              gap_tom="", bars=None, extra=None, regra=""):
+        if corre and ate != ate_a and chave in _rn().GRUPO_B_CARTOES:
+            titulo += _rn().sufixo_periodo(ate)
         cards.append({"chave": chave, "titulo": titulo, "valor": valor,
                       "vhead": vhead, "vars": vars_, "linha": linha,
                       "gap": gap, "gap_tom": gap_tom, "barras": bars or [],
@@ -395,8 +392,8 @@ def calcular(ctx, ano, mes, dd=None, dist=DIST) -> dict:
          barras("fat", reais, projetar=True),
          extra=(f"+ {reais(ab_v)} em pedidos em aberto" if ab_v > 0.5
                 and corre else None),
-         regra="venda − devolução pela data da NF, sem internos, até "
-               "ontem; projeção = média por DU × DU do mês; meta = desafio "
+         regra="venda − devolução pela data da NF, sem internos; "
+               "projeção = média por DU × DU do mês; meta = desafio "
                "comercial (Farol de Metas)")
     lin, gap, tom = ating_vol("pos", lambda v: br(v, 0))
     card("pos", "Positivação", br(V["pos"][at], 0), vh_vol,
@@ -544,6 +541,8 @@ def calcular(ctx, ano, mes, dd=None, dist=DIST) -> dict:
                 fd = falta / rest
                 gap = f"gap {fmt(fd)}/DU nos {rest} DU"
                 tom = "bom" if r_ >= fd else "ruim"
+        if corre and ate != ate_a and k in _rn().GRUPO_B_CARTOES:
+            titulo += _rn().sufixo_periodo(ate)
         du.append({"chave": k, "titulo": titulo, "valor": fmt(r_),
                    "vhead": f"{r_at}/DU vs", "vars": vars_, "linha": lin,
                    "gap": gap, "gap_tom": tom, "extra": extra,
@@ -556,8 +555,8 @@ def calcular(ctx, ano, mes, dd=None, dist=DIST) -> dict:
                   "Diretor)")
     du_card("ped", "Pedidos faturados por DU", lambda v: br(v, 1), False,
             extra=(f"+ {len(ab_ped)} pedidos em aberto "
-                   f"({br(len(ab_ped) / ndp, 1)} por DU)"
-                   if ab_ped and corre and ndp else None),
+                   f"({br(len(ab_ped) / ndp_a, 1)} por DU)"
+                   if ab_ped and corre and ndp_a else None),
             regra="pedidos com nota de venda ÷ DU")
     du_card("vis", "Visitas por DU", lambda v: br(v, 1), True,
             regra="visitas ÷ DU")
@@ -568,8 +567,9 @@ def calcular(ctx, ano, mes, dd=None, dist=DIST) -> dict:
     du_txt = ", ".join(f"{r} {du_m.get(am) or '—'}"
                        for am, r in zip(meses[1:], rot[1:]))
     return {"comp": f"{ano}-{mes:02d}", "ano": ano, "mes": mes,
-            "rotulos": rot, "ndp": ndp, "ndm": ndm, "rest": rest,
-            "dados_ate": ate, "corre": corre, "abs": cards, "du": du,
+            "rotulos": rot, "ndp": ndp, "ndp_a": ndp_a, "ndm": ndm,
+            "rest": rest, "dados_ate": ate, "dados_ate_a": ate_a,
+            "corre": corre, "abs": cards, "du": du,
             "du_meses": du_txt, "metas": metas, "avisos": avisos,
             "top30": top,
             # (10/11) a base dos cartoes RRM (painel_rrm.py)
@@ -593,7 +593,7 @@ def kpis(dados, visao="abs") -> list:
 
 
 def subtitulo(dados, visao="abs") -> str:
-    ate = dados["dados_ate"]
+    ate = dados.get("dados_ate_a") or dados["dados_ate"]
     mes_l = MESES_L[dados["mes"]]
     base = (f"{mes_l} até {ate:%d/%m}" if dados["corre"]
             else f"{mes_l} fechado")
