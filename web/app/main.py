@@ -217,6 +217,10 @@ def criar_app() -> FastAPI:
             ctx["pode_visitas"] = pode_vis
             if u["trocar_senha"]:
                 ctx["nav"] = []             # troca obrigatória: só a casca (marca e Sair), sem links que não levam a lugar nenhum
+            ctx["trilha"] = render.trilha_da_pagina(ctx["nav"], request.url.path, rid=ctx.get("rid"),
+                                                    titulo_atual=str(ctx.get("acao") or ""))
+        else:
+            ctx["trilha"] = []
         return modelos.TemplateResponse(request, nome, ctx, status_code=status)
 
     async def formulario(request: Request) -> dict:
@@ -1345,8 +1349,11 @@ def criar_app() -> FastAPI:
         for x in usuarios.listar():
             marc = set(marcados) if (marcados is not None and x["login"] == reabrir) else acesso.visiveis(x["perfil"], x["acesso"])
             tirados, liberados = acesso.contagem(x)
+            alt = usuarios.ultima_mudanca(x["login"])
+            alt_fmt = fmt_manaus(alt["quando"]) if alt and alt.get("quando") else ""
             saida.append({**x, "partes": acesso.partes(x["perfil"], marc), "tirados": tirados, "liberados": liberados,
-                          "alterado": usuarios.ultima_mudanca(x["login"]), "aberto": x["login"] == reabrir})
+                          "alterado": alt, "alterado_data": alt_fmt[:10] if len(alt_fmt) >= 10 else "—",
+                          "aberto": x["login"] == reabrir})
         return saida
 
     def tela_usuarios(request, status=200, msg="", erro="", reabrir="", marcados=None, novo_aberto=False):

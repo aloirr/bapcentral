@@ -27,10 +27,18 @@
 </div>
 {% endif %}{% endmacro %}
 
+{# T-0068 (padrão ERP/FDV): trilha clicável no topo; todo nível anterior é link e só o nível atual fica sem link. #}
+{% macro trilha_nav(trilha) %}{% if trilha %}
+<nav class="bc3-trilha" aria-label="Trilha">
+  {% for passo in trilha %}{% if not loop.first %}<span class="bc3-trilha-sep" aria-hidden="true">›</span>{% endif %}{% if passo.href %}<a href="{{ passo.href }}">{{ passo.rotulo }}</a>{% else %}<span aria-current="page">{{ passo.rotulo }}</span>{% endif %}{% endfor %}
+</nav>
+{% endif %}{% endmacro %}
+
 {# a faixa das telas sem farol (Usuários, Trocar senha, Parcial, Editar, Painel sem dados): título e, se houver, números.
    Mesma altura da faixa dos faróis (§4.2). `ks` = [{rot, valor}] #}
-{% macro faixa_simples(titulo, ks=[]) %}
+{% macro faixa_simples(titulo, ks=[], trilha=None) %}
 <header class="bc3-faixa simples">
+  {{ trilha_nav(trilha) }}
   <div class="bc3-tt"><h1>{{ titulo }}</h1></div>
   {{ numeros(ks) }}
 </header>

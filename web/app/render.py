@@ -392,34 +392,112 @@ GRUPOS_MENU = (("Pré-venda", ("pv_pedidos", "pv_indicadores")),
 GRUPO_DO_PERFIL = {"analista": "Analista Comercial", "trade": "Trade"}
 
 
+def chave_ptbr(texto: str) -> tuple[str, str]:
+    """T-0068: chave alfabética pt-BR normalizando acentos e caixa (ex.: Pós-venda < Pré-venda)."""
+    sem = "".join(c for c in unicodedata.normalize("NFD", str(texto or "")) if unicodedata.category(c) != "Mn").casefold()
+    return (sem, str(texto or "").casefold())
+
+
 def grupos_na_ordem(perfil: str) -> tuple:
-    meu = GRUPO_DO_PERFIL.get(perfil)
-    return tuple(sorted(GRUPOS_MENU, key=lambda g: g[0] != meu))
+    """T-0068 (padrão ERP/FDV): grupos sempre na mesma ordem alfabética pt-BR para todos os perfis."""
+    return tuple(sorted(GRUPOS_MENU, key=lambda g: chave_ptbr(g[0])))
 
 
 def menu_lateral(perfil: str, no_pacote: dict, ativo: str | None, painel: bool = False,
                  admin: bool = False, vistos: list | None = None, atualizar_visitas: bool | None = None) -> list[dict]:
-    """T-0030: os grupos da barra lateral, só com o que o perfil vê (fonte única do menu; a página inicial usa `pagina_inicial`)."""
+    """T-0030 / T-0068: menu lateral único — Início (Painel Executivo) fixo no topo quando o perfil vê;
+    demais grupos (inclusive Conta) e itens em ordem alfabética pt-BR, preservando acesso por perfil."""
     meus = dict(farois_do_perfil(perfil) if vistos is None else vistos)     # T-0050: `vistos` = `acesso.farois_do_usuario`
-    grupos = []
+    fixo = []
     if painel:
-        grupos.append({"nome": GRUPO_PAINEL, "itens": [{"href": "/painel", "nome": NOME_PAINEL,
-                                                       "ativo": ativo == "painel"}]})
+        fixo.append({"nome": "Início", "fixo": True, "itens": [{"href": "/painel", "nome": NOME_PAINEL,
+                                                                "ativo": ativo == "painel"}]})
+    grupos = []
     for nome, rids in grupos_na_ordem(perfil):
         itens = [{"href": f"/farol/{r}" if r in no_pacote else "", "nome": nome_curto(r),
                   "ativo": r == ativo}
                  for r in rids if r in meus]
         if "vc_visitas" in rids and (atualizar_visitas if atualizar_visitas is not None else perfil in visitas.PODEM_PEDIR):     # T-0045: ☰ → Atualizar visitas → botão (3 toques)
-            i = next((k for k, x in enumerate(itens) if x["nome"] == NOME_MENU.get("vc_visitas", "Visita")), None)
-            itens.insert(len(itens) if i is None else i + 1,
-                         {"href": "/visitas/atualizar", "nome": "Atualizar visitas", "ativo": ativo == "visitas_atualizar"})
+            itens.append({"href": "/visitas/atualizar", "nome": "Atualizar visitas", "ativo": ativo == "visitas_atualizar"})
         if itens:
+            itens.sort(key=lambda i: chave_ptbr(i["nome"]))
             grupos.append({"nome": nome, "itens": itens})
     conta = [{"href": "/senha", "nome": "Trocar senha", "ativo": ativo == "senha"}]
     if admin:
-        conta.insert(0, {"href": "/usuarios", "nome": "Usuários", "ativo": ativo == "usuarios"})
+        conta.append({"href": "/usuarios", "nome": "Usuários", "ativo": ativo == "usuarios"})
+    conta.sort(key=lambda i: chave_ptbr(i["nome"]))
     grupos.append({"nome": "Conta", "itens": conta})
-    return grupos
+    grupos.sort(key=lambda g: chave_ptbr(g["nome"]))
+    return fixo + grupos
+
+
+def trilha_da_pagina(nav: list[dict], caminho: str, rid: str | None = None, titulo_atual: str = "") -> list[dict]:
+    """T-0068 (padrão ERP/FDV): trilha clicável no topo (todo nível anterior com link; só o atual sem link)."""
+    if not nav:
+        return []
+    if caminho in ("/", "/painel"):
+        return [{"rotulo": "Início", "href": ""}]
+
+    def _grupo_por_href(alvo: str) -> dict | None:
+        return next((g for g in nav if not g.get("fixo") and any(i.get("href") == alvo for i in g.get("itens") or ())), None)
+
+    def _grupo_por_nome(alvo: str) -> dict | None:
+        return next((g for g in nav if not g.get("fixo") and any(i.get("nome") == alvo for i in g.get("itens") or ())), None)
+
+    def _href_grupo(g: dict | None, evitar: str = "") -> str:
+        if not g:
+            return ""
+        itens = [i["href"] for i in g.get("itens") or () if i.get("href")]
+        outros = [h for h in itens if h != evitar]
+        return outros[0] if outros else (itens[0] if itens else "")
+
+    trilha = [{"rotulo": "Início", "href": "/"}]
+    if caminho == "/usuarios":
+        g = _grupo_por_href("/usuarios")
+        href_g = _href_grupo(g, evitar="/usuarios")
+        if g and href_g:
+            trilha.append({"rotulo": g["nome"], "href": href_g})
+        trilha.append({"rotulo": "Usuários", "href": ""})
+        return trilha
+    if caminho == "/senha":
+        g = _grupo_por_href("/senha")
+        href_g = _href_grupo(g, evitar="/senha")
+        if g and href_g and href_g != "/senha":
+            trilha.append({"rotulo": g["nome"], "href": href_g})
+        trilha.append({"rotulo": "Trocar senha", "href": ""})
+        return trilha
+    if caminho == "/visitas/atualizar":
+        g = _grupo_por_href("/visitas/atualizar")
+        href_g = _href_grupo(g, evitar="/visitas/atualizar")
+        if g and href_g:
+            trilha.append({"rotulo": g["nome"], "href": href_g})
+        trilha.append({"rotulo": "Atualizar visitas", "href": ""})
+        return trilha
+    if rid and rid in FAROIS:
+        nome_f = nome_curto(rid)
+        url_f = f"/farol/{rid}"
+        g = _grupo_por_href(url_f) or _grupo_por_nome(nome_f)
+        href_g = _href_grupo(g)
+        if g and href_g:
+            trilha.append({"rotulo": g["nome"], "href": href_g})
+        if caminho == url_f:
+            trilha.append({"rotulo": nome_f, "href": ""})
+        else:
+            trilha.append({"rotulo": nome_f, "href": url_f})
+            if caminho.endswith("/parcial"):
+                sub = "Parcial"
+            elif caminho.endswith("/pdfs"):
+                sub = "PDF de cada pessoa"
+            elif caminho.endswith("/editar"):
+                sub = titulo_atual or "Editar"
+            else:
+                sub = titulo_atual or "Detalhes"
+            trilha.append({"rotulo": sub, "href": ""})
+        return trilha
+    if titulo_atual:
+        trilha.append({"rotulo": titulo_atual, "href": ""})
+        return trilha
+    return [{"rotulo": "Início", "href": ""}]
 
 
 def pagina_inicial(perfil: str, vistos: list | None = None, painel: bool | None = None,

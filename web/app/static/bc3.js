@@ -20,6 +20,29 @@
     document.addEventListener("keydown", function (e) { if (e.key === "Escape") menu(false); });
   }
 
+  // T-0068 (padrão ERP/FDV): componente acessível "Ações ▾" e menus suspensos fecham ao clicar fora ou com Escape
+  var SEL_MENUS = "details[data-acoes-menu][open], details.bc3-exp[open], details.bc3-ind[open], details.bc3-mais-abas[open], details.per-sel[open]";
+  document.addEventListener("toggle", function (e) {
+    var alvo = e.target;
+    if (!alvo || !alvo.matches || !alvo.matches("details[data-acoes-menu]") || !alvo.open) return;
+    document.querySelectorAll("details[data-acoes-menu][open]").forEach(function (d) {
+      if (d !== alvo) d.open = false;
+    });
+  }, true);
+  document.addEventListener("click", function (e) {
+    document.querySelectorAll(SEL_MENUS).forEach(function (d) {
+      if (!d.contains(e.target)) d.open = false;
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    document.querySelectorAll(SEL_MENUS).forEach(function (d) {
+      var sum = d.querySelector("summary");
+      d.open = false;
+      if (sum && d.contains(document.activeElement)) sum.focus();
+    });
+  });
+
   // celular: a aba ativa fica à vista na faixa de abas (T-0024, parecer de UX)
   var ativa = document.querySelector(".bc3-abas a.on");
   if (ativa && ativa.scrollIntoView && CEL.matches) ativa.scrollIntoView({ inline: "center", block: "nearest" });

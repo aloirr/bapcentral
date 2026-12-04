@@ -67,7 +67,7 @@ def test_RN_POS_011_tabela_e_pode_editar():
 def test_RN_POS_011_pos_venda_ve_botao_edita_e_a_fila_leva_o_perfil(ped, amb):
     c = _usuario(ped, "t54.posvenda", "pos_venda")
     html = c.get(URL_ENT).text
-    assert 'class="bt-ed"' in html and ">Editar</th>" in html
+    assert 'class="bt-ed"' in html and ">Ações</th>" in html and ">Editar<" in html
     link = _link(html)
     assert c.get(link).status_code == 200
     campos = _form(c, link)

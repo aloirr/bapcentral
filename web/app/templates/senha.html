@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_faixa.html" import faixa_simples %}
 {% block titulo %}Trocar senha{% endblock %}
-{% block faixa %}{{ faixa_simples("Trocar senha") }}{% endblock %}
+{% block faixa %}{{ faixa_simples("Trocar senha", trilha=trilha) }}{% endblock %}
 {% block corpo %}
 <form method="post" action="/senha" class="caixa">
   {% if obrigatoria %}<p class="sub">Defina uma senha nova para continuar.</p>{% endif %}
