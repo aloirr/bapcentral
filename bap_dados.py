@@ -228,14 +228,24 @@ def _carimbo_da_fotografia(tabela) -> str:
         return "-"
 
 
-def _fontes(raiz, bloco) -> tuple[list, str]:
+def _hoje_ref(hoje=None) -> date:
+    """Data de referencia para blocos sensiveis ao dia (ex.: meta@): usa o
+    hoje do contexto quando informado, ou o dia de America/Manaus."""
+    if hoje is not None:
+        d = data_de(hoje)
+        if d is not None:
+            return d
+    from relatorios_nucleo import hoje_manaus           # noqa: PLC0415
+    return hoje_manaus()
+
+
+def _fontes(raiz, bloco, hoje=None) -> tuple[list, str]:
     raiz = Path(raiz)
     rel = pasta_relatorios(raiz)
     tabela = rel / "TABELA_BAP.xlsx"
     base = rel / "BASE_CLIENTE.xlsx"
     csv = raiz / "CATEGORIAS_PRODUTO.csv"
-    from relatorios_nucleo import hoje_manaus           # noqa: PLC0415
-    hoje = hoje_manaus().isoformat()
+    hoje = _hoje_ref(hoje).isoformat()
     bloco, _, comp_pedida = bloco.partition("@")    # "meta@2026-10"
     try:
         import pastas_bap as pb                         # noqa: PLC0415
@@ -312,6 +322,8 @@ def _fontes(raiz, bloco) -> tuple[list, str]:
         # faturamento, na positivacao, nos pedidos e no Farol de Metas
         # (decisoes 43 e 48) - meta_nucleo com dias_restantes_b (meta RH e
         # parcial de RV) e o acompanhar com o hoje de Manaus
+        # "|t0060-meta-hoje" (04/12, T-0060 D15): bloco meta@ usa o hoje do
+        # contexto na assinatura do cache e no acompanhar (VERSAO fica em 27)
         try:
             prosp = rel / "Visitas" / "PROSPECCAO" / (
                 "PROSPECCAO_" + str(comp).replace("-", "")[:6] + ".xlsx")
@@ -320,7 +332,7 @@ def _fontes(raiz, bloco) -> tuple[list, str]:
         return [planner, base, tabela, raiz / "meta_config.json", csv,
                 raiz / "planner_config.json", cfg_mes, vis, prosp,
                 rel / "BAP_AJUDA_RESPOSTAS" / "RESPOSTAS_BAP_AJUDA.xlsx"], \
-            hoje + "|cv1|cat1|arr1|adm10|du12|pf2|v90|pl3|in1|rv3|in2|vi1|t0060-hoje-conta" + (
+            hoje + "|cv1|cat1|arr1|adm10|du12|pf2|v90|pl3|in1|rv3|in2|vi1|t0060-hoje-conta|t0060-meta-hoje" + (
                 f"|{comp_pedida}" if comp_pedida else "")
     if bloco == "executivo":
         # "e2" (14/10): positivacao = comprou e nao devolveu tudo e a PMZ
@@ -341,10 +353,11 @@ BLOCOS = ("tabela", "base", "posvenda", "meta", "oportunidade", "executivo",
           "comercial", "inadimplencia")
 
 
-def carregar(raiz, bloco: str, forcar: bool = False, log=None):
+def carregar(raiz, bloco: str, forcar: bool = False, log=None, hoje=None):
     """O bloco pronto - do cache, ou refeito se alguma fonte mudou."""
     raiz = Path(raiz)
-    arquivos, extra = _fontes(raiz, bloco)
+    hoje_ref = _hoje_ref(hoje)
+    arquivos, extra = _fontes(raiz, bloco, hoje=hoje_ref)
     assinatura = _assinatura(arquivos, extra)
     pasta = pasta_relatorios(raiz) / PASTA_CACHE
     arq = pasta / f"{bloco.replace('@', '_')}.pkl"
@@ -360,8 +373,11 @@ def carregar(raiz, bloco: str, forcar: bool = False, log=None):
         log(f"Montando {bloco}...")
     inicio = time.time()
     nome, _, comp = bloco.partition("@")
-    dados = (CONSTRUTORES[nome](raiz, comp) if comp
-             else CONSTRUTORES[nome](raiz))
+    if nome == "meta":
+        dados = CONSTRUTORES[nome](raiz, comp or None, hoje=hoje_ref)
+    else:
+        dados = (CONSTRUTORES[nome](raiz, comp) if comp
+                 else CONSTRUTORES[nome](raiz))
     dados["_montado_em"] = datetime.now()
     dados["_segundos"] = round(time.time() - inicio, 1)
     try:
@@ -376,12 +392,12 @@ def carregar(raiz, bloco: str, forcar: bool = False, log=None):
     return dados
 
 
-def do_cache(raiz, bloco: str):
+def do_cache(raiz, bloco: str, hoje=None):
     """O bloco SO se o cache estiver em dia - nunca refaz (para telas que
     precisam abrir na hora, como o BAP Central)."""
     try:
-        arquivos, extra = _fontes(raiz, bloco)
-        arq = pasta_relatorios(raiz) / PASTA_CACHE / f"{bloco}.pkl"
+        arquivos, extra = _fontes(raiz, bloco, hoje=hoje)
+        arq = pasta_relatorios(raiz) / PASTA_CACHE / f"{bloco.replace('@', '_')}.pkl"
         with open(arq, "rb") as f:
             guardado = pickle.load(f)
         if guardado.get("assinatura") == _assinatura(arquivos, extra):
@@ -1045,9 +1061,8 @@ def _bloco_oportunidade(raiz) -> dict:
     return {"linhas": linhas, "competencia": comp, "planner": planner.name}
 
 
-def _bloco_meta(raiz, comp=None) -> dict:
+def _bloco_meta(raiz, comp=None, hoje=None) -> dict:
     import pastas_bap as pb                             # noqa: PLC0415
-    from relatorios_nucleo import hoje_manaus           # noqa: PLC0415
     mn, par, planner, resultado = _contexto_meta(raiz, comp)
     raiz = Path(raiz)
     tabela = pasta_relatorios(raiz) / "TABELA_BAP.xlsx"
@@ -1067,7 +1082,7 @@ def _bloco_meta(raiz, comp=None) -> dict:
             .get("feriados") or []
     except (OSError, ValueError):
         fer = []
-    ac = mn.acompanhar(resultado, real, feitas, datas, hoje=hoje_manaus(),
+    ac = mn.acompanhar(resultado, real, feitas, datas, hoje=_hoje_ref(hoje),
                        feriados=fer, par=par,
                        zonas_supervisor=mn.zonas_dos_supervisores(
                            pb.config_do_planner(raiz, comp)),
