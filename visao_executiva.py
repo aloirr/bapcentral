@@ -102,7 +102,7 @@ def montar(ctx, b) -> dict:
     comp = f"{ano}-{mes:02d}"
     m3 = rn._meses_antes(comp, 3)                       # noqa: SLF001
     m12 = rn._meses_antes(comp, 12)                     # noqa: SLF001
-    itens = b["itens"]
+    itens = [it for it in b["itens"] if rn._conta_valida(it)]
     hoje = ctx.hoje
     du_tot = (b.get("du_pass") or 0) + (b.get("du_rest") or 0)
     frac = (b["du_pass"] / du_tot) if du_tot and b.get("du_pass") else 1.0
@@ -114,7 +114,6 @@ def montar(ctx, b) -> dict:
     # ---- vendas: mes, M3M, clientes, ticket (com o filtro do Painel)
     por_mes = defaultdict(float)
     cli_mes = defaultdict(lambda: defaultdict(float))
-    ped_mes = defaultdict(set)
     nf_mes = defaultdict(lambda: defaultdict(set))
     vnd_mes = defaultdict(float)
     dev_mes = defaultdict(float)
@@ -129,11 +128,12 @@ def montar(ctx, b) -> dict:
         por_mes[m] += v
         cli_mes[m][it["cliente"]] += v
         if it["tipo"] == "VND":
-            ped_mes[m].add((it["filial"], it["pedido"]))
             nf_mes[m][(it["filial"], it["nf"])].add(it["cod"])
             vnd_mes[m] += it["valor"]
         else:
             dev_mes[m] += abs(it["valor"])
+    ped_mes = rn.pedidos_por_mes(
+        [it for it in itens if not it.get("_ped")], {comp} | set(m3))
     m3m = sum(por_mes[m] for m in m3) / 3.0
 
     # 1) META x REAL
@@ -209,19 +209,34 @@ def montar(ctx, b) -> dict:
         f"{rn.br(len(novos))} clientes novos/reativados trouxeram "
         f"{_mil(v_novos)[1:]}.")
 
-    # 5) VISITAS (Farol de Metas: o GridRca do mes x a meta de visita)
+    # 5) VISITAS (RN-GER-007 grupo B: ate ontem, sem o dia de hoje)
     vis, mv = tot_g.get("visitas_realizadas"), tot_g.get("meta_visita")
     if vis is not None and mv:
-        esp = mv * frac
+        mes_corr = (ano, mes) == (hoje.year, hoje.month)
+        suf_v = ""
+        frac_v = frac
+        if mes_corr:
+            try:
+                vis = max(0.0, vis - rn.visitas_de_hoje(
+                    rn.linhas_visita_de_hoje(ctx), hoje))
+            except Exception:                           # noqa: BLE001
+                pass
+            esp_b = rn._esperado(b.get("ac") or {},     # noqa: SLF001
+                                 grupo_b=True)
+            if esp_b is not None:
+                frac_v = esp_b / 100.0
+            suf_v = rn.sufixo_periodo(hoje - timedelta(days=1))
+        esp = mv * frac_v
         r_vis = real / vis if vis else 0.0
         at_v = vis / esp * 100.0 if esp else None
         cartoes["visitas"] = _cartao(
-            "Visitas", rn.br(vis), f"de {rn.br(mv)} no mês",
+            "Visitas", rn.br(vis), f"de {rn.br(mv)} no mês{suf_v}",
             "ok" if (at_v or 0) >= 100 else "atencao" if (at_v or 0) >= 80
             else "alerta", f"{rn.p(at_v)} do ritmo · {_mil(r_vis)[1:]}/visita",
             (vis - esp) * r_vis if r_vis else None, "estimado",
-            "Visitas (Máxima) contra a meta no ritmo dos dias úteis; impacto "
-            "= visitas a mais/menos × faturamento por visita.",
+            "Visitas (Máxima, até ontem) contra a meta no ritmo dos dias "
+            "úteis fechados; impacto = visitas a mais/menos × faturamento "
+            "por visita.",
             f"Visitas em {rn.p(at_v)} do ritmo da meta: "
             f"{_mil((vis - esp) * r_vis)} estimados no faturamento.")
     else:
@@ -267,11 +282,11 @@ def montar(ctx, b) -> dict:
     # 9) GIRO (ruptura e curva A parada)
     cartoes["giro"] = _giro(c2, rn, tend)
 
-    # 10) TICKET e IPP x M3M
-    n_ped = len(ped_mes[comp])
-    tk = vnd_mes[comp] / n_ped if n_ped else None
-    n_p3 = sum(len(ped_mes[m]) for m in m3)
-    tk3 = sum(vnd_mes[m] for m in m3) / n_p3 if n_p3 else None
+    # 10) TICKET e IPP x M3M (RN-GER-002: liquido / pedidos faturados)
+    n_ped = len(ped_mes.get(comp, ()))
+    tk = por_mes[comp] / n_ped if n_ped else None
+    n_p3 = sum(len(ped_mes.get(m, ())) for m in m3)
+    tk3 = sum(por_mes[m] for m in m3) / n_p3 if n_p3 else None
     nfs = nf_mes[comp]
     ipp = (sum(len(v) for v in nfs.values()) / len(nfs)) if nfs else None
     if tk and tk3:
@@ -293,9 +308,9 @@ def montar(ctx, b) -> dict:
     ent, por_uf_ent = _entregas(c2, rn, comp)
     cartoes["entregas"] = ent
 
-    # 12) DEVOLUCOES
+    # 12) DEVOLUCOES (RN-GER-002: % sobre o faturado liquido)
     v_dev = dev_mes[comp]
-    pct_dev = v_dev / vnd_mes[comp] * 100.0 if vnd_mes[comp] else 0.0
+    pct_dev = rn.pct_do_liquido(v_dev, por_mes[comp]) or 0.0
     cartoes["devolucoes"] = _cartao(
         "Devoluções", _mil(v_dev)[1:], f"{rn.br(pct_dev, 1)}% do faturado",
         "ok" if pct_dev <= 2 else "atencao" if pct_dev <= 4 else "alerta",

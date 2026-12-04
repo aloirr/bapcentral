@@ -1064,7 +1064,8 @@ class Contexto:
             raise AttributeError(nome)
         if nome not in self._b:
             self._b[nome] = _sem_internos(
-                nome, bd.carregar(self.raiz, nome, log=self.log))
+                nome, bd.carregar(self.raiz, nome, log=self.log,
+                                  hoje=self.hoje))
             if nome == "posvenda":
                 _prever_pelo_pedido(self, self._b[nome])
         return self._b[nome]
@@ -2656,7 +2657,8 @@ def meta_do_periodo(ctx):
         return _com_cidades(ctx, ctx.meta)
     comp = f"{ano}-{mes:02d}"
     if comp not in ctx._b:
-        ctx._b[comp] = bd.carregar(ctx.raiz, f"meta@{comp}", log=ctx.log)
+        ctx._b[comp] = bd.carregar(ctx.raiz, f"meta@{comp}",
+                                   log=ctx.log, hoje=ctx.hoje)
     return _com_cidades(ctx, ctx._b[comp])
 
 
@@ -2794,7 +2796,7 @@ def positivou(ctx, cliente, quando) -> bool:
     if not hasattr(ctx, "_liq_cli_mes"):
         soma = defaultdict(float)
         for it in ctx.tabela["itens"]:
-            if it["dt_nf"]:
+            if it["dt_nf"] and _conta_valida(it):
                 v = _liquido(it)
                 if v is not None:
                     soma[(it["cliente"], mes_de(it["dt_nf"]))] += v
@@ -2840,14 +2842,13 @@ def sufixo_periodo(d) -> str:
     return SUFIXO_PERIODO.format(d)
 
 
-# DU do B (hoje a vencer). PEÇAS e CAD. ficam fora ate o lote 2 (decisao do
-# gerente, 27/11 18:44), embora a RN-GER-007 os ponha no B: seguem com A.
-GRUPO_B_FAROL = frozenset({"VISITA", "FAT. RH"})
+# DU do B (hoje a vencer): VISITA, PEÇAS, CAD. e FAT. RH (RN-GER-007, T-0060).
+GRUPO_B_FAROL = frozenset({"VISITA", "PEÇAS", "CAD.", "FAT. RH"})
 
 
 def du_restantes(chave, resta_a, resta_b):
     """Os DU restantes do indicador `chave` do Farol de Metas: o grupo B
-    (visita e meta RH) usa `resta_b`; o resto, `resta_a`."""
+    (visita, pecas, cadastros e meta RH) usa `resta_b`; o resto, `resta_a`."""
     return resta_b if chave in GRUPO_B_FAROL and resta_b is not None \
         else resta_a
 
@@ -2909,6 +2910,42 @@ def clientes_positivados_ate(itens, ate, universo=None) -> set:
             liq[it["cliente"]] += v
     return {c for c, v in liq.items() if v > 0.005
             and (universo is None or c in universo)}
+
+
+def cadastros_com_compra_ate(ctx, itens, ano, mes, ate) -> set:
+    """RN-GER-007 (T-0060 D4): clientes cadastrados no mes ate `ate` que
+    positivaram ate `ate`, seguindo a regra unica do Farol de Metas
+    (BASE_CLIENTE.xlsx via meta_nucleo, sem a conta 000040)."""
+    posit = clientes_positivados_ate(itens, ate)
+    raiz = getattr(ctx, "raiz", None)
+    base_arq = (bd.pasta_relatorios(raiz) / "BASE_CLIENTE.xlsx"
+                if raiz else None)
+    if base_arq is not None and base_arq.exists():
+        import meta_nucleo as mn                        # noqa: PLC0415
+        memo = ctx.__dict__.setdefault("_datas_cad_base", {})
+        k = str(base_arq)
+        if k not in memo:
+            memo[k] = mn.datas_de_cadastro(base_arq)
+        datas = memo[k]
+        comp = f"{ano}-{mes:02d}"
+        return mn.clientes_cadastro_com_compra(datas, posit, comp, ate=ate)
+    base_cods = None
+    try:
+        base = getattr(ctx, "base", None)
+        if isinstance(base, dict) and base.get("clientes"):
+            base_cods = {c["cod"] for c in base["clientes"]
+                         if not c.get("interno")}
+    except Exception:                                   # noqa: BLE001
+        base_cods = None
+    saida = set()
+    for cod, c in (ctx.tabela.get("clientes") or {}).items():
+        if base_cods is not None and cod not in base_cods:
+            continue
+        dc = _dia(c.get("dtcad"))
+        if dc and dc.year == ano and dc.month == mes and dc <= ate \
+                and cod in posit:
+            saida.add(cod)
+    return saida
 
 
 def venda_liquida_por_uf(itens, ate) -> dict:
@@ -3237,7 +3274,8 @@ def _valores_farol(d, mix, total_real, resta, tipo="pessoa", resta_b=None):
             v += [mci, rci, pct_de(rci or 0, mci) if mci else None]
         v += [d.get("mpe"), d.get("rpe"),
               pct_de(d.get("rpe") or 0, d.get("mpe")),
-              nec(d.get("mpe"), d.get("rpe"))]
+              nec(d.get("mpe"), d.get("rpe"),
+                  du_restantes("PEÇAS", resta, resta_b))]
     if mix is None:
         v += [pct_de(real, total_real), None, None, None, None, None]
     else:
@@ -3330,13 +3368,13 @@ def _ate_ontem(real, hoje_b, ind):
 
 def _cartoes_farol(ls, cols, resta, esperado, ultimo_dia=False,
                    resta_b=None, hoje_b=None, esperado_v=None,
-                   rot_cad=""):
+                   rot_cad="", esperado_b=None, ate_b=None):
     """Os cartoes de cima de uma vista (pelos nomes das colunas dela): um
     por indicador - faturamento (meta comercial e meta RH), positivacao,
     visita, pecas e cadastro com compra (hoje conta na projecao, decisao
-    43). hoje_b: o que e de hoje por indicador (parcial de RV, grupo B): o
-    real exibido e projetado vai ate ONTEM. rot_cad: o periodo no cartao de
-    cadastros, que conta hoje (SEM_SEPARAR_HOJE)."""
+    43). hoje_b: o que e de hoje por indicador (grupo B): o real exibido e
+    projetado vai ate ONTEM. rot_cad: o periodo no cartao de cadastros, que
+    conta hoje (SEM_SEPARAR_HOJE)."""
     idx = {c["nome"]: i for i, c in enumerate(cols)}
 
     def soma(nome):
@@ -3359,15 +3397,22 @@ def _cartoes_farol(ls, cols, resta, esperado, ultimo_dia=False,
                            ("CAD.", "Cad. com compra", False)):
         if f"{nome} META" in idx:
             r_ = _ate_ontem(soma(f"{nome} REAL"), hoje_b, nome)
+            eh_b = nome in GRUPO_B_FAROL
             if nome in SEM_SEPARAR_HOJE and hoje_b is not None and rot_cad:
                 rot += rot_cad          # o periodo real: ate hoje
-            # a visita e do grupo B: o Nec./dia usa os DU do B
+            elif eh_b and ate_b is not None:
+                rot += sufixo_periodo(ate_b)
+            # visita e pecas sao do grupo B: Nec./dia e projecao usam o B
+            esp_ = (esperado_v if (esperado_v is not None
+                                   and nome in SEM_SEPARAR_HOJE)
+                    else esperado_b if (eh_b and esperado_b is not None)
+                    else esperado)
             saida.append(_cartao_indicador(
                 rot, soma(f"{nome} META"), r_,
                 du_restantes(nome, resta, resta_b),
-                esperado_v if (esperado_v is not None
-                               and nome in SEM_SEPARAR_HOJE) else esperado,
-                din, ultimo_dia=ultimo_dia))
+                esp_, din,
+                ate=ate_b if eh_b else None,
+                ultimo_dia=ultimo_dia))
     if "CID. META" in idx and soma("CID. META"):
         # (15/10) e estoque, nao ritmo: sem projecao nem nec./dia
         m_, r_ = soma("CID. META"), soma("CID. REAL")
@@ -3614,11 +3659,14 @@ def acompanhamento_meta(ctx):
     else:
         r["tabelas"] = vistas_do_farol(ctx, ac, comp)
     ger = next((t for t in r["tabelas"] if t["titulo"] == "Por gerente"), None)
+    grupo_b = _hoje_grupo_b_farol(ctx, ac, comp, V, T) if ger else None
     if ger:
+        hj_b, esp_b, ate_b = grupo_b
         cart_ger = _cartoes_farol(ger["linhas"], ger["colunas"],
                                   _resta_a(ac), _esperado(ac),
                                   ultimo_dia=_ultimo_dia(ac),
-                                  resta_b=_resta_b(ac))
+                                  resta_b=_resta_b(ac),
+                                  hoje_b=hj_b, esperado_b=esp_b, ate_b=ate_b)
         # (14/10) AUDITORIA: o cartao de POSITIVACAO e o numero de clientes
         # DISTINTOS que compraram no mes (= Painel, Farol de Clientes e
         # Indicadores Executivos). A soma das linhas contava duas vezes o
@@ -3655,8 +3703,8 @@ def acompanhamento_meta(ctx):
     # meta do RH deles" - SO NA TELA (rn.montar(..., tela=True)): o Painel
     # do Diretor, o e-mail da parcial, a RV e o resumo seguem lendo as
     # tabelas Por gerente / Por supervisor / Por vendedor
-    r["_equipe"] = (lambda r_=r: _juntar_equipe(r_, ctx, ac, comp, txt, V, T,
-                                                sup))
+    r["_equipe"] = (lambda r_=r, gb_=grupo_b: _juntar_equipe(
+        r_, ctx, ac, comp, txt, V, T, sup, grupo_b=gb_))
     if not dados.get("tem_visitas"):
         r["avisos"].append(
             f"Sem o arquivo de visitas de {rotulo_mes(comp)} "
@@ -3750,7 +3798,7 @@ def _empilhar(titulo, tabs):
     return t_
 
 
-def _juntar_equipe(r, ctx, ac, comp, txt, V, T, sup):
+def _juntar_equipe(r, ctx, ac, comp, txt, V, T, sup, grupo_b=None):
     """(04/11, Alexandre) No Farol de Metas Equipe as abas Por gerente, Por
     supervisor e Por vendedor viram UMA aba (Equipe) com 3 tabelinhas, e
     nasce a Acomp. RH: as mesmas tabelinhas com a META RH e a RV."""
@@ -3786,8 +3834,11 @@ def _juntar_equipe(r, ctx, ac, comp, txt, V, T, sup):
     if rh is not None:
         ger_rh = next((t for t in rh_tabs if t["titulo"] == "Por gerente"),
                       None)
+        hj_b, esp_b, ate_b = (grupo_b if grupo_b is not None
+                              else _hoje_grupo_b_farol(ctx, ac, comp, V, T))
         cart_rh = (_cartoes_farol(ger_rh["linhas"], ger_rh["colunas"], resta,
-                                  _esperado(ac))
+                                  _esperado(ac), resta_b=resta,
+                                  hoje_b=hj_b, esperado_b=esp_b, ate_b=ate_b)
                    if ger_rh else None)
         if cart_rh:      # o cartao do desafio fica na aba Equipe
             cart_rh = [k for k in cart_rh
@@ -3795,6 +3846,28 @@ def _juntar_equipe(r, ctx, ac, comp, txt, V, T, sup):
         rh["kpis_de"] = (lambda ls, c_=cart_rh: c_) if cart_rh else None
         novas.insert((pos or 0) + 1, rh)
     r["tabelas"] = novas
+
+
+def _hoje_grupo_b_farol(ctx, ac, comp, V=None, T=None):
+    """T-0060 D2/D3 (RN-GER-007 Lista B): para o Farol de Metas no mes
+    corrente, devolve ({'VISITA', 'PEÇAS'} de hoje no escopo, esperado_b,
+    ate_b). Em mes fechado devolve (None, None, None)."""
+    if comp != f"{ctx.hoje.year}-{ctx.hoje.month:02d}":
+        return None, None, None
+    try:
+        itens = [it for it in ctx.tabela["itens"]
+                 if V is None or _cod6(it.get("vend")) in V]
+        if T is not None:
+            clis = {c["cod_cliente"] for c in ac.get("clientes_slim") or []
+                    if not c.get("fora_do_planner") and T(_chaves_terr(c))}
+            itens = [it for it in itens if it.get("cliente") in clis]
+        regs = [] if T is not None else linhas_visita_de_hoje(ctx)
+        hj = hoje_dos_itens(itens, regs, ctx.hoje,
+                            lambda cod: _eh_pecas(ctx, cod), V)
+        hj_b = {"VISITA": hj["VISITA"], "PEÇAS": hj["PEÇAS"]}
+    except Exception:                                   # noqa: BLE001
+        hj_b = None
+    return hj_b, _esperado(ac, grupo_b=True), ctx.hoje - timedelta(days=1)
 
 
 def _resta_a(ac) -> int:
@@ -9035,7 +9108,8 @@ def painel_executivo(ctx):
     item_ok, meta_de, cli_ok, txt = _filtro_painel(ctx, r, ac)
     if txt:
         r["subtitulo"] += f" · {txt}"
-    itens = [it for it in ctx.tabela["itens"] if item_ok(it)]
+    itens = [it for it in ctx.tabela["itens"]
+             if _conta_valida(it) and item_ok(it)]
     # (06/10) VISAO PEDIDO: os pedidos em aberto (VEA) de hoje. Marcando a
     # caixa, eles somam no REAL do mes que esta correndo como se ja fossem
     # nota (data de hoje) - e na projecao entram inteiros (pedido nao se
@@ -9101,7 +9175,7 @@ def painel_executivo(ctx):
         _kpi_pedidos(ctx, abertos, flag_ped and corre_mes),
         kpi("Projeção", moeda(tend), "info",
             ("no ritmo de hoje" + (" + pedidos" if ped_v else ""))
-            if du_rest else "mês fechado"),
+            if (du_rest or (mes and corre_mes)) else "mês fechado"),
         kpi("Ating. projetado", p(at_p) if meta else "—",
             _tom_ating(at_p) if at_p is not None else "neutro",
             (f"nec. {moeda(max(0, meta - real) / du_rest)}/dia"
@@ -9604,7 +9678,7 @@ def _blocos_por_titulo(painel, prefixos):
     return saida
 
 
-def _farol_do_mes(ctx, rid):
+def _farol_do_mes(ctx, rid, **kw):
     """Um farol (da BAP inteira) no mesmo mes e ano do Painel, com os dados
     ja lidos; o Resumo gerencial padrao quando o farol nao tem painel."""
     funcao = POR_ID[rid][3]
@@ -9613,7 +9687,7 @@ def _farol_do_mes(ctx, rid):
                   params={"MÊS": str(mes) if mes else TODOS_MESES,
                           "ANO": str(ano)})
     c2._b = ctx._b                                      # noqa: SLF001
-    rel = funcao(c2)
+    rel = funcao(c2, **kw) if kw else funcao(c2)
     if rel.get("capa") and not rel.get("painel") and rid in PAINEIS_PADRAO:
         PAINEIS_PADRAO[rid](rel, c2)
     rel.pop("_eventos", None)
@@ -9953,7 +10027,8 @@ def _abas_do_painel(ctx, r, d):
     kpis_vol = [
         kpi("Volume", br(vol), "ok", "unidades líquidas (venda − devolução)"),
         kpi("Projeção", br(vol_proj), "info",
-            "no ritmo de hoje" if fator > 1 else "mês fechado"),
+            "no ritmo de hoje" if (fator > 1 or (comp and comp == corre))
+            else "mês fechado"),
         kpi("M3M", br(m3_vol) if m3_vol is not None else "—", "neutro",
             "média dos 3 meses anteriores"),
         kpi("Var. x M3M", sinal(var_vol), tom_var(var_vol),
@@ -9980,7 +10055,10 @@ def _abas_do_painel(ctx, r, d):
 
     # ======================= 4) PRODUTIVIDADE =======================
     try:
-        rv_ = _farol_do_mes(ctx, "vc_visitas")
+        # T-0060 D1/D5 (RN-GER-007 Lista B): produtividade vai ate ontem no
+        # mes corrente, igual ao Painel do Diretor
+        eh_corr_v = bool(mes and comp == corre)
+        rv_ = _farol_do_mes(ctx, "vc_visitas", ate_ontem=eh_corr_v)
         t_v = {t["titulo"]: t for t in rv_["tabelas"]}
         quer = ("Visitas", "Aderência", "Atendimento", "Início",
                 "Jornada líquida", "Intervalo almoço")
@@ -10008,11 +10086,34 @@ def _abas_do_painel(ctx, r, d):
                 tt = ([""] + tt) if tt else None
             itens_p.append((_quadro(tit, cs, ls, tt), True,
                             1 if tit == "Por supervisor" else 2))
-        if t_v.get("Por supervisor") and t_v["Por supervisor"].get("total"):
-            cs_, _l, tt_ = _colunas_de(t_v["Por supervisor"], ["% CONV."])
-            if tt_ and tt_[0] is not None:
-                kpis_p.insert(1, kpi("Conversão", p(tt_[0]), "neutro",
-                                     "visitados que compraram"))
+        # T-0060 D6: conversao pela regra unica do Painel do Diretor (cliente
+        # contado uma vez na BAP, ate ontem no mes corrente)
+        try:
+            import visitas_nucleo as vn                 # noqa: PLC0415
+            if mes:
+                de_p = date(ano, mes, 1)
+                fim_p = date(ano + (mes == 12), mes % 12 + 1, 1) \
+                    - timedelta(days=1)
+            else:
+                de_p, fim_p = date(ano, 1, 1), date(ano, 12, 31)
+            corte_p = min(hoje - timedelta(days=1)
+                          if (eh_corr_v or (not mes and ano == hoje.year))
+                          else hoje, fim_p)
+            regs_p = [x for x in vn.registros(ctx.raiz)
+                      if de_p <= x["data"] <= corte_p and x.get("ativo")]
+            conv_n, nvis, *_ = conversao_visitados_bap(
+                ctx, regs_p, de_p, corte_p)
+            if nvis:
+                kpis_p.insert(1, kpi(
+                    "Conversão", p(conv_n / nvis * 100.0), "neutro",
+                    f"{br(conv_n)} de {br(nvis)} visitados"
+                    + (sufixo_periodo(corte_p) if eh_corr_v else "")))
+        except Exception:                               # noqa: BLE001
+            if t_v.get("Por supervisor") and t_v["Por supervisor"].get("total"):
+                cs_, _l, tt_ = _colunas_de(t_v["Por supervisor"], ["% CONV."])
+                if tt_ and tt_[0] is not None:
+                    kpis_p.insert(1, kpi("Conversão", p(tt_[0]), "neutro",
+                                         "visitados que compraram"))
         paineis.append({"titulo": "Produtividade", "kpis": kpis_p,
                         "painel": _grade_painel(itens_p)})
     except Exception as erro:                           # noqa: BLE001
@@ -10078,12 +10179,17 @@ def _abas_do_painel(ctx, r, d):
     pos3 = media3(lambda x: sum(1 for v in x["cli"].values() if v > 0))
     novos = next((c_ for c_ in (d.get("vis_cartoes") or [])
                   if c_["farol"] == "Novos e reativados"), None)
+    # T-0060 D7 (RN-GER-003): falta e atingimento pelos clientes unicos (n_pos),
+    # sem duplicar quem positivou em 2 vendedores (bate com Metas e Diretor)
+    mp_tot = tot_pv[1]
+    at_p_tot = pct_de(n_pos, mp_tot) if mp_tot else None
+    falta_p_tot = max(0.0, mp_tot - n_pos) if mp_tot else None
     kpis_pos = [
         _kpi_positivados(ctx, itens, n_pos, cart),
-        kpi("Meta de positivação", br(tot_pv[1]) if tot_pv[1] else "—",
-            _tom_ating(tot_pv[3]) or "neutro",
-            f"ating. {p(tot_pv[3])} · falta {br(tot_pv[4] or 0)}"
-            if tot_pv[1] else "sem meta no Farol de Metas"),
+        kpi("Meta de positivação", br(mp_tot) if mp_tot else "—",
+            _tom_ating(at_p_tot) or "neutro",
+            f"ating. {p(at_p_tot)} · falta {br(falta_p_tot or 0)}"
+            if mp_tot else "sem meta no Farol de Metas"),
         kpi("M3M", br(pos3) if pos3 is not None else "—", "neutro",
             "positivados por mês (3 meses)"),
         kpi("Gap", br(gap) if gap is not None else "—",
@@ -13929,7 +14035,7 @@ def _meta_de_visita(ctx, ano, mes):
             continue
         metas[_cod6(l.get("chave"))] = mv
         metas["N:" + vn.chave_de_nome(l.get("nome") or l.get("rotulo"))] = mv
-    return metas, ac.get("dias_uteis_do_mes"), ac.get("dias_restantes")
+    return metas, ac.get("dias_uteis_do_mes"), _resta_b(ac)
 
 
 def _metas_de_visita_por_dia(ctx, ano, mes):
@@ -13975,7 +14081,7 @@ def _meta_visita_no_dia(metas_dia, cod6, m_mes, d, du=None, util=True):
 COMPARATIVOS = ("ATÉ A DATA", "MÊS INTEIRO")
 
 
-def farol_visitas(ctx):
+def farol_visitas(ctx, ate_ontem=False):
     """
     Visitas, agenda, tempo medio de atendimento (TMA) e de deslocamento
     (TMD), inicio e fim dos trabalhos - por supervisor, por vendedor e dia a
@@ -14040,13 +14146,15 @@ def farol_visitas(ctx):
         return all(not esc[n] or l[c] == esc[n] for n, c in
                    (("SUPERVISOR", "supervisor"), ("VENDEDOR", "vendedor")))
     todos = [l for l in todos if no_filtro(l)]
-    regs = [l for l in todos if de <= l["data"] <= ate]
+    corte_vis = min(ate, hoje - timedelta(days=1)) if (
+        ate_ontem and mes and (ano, mes) == (hoje.year, hoje.month)
+    ) else min(ate, hoje)
+    regs = [l for l in todos if de <= l["data"] <= corte_vis]
     regs_ant = [l for l in todos if de_ant <= l["data"] <= ate_ant]
-    ad = _aplicar_aderencia_planner(ctx, regs, de, min(ate, hoje))
+    ad = _aplicar_aderencia_planner(ctx, regs, de, corte_vis)
     # (18/10) ATE A DATA x MES: o realizado vai ate o ultimo dia baixado; o
     # que falta do mes vem da rota do Planner (para o cartao dizer os dois)
-    data_ate = max((l["data"] for l in regs if l["data"] <= hoje),
-                   default=None)
+    data_ate = max((l["data"] for l in regs), default=None)
     # (18/10, Alexandre) A CHAVE DO COMPARATIVO: o mes atual vai ate a data;
     # os meses de antes podem entrar ATE O MESMO DIA (acumulado x acumulado,
     # o padrao) ou com o MES INTEIRO
@@ -14255,10 +14363,13 @@ def farol_visitas(ctx):
                           for d in _du_desde(c6, data_ate))
             # (05/11, Alexandre: "tirar a venda de hoje da conta do DU") a
             # PROJECAO = visitas ATE ONTEM / DU ate ontem x DU do mes - o
-            # mesmo do Painel do Diretor. Antes hoje ficava fora dos DU,
-            # mas as visitas de hoje entravam (202 / 2 x 19 = 1.919).
-            vis_p = s["visitas"] - visitas_de_hoje(raws, hoje)
-            c_vis = _cartao_indicador("Visitas", mt, s["visitas"], resta,
+            # mesmo do Painel do Diretor (RN-GER-007 Lista B).
+            cortou_b = ate_ontem and corte_vis < min(ate, hoje)
+            vis_p = (s["visitas"] if cortou_b
+                     else s["visitas"] - visitas_de_hoje(raws, hoje))
+            rot_v = ("Visitas" + sufixo_periodo(corte_vis)
+                     if cortou_b else "Visitas")
+            c_vis = _cartao_indicador(rot_v, mt, s["visitas"], resta,
                                       esperado, ate=data_ate, meta_ate=ma_,
                                       real_proj=vis_p)
         else:
@@ -15898,6 +16009,22 @@ def _conversao_dos_visitados(ctx, regs, de, ate) -> dict:
     depois, ate o fim do periodo."""
     vis, compras = _visitados_e_compras(ctx, regs, de, ate)
     return {v: _conversao_de(vis, compras, [v]) for v in vis}
+
+
+def conversao_visitados_bap(ctx, regs, de, corte):
+    """T-0060 D6 (recado 20261109-1100): conversao nos visitados da BAP
+    inteira ate `corte` (o cliente conta uma vez, ja compre ou nao).
+    Compartilhada entre Painel do Diretor e aba Produtividade do Executivo."""
+    regs_c = [r for r in regs if de <= r["data"] <= corte]
+    regs_c = com_cadastro_como_visita(ctx, regs_c, de, corte)
+    visd, compras = _visitados_e_compras(ctx, regs_c, de, corte)
+    cli_m = {}
+    for _v, cl in visd.items():
+        for cod, ds in cl.items():
+            cli_m.setdefault(cod, set()).update(ds)
+    conv_n = sum(1 for cod, ds in cli_m.items()
+                 if any(x_ >= min(ds) for x_ in compras.get(cod, ())))
+    return conv_n, len(cli_m), cli_m, visd, compras, regs_c
 
 
 def parcial_visitas(ctx, quando="acum"):
@@ -17869,7 +17996,7 @@ def farol_preco(ctx):
     # sao parametros, o farol refaz. As opcoes seguem as outras escolhas
     info = {}
     for it in ctx.tabela["itens"]:
-        if it["tipo"] == "VND" and it["cod"] not in info:
+        if it["tipo"] in ("VND", "DEV") and it["cod"] not in info:
             info[it["cod"]] = tuple(ctx.classe(it["cod"], n_)
                                     for n_ in CLASSE_PRODUTO)
     escolha = {}
@@ -17894,7 +18021,7 @@ def farol_preco(ctx):
     cli_tab = ctx.tabela.get("clientes") or {}
     tab_de = {}
     for it in ctx.tabela["itens"]:
-        if it["tipo"] == "VND" and it["cliente"] not in tab_de:
+        if it["tipo"] in ("VND", "DEV") and it["cliente"] not in tab_de:
             tab_de[it["cliente"]] = tipo_de_tabela(
                 (cli_tab.get(it["cliente"]) or {}).get("tabela_preco"))
     tab_esc = ctx.param("TABELA")
@@ -17936,13 +18063,16 @@ def farol_preco(ctx):
                                                      "t": 0.0}))
     tot_m = defaultdict(lambda: defaultdict(lambda: {"v": 0.0, "q": 0.0,
                                                      "t": 0.0}))
+    dev_cat, dev_fam, dev_tot = (defaultdict(float), defaultdict(float),
+                                 defaultdict(float))
     eventos = []
     # o mes em andamento (o de hoje) e o anterior ate o mesmo dia
     m_corr = mes_de(ctx.hoje)
     _d = ctx.hoje.replace(day=1) - timedelta(days=1)
     m_ant_corr = mes_de(_d)
     for it in ctx.tabela["itens"]:
-        if it["tipo"] != "VND" or not it.get("dt_nf") or it["qtd"] <= 0:
+        if it["tipo"] not in ("VND", "DEV") or not it.get("dt_nf") \
+                or not _conta_valida(it):
             continue
         if fil_esc and ctx.filial(it["filial"]) != fil_esc:
             continue
@@ -17953,13 +18083,26 @@ def farol_preco(ctx):
             continue
         if tab_esc and tab_de.get(it["cliente"]) != tab_esc:
             continue
-        eventos.append((it["dt_nf"], it["valor"], it["qtd"],
-                        it["p_tab"] * it["qtd"] if it["p_tab"] > 0 else 0.0))
         m = mes_de(it["dt_nf"])
-        if m not in todos_m:
-            continue
         cod = it["cod"]
         cat, _sis, fam, _lin = info[cod]
+        if it["tipo"] == "DEV":
+            if m in todos_m:
+                v_dev = abs(it["valor"] or 0.0)
+                chaves = [m]
+                if m == m_ant_corr and it["dt_nf"].day <= ctx.hoje.day:
+                    chaves.append(m + PARCIAL)
+                for m_ in chaves:
+                    dev_cat[(m_, cat)] += v_dev
+                    dev_fam[(m_, fam)] += v_dev
+                    dev_tot[(m_, "BAP")] += v_dev
+            continue
+        if it["qtd"] <= 0:
+            continue
+        eventos.append((it["dt_nf"], it["valor"], it["qtd"],
+                        it["p_tab"] * it["qtd"] if it["p_tab"] > 0 else 0.0))
+        if m not in todos_m:
+            continue
         k = (it["filial"], cod)
         tab = it["p_tab"] * it["qtd"] if it["p_tab"] > 0 else 0.0
         chaves = [m]
@@ -18021,42 +18164,67 @@ def farol_preco(ctx):
                 col("EFEITO MIX", "moeda", 86),
                 col("ELASTICIDADE", "num2", 78)]
 
-    def cartoes(ls):
-        if not ls:
-            return []
-        ult = max(l[1] for l in ls)
-        do_mes = [l for l in ls if l[1] == ult]
-        fat = sum(l[P_FAT] or 0 for l in do_mes)
-        dfat = sum(l[P_DF] or 0 for l in do_mes)
-        efp = sum(l[P_EP] or 0 for l in do_mes)
-        efv = sum(l[P_EV] or 0 for l in do_mes)
-        efm = sum(l[P_EM] or 0 for l in do_mes)
-        quedas = [l for l in ls if l[P_L] == L_QUEDA]
-        reaj = [l for l in ls if (l[P_VT] if l[P_VT] is not None
-                                  else l[P_VP] or 0) >= LIMIAR_PRECO]
-        return [
-            kpi(f"Faturamento {rotulo_mes(ult)}", moeda(fat), "neutro",
-                f"{'+' if dfat >= 0 else '−'}{moeda(abs(dfat))} x mês ant."
-                + (f" até dia {ctx.hoje.day}" if ult == m_corr else "")),
-            kpi("Efeito preço", moeda(efp), "ok" if efp >= 0 else "alerta",
-                f"{rotulo_mes(ult)} · mesmo item"),
-            kpi("Efeito volume", moeda(efv), "ok" if efv >= 0 else "alerta",
-                f"{rotulo_mes(ult)}"),
-            kpi("Efeito mix", moeda(efm), "neutro", "itens novos / troca"),
-            kpi("Reajustes", br(len(reaj)), "neutro",
-                f"mês x grupo com preço +{br(LIMIAR_PRECO)}% ou mais"),
-            kpi("Queda após reajuste", br(len(quedas)),
-                "alerta" if quedas else "ok",
-                f"de {br(len(reaj))} reajustes" if reaj else "")]
+    def cartoes_de(dev_por, total_linhas):
+        def cartoes(ls):
+            if not ls:
+                return []
+            ult = max(l[1] for l in ls)
+            do_mes = [l for l in ls if l[1] == ult]
+            fat = sum(l[P_FAT] or 0 for l in do_mes)
+            dfat = sum(l[P_DF] or 0 for l in do_mes)
+            # T-0060 D10 (RN-GER-002): faturamento liquido (VND - DEV)
+            n_tot_ult = sum(1 for l in total_linhas if l[1] == ult)
+            inteira = len(do_mes) == n_tot_ult
+            if inteira:
+                d_ult = sum(v for (m_, _g), v in dev_por.items() if m_ == ult)
+            else:
+                d_ult = sum(dev_por.get((ult, l[2]), 0.0) for l in do_mes)
+            i_ult = meses.index(ult) if ult in meses else -1
+            m0 = ((meses[i_ult - 1] if i_ult > 0 else base_m)
+                  if i_ult >= 0 else None)
+            if m0 and ult == m_corr:
+                m0 = m0 + PARCIAL
+            if m0 is None:
+                d_ant = 0.0
+            elif inteira:
+                d_ant = sum(v for (m_, _g), v in dev_por.items() if m_ == m0)
+            else:
+                d_ant = sum(dev_por.get((m0, l[2]), 0.0) for l in do_mes)
+            fat -= d_ult
+            dfat -= (d_ult - d_ant)
+            efp = sum(l[P_EP] or 0 for l in do_mes)
+            efv = sum(l[P_EV] or 0 for l in do_mes)
+            efm = sum(l[P_EM] or 0 for l in do_mes)
+            quedas = [l for l in ls if l[P_L] == L_QUEDA]
+            reaj = [l for l in ls if (l[P_VT] if l[P_VT] is not None
+                                      else l[P_VP] or 0) >= LIMIAR_PRECO]
+            return [
+                kpi(f"Faturamento {rotulo_mes(ult)}", moeda(fat), "neutro",
+                    f"{'+' if dfat >= 0 else '−'}{moeda(abs(dfat))} x mês ant."
+                    + (f" até dia {ctx.hoje.day}" if ult == m_corr else "")),
+                kpi("Efeito preço", moeda(efp), "ok" if efp >= 0 else "alerta",
+                    f"{rotulo_mes(ult)} · mesmo item"),
+                kpi("Efeito volume", moeda(efv),
+                    "ok" if efv >= 0 else "alerta", f"{rotulo_mes(ult)}"),
+                kpi("Efeito mix", moeda(efm), "neutro", "itens novos / troca"),
+                kpi("Reajustes", br(len(reaj)), "neutro",
+                    f"mês x grupo com preço +{br(LIMIAR_PRECO)}% ou mais"),
+                kpi("Queda após reajuste", br(len(quedas)),
+                    "alerta" if quedas else "ok",
+                    f"de {br(len(reaj))} reajustes" if reaj else "")]
+        return cartoes
     # ---- total BAP, categoria e familia
     lt = linhas_de(tot_m, "TOTAL")
     lc = linhas_de(cat_m, "CATEGORIA")
     lf = linhas_de(fam_m, "FAMÍLIA")
-    r["kpis"] = cartoes(lc)
+    c_cat = cartoes_de(dev_cat, lc)
+    c_fam = cartoes_de(dev_fam, lf)
+    c_tot = cartoes_de(dev_tot, lt)
+    r["kpis"] = c_cat(lc)
     filtros_ = ("MÊS", "LEITURA")
     r["tabelas"].append(tabela("Por categoria", colunas("CATEGORIA"), lc,
                                filtros=("MÊS", "CATEGORIA", "LEITURA"),
-                               kpis_de=cartoes,
+                               kpis_de=c_cat,
                                recortes=[("Queda após reajuste",
                                           lambda l: l[P_L] == L_QUEDA),
                                          ("Preço mexeu",
@@ -18064,14 +18232,14 @@ def farol_preco(ctx):
                                           >= LIMIAR_PRECO)]))
     r["tabelas"].append(tabela("Por família", colunas("FAMÍLIA"), lf,
                                filtros=("MÊS", "FAMÍLIA", "LEITURA"),
-                               kpis_de=cartoes,
+                               kpis_de=c_fam,
                                recortes=[("Queda após reajuste",
                                           lambda l: l[P_L] == L_QUEDA),
                                          ("Preço mexeu",
                                           lambda l: abs(l[P_VT] or 0)
                                           >= LIMIAR_PRECO)]))
     r["tabelas"].append(tabela("Total BAP", colunas("TOTAL"), lt,
-                               filtros=filtros_, kpis_de=cartoes))
+                               filtros=filtros_, kpis_de=c_tot))
     # ---- os reajustes produto a produto (a origem do efeito preco)
     lp = []
     for i, m in enumerate(meses):
