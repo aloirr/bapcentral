@@ -3294,6 +3294,26 @@ def data_corte_grupo_b(competencia: str, hoje=None):
     return hoje - dt.timedelta(days=1)
 
 
+def _cadastrado_no_mes_ate(datas_cadastro: dict, cod, comp: str,
+                           ate=None) -> bool:
+    """True se `cod` foi cadastrado no mes `comp` e ate `ate` (inclusive),
+    aceitando chaves com ou sem zeros a esquerda em `datas_cadastro`."""
+    if not datas_cadastro or not comp:
+        return False
+    cod_t = _texto(cod)
+    if not cod_t:
+        return False
+    cod6 = cod_t.zfill(6)
+    cod_sem_zero = cod6.lstrip("0")
+    raw = datas_cadastro.get(cod_t)
+    if raw is None:
+        raw = datas_cadastro.get(cod6)
+    if raw is None and cod_sem_zero:
+        raw = datas_cadastro.get(cod_sem_zero)
+    d = _data(raw) if raw is not None else None
+    return d is not None and _mes_de(d) == comp and (ate is None or d <= ate)
+
+
 def clientes_cadastro_com_compra(datas_cadastro: dict, positivados,
                                  competencia: str, ate=None) -> set:
     """RN-GER-007 (puro, D4): clientes cadastrados no mes `competencia`
@@ -3310,13 +3330,8 @@ def clientes_cadastro_com_compra(datas_cadastro: dict, positivados,
         cod_t = _texto(cod)
         if not cod_t:
             continue
-        cod6 = cod_t.zfill(6)
-        raw = datas_cadastro.get(cod_t)
-        if raw is None:
-            raw = datas_cadastro.get(cod6)
-        d = _data(raw) if raw is not None else None
-        if d is not None and _mes_de(d) == comp and (ate is None or d <= ate):
-            saida.add(cod6)
+        if _cadastrado_no_mes_ate(datas_cadastro, cod_t, comp, ate):
+            saida.add(cod_t.zfill(6))
     return saida
 
 
@@ -4057,22 +4072,12 @@ def acompanhar(resultado: dict, realizado: dict, visitas=None,
     # quem foi cadastrado agora, comprou agora, mas ja tinha uma compra
     # antiga no Protheus - e nao e disso que se trata.
     datas = cadastros or {}
-    pos_b_cods = {_texto(l.get("cod_cliente")).zfill(6)
-                  for l in linhas if l.get("positivou_b")}
-    cad_ok = clientes_cadastro_com_compra(datas, pos_b_cods, comp_do_mes,
-                                          ate=corte_b)
     for linha in linhas:
-        cod_c = _texto(linha.get("cod_cliente"))
-        cod6 = cod_c.zfill(6)
-        raw = datas.get(cod_c)
-        if raw is None:
-            raw = datas.get(cod6)
-        data = _data(raw) if raw is not None else None
-        novo = (bool(data) and _mes_de(data) == comp_do_mes
-                and (corte_b is None or data <= corte_b))
+        novo = _cadastrado_no_mes_ate(
+            datas, linha.get("cod_cliente"), comp_do_mes, corte_b)
         linha["cadastrado_no_mes"] = 1 if novo else 0
         linha["cadastro_com_compra"] = (
-            1 if (linha.get("positivou_b") and cod6 in cad_ok) else 0)
+            1 if (novo and linha.get("positivou_b")) else 0)
 
     # A META DE CADA LINHA E A DO PAINEL, nao a soma dos clientes: cada
     # nivel tem a sua regra (o piso do vendedor, o rateio da UF...) e o
