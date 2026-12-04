@@ -518,23 +518,15 @@ def calcular(ctx, ano=None, mes=None, gravar_hist=True) -> dict:
     # (05/11) os DU das visitas: ate ontem (o dia fechado), ou ate o ultimo
     # dia do Espelho quando falta arquivo
     de = date(ano, mes, 1)
-    regs_m, vis_hoje = [], 0.0
+    regs_m = []
     try:
         regs_m = [r for r in vn.registros(raiz)
                   if de <= r["data"] <= min(hoje, fim_mes) and r.get("ativo")]
-        # a mesma conta do Farol de Visita e da parcial (visitas_de_hoje)
-        vis_hoje = rn.visitas_de_hoje(
-            rn.linhas_visita_de_hoje(ctx, regs_m), hoje)
     except Exception as erro:                           # noqa: BLE001
         avisos.append(f"Visitas (Espelho): {erro}")
     ult_v = max((r["data"] for r in regs_m), default=None)
     ndp_v = du_ate(min(corte, ult_v)) if ult_v else 0
     ndp_r = ndp_v
-    # (05/11) o Farol de Visita montado com hj_f=corte (< hoje) ja vem ate
-    # ontem; so subtrai vis_hoje se o farol veio com a data de hoje
-    if vis is not None and (ano, mes) == (hoje.year, hoje.month) \
-            and not (corte < hoje):
-        vis = max(0.0, vis - vis_hoje)
     proj_v = (vis / ndp_v * ndm) if vis is not None and ndp_v else None
     card(2, "visitas", "Visitas", vis, proj_v, f_int, "vc_visitas",
          "Farol de Visita (até ontem, sem o dia de hoje)",

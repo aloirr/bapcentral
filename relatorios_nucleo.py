@@ -25,7 +25,6 @@ REGRAS (03/10/2026):
 from __future__ import annotations
 
 import copy
-import inspect
 import json
 import math
 import re
@@ -1049,17 +1048,6 @@ def recortes_em_linhas(t) -> list:
     return saida
 
 
-def _carregar_bloco(raiz, bloco, log=None, hoje=None):
-    """Carrega um bloco via bap_dados.carregar, repassando `hoje` do contexto
-    quando a assinatura aceitar (T-0060 D15)."""
-    params = inspect.signature(bd.carregar).parameters
-    aceita_hoje = "hoje" in params or any(
-        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
-    if aceita_hoje and hoje is not None:
-        return bd.carregar(raiz, bloco, log=log, hoje=hoje)
-    return bd.carregar(raiz, bloco, log=log)
-
-
 class Contexto:
     """Os blocos de dado que um relatorio pede, carregados sob demanda."""
 
@@ -1076,8 +1064,8 @@ class Contexto:
             raise AttributeError(nome)
         if nome not in self._b:
             self._b[nome] = _sem_internos(
-                nome, _carregar_bloco(self.raiz, nome, log=self.log,
-                                      hoje=self.hoje))
+                nome, bd.carregar(self.raiz, nome, log=self.log,
+                                  hoje=self.hoje))
             if nome == "posvenda":
                 _prever_pelo_pedido(self, self._b[nome])
         return self._b[nome]
@@ -2669,8 +2657,8 @@ def meta_do_periodo(ctx):
         return _com_cidades(ctx, ctx.meta)
     comp = f"{ano}-{mes:02d}"
     if comp not in ctx._b:
-        ctx._b[comp] = _carregar_bloco(ctx.raiz, f"meta@{comp}",
-                                       log=ctx.log, hoje=ctx.hoje)
+        ctx._b[comp] = bd.carregar(ctx.raiz, f"meta@{comp}",
+                                   log=ctx.log, hoje=ctx.hoje)
     return _com_cidades(ctx, ctx._b[comp])
 
 
@@ -2940,16 +2928,7 @@ def cadastros_com_compra_ate(ctx, itens, ano, mes, ate) -> set:
             memo[k] = mn.datas_de_cadastro(base_arq)
         datas = memo[k]
         comp = f"{ano}-{mes:02d}"
-        fn = getattr(mn, "clientes_cadastro_com_compra", None)
-        if fn is not None:
-            return fn(datas, posit, comp, ate=ate)
-        saida = set()
-        for cod in posit:
-            dt = datas.get(cod) or datas.get(_cod6(cod))
-            dc = _dia(dt)
-            if dc and dc.year == ano and dc.month == mes and dc <= ate:
-                saida.add(cod)
-        return saida
+        return mn.clientes_cadastro_com_compra(datas, posit, comp, ate=ate)
     base_cods = None
     try:
         base = getattr(ctx, "base", None)
@@ -3295,7 +3274,8 @@ def _valores_farol(d, mix, total_real, resta, tipo="pessoa", resta_b=None):
             v += [mci, rci, pct_de(rci or 0, mci) if mci else None]
         v += [d.get("mpe"), d.get("rpe"),
               pct_de(d.get("rpe") or 0, d.get("mpe")),
-              nec(d.get("mpe"), d.get("rpe"))]
+              nec(d.get("mpe"), d.get("rpe"),
+                  du_restantes("PEÇAS", resta, resta_b))]
     if mix is None:
         v += [pct_de(real, total_real), None, None, None, None, None]
     else:
@@ -3679,8 +3659,9 @@ def acompanhamento_meta(ctx):
     else:
         r["tabelas"] = vistas_do_farol(ctx, ac, comp)
     ger = next((t for t in r["tabelas"] if t["titulo"] == "Por gerente"), None)
+    grupo_b = _hoje_grupo_b_farol(ctx, ac, comp, V, T) if ger else None
     if ger:
-        hj_b, esp_b, ate_b = _hoje_grupo_b_farol(ctx, ac, comp, V, T)
+        hj_b, esp_b, ate_b = grupo_b
         cart_ger = _cartoes_farol(ger["linhas"], ger["colunas"],
                                   _resta_a(ac), _esperado(ac),
                                   ultimo_dia=_ultimo_dia(ac),
@@ -3722,8 +3703,8 @@ def acompanhamento_meta(ctx):
     # meta do RH deles" - SO NA TELA (rn.montar(..., tela=True)): o Painel
     # do Diretor, o e-mail da parcial, a RV e o resumo seguem lendo as
     # tabelas Por gerente / Por supervisor / Por vendedor
-    r["_equipe"] = (lambda r_=r: _juntar_equipe(r_, ctx, ac, comp, txt, V, T,
-                                                sup))
+    r["_equipe"] = (lambda r_=r, gb_=grupo_b: _juntar_equipe(
+        r_, ctx, ac, comp, txt, V, T, sup, grupo_b=gb_))
     if not dados.get("tem_visitas"):
         r["avisos"].append(
             f"Sem o arquivo de visitas de {rotulo_mes(comp)} "
@@ -3817,7 +3798,7 @@ def _empilhar(titulo, tabs):
     return t_
 
 
-def _juntar_equipe(r, ctx, ac, comp, txt, V, T, sup):
+def _juntar_equipe(r, ctx, ac, comp, txt, V, T, sup, grupo_b=None):
     """(04/11, Alexandre) No Farol de Metas Equipe as abas Por gerente, Por
     supervisor e Por vendedor viram UMA aba (Equipe) com 3 tabelinhas, e
     nasce a Acomp. RH: as mesmas tabelinhas com a META RH e a RV."""
@@ -3853,7 +3834,8 @@ def _juntar_equipe(r, ctx, ac, comp, txt, V, T, sup):
     if rh is not None:
         ger_rh = next((t for t in rh_tabs if t["titulo"] == "Por gerente"),
                       None)
-        hj_b, esp_b, ate_b = _hoje_grupo_b_farol(ctx, ac, comp, V, T)
+        hj_b, esp_b, ate_b = (grupo_b if grupo_b is not None
+                              else _hoje_grupo_b_farol(ctx, ac, comp, V, T))
         cart_rh = (_cartoes_farol(ger_rh["linhas"], ger_rh["colunas"], resta,
                                   _esperado(ac), resta_b=resta,
                                   hoje_b=hj_b, esperado_b=esp_b, ate_b=ate_b)
@@ -14172,8 +14154,7 @@ def farol_visitas(ctx, ate_ontem=False):
     ad = _aplicar_aderencia_planner(ctx, regs, de, corte_vis)
     # (18/10) ATE A DATA x MES: o realizado vai ate o ultimo dia baixado; o
     # que falta do mes vem da rota do Planner (para o cartao dizer os dois)
-    data_ate = max((l["data"] for l in regs if l["data"] <= corte_vis),
-                   default=None)
+    data_ate = max((l["data"] for l in regs), default=None)
     # (18/10, Alexandre) A CHAVE DO COMPARATIVO: o mes atual vai ate a data;
     # os meses de antes podem entrar ATE O MESMO DIA (acumulado x acumulado,
     # o padrao) ou com o MES INTEIRO
