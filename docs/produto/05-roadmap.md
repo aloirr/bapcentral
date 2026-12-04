@@ -1,13 +1,13 @@
 # 05 — Roadmap
 
-## Plano até o fim (revisto em 30/11/2026; atualizado em 03/12/2026)
+## Plano até o fim (revisto em 30/11/2026; atualizado em 04/12/2026)
 > Revisão RM1 (Alexandre, 30/11/2026, ~15h10: "RM1 sim"). Desde 30/11 a prioridade do time é o ERP e o FDV; a BAP Central só avança quando o Alexandre pedir. Por isso as previsões do quadro foram revistas e os marcos em aberto abaixo seguem **em risco**, sem data nova até priorização.
 
-**Em produção:** web **0.22.0** no Render (T-0069, filtro de tempo, série pseudonimizada e histórico de 13 meses no Painel Executivo; `#293`, `327ba84`).
+**Em produção:** web **0.22.0** no Render (T-0069, filtro de tempo, série pseudonimizada e histórico de 13 meses no Painel Executivo; `#293`, `327ba84`). No `main` (`9b28673`): também **T-0048** (`#296`, `#298`) e **CAT-SIM** (`#299`, `#300`).
 
 **Decisão do Alexandre, 30/11/2026 (literal):** "esqueça atualizar do pc. nao vai mais ter essa opção."
 
-### Entregues no `main` após a revisão RM1 (30/11 a 03/12)
+### Entregues no `main` após a revisão RM1 (30/11 a 04/12)
 - **T-0037** (web `0.15.0`, `#205` e `#169`, 30/11): Farol de Fretes no site com edição "Notas com frete".
 - **T-0038 Etapa 1** (web `0.17.1`, `#242`, `#246`, `#247`, `#248`, `#250`, 30/11): Farol de Metas no site com Enviar parcial (modo só Outlook no robô), PDF por pessoa e Exportar para o RH.
 - **T-0062** (web `0.18.0`, `#255`, 30/11): Pedidos, Visita e Entregas no site com Enviar parcial e Gerar PDF.
@@ -17,13 +17,14 @@
 - **T-0067** (`#275`–`#279`, 30/11): zonas e segmentos do vendedor na aba 3 do Planner (RN-ROT-004).
 - **T-0039** (web `0.21.0`, `#241`, `#252`, `#254`, `#249`, `#286`, `#287`, `#289`, 02/12): Painel Executivo no site com supervisor, mês anterior fechado e Exportar Excel.
 - **T-0069** (web `0.22.0`, `#282`, `#288`, `#290`–`#294`, 02–03/12): filtro de tempo no Painel Executivo, série diária pseudonimizada e histórico de 13 meses (RN-GER-021, ADR 0006).
+- **T-0048** (`#296`, `#298`, 03/12): desconto comercial total do Diretor com 1 casa a partir do número cheio (`15,0%` → `15,1%`, `"D1 sim"`).
+- **CAT-SIM** (`#299`, `#300`, 03–04/12): exportação e envio do histórico de compras por CNPJ para o BAP Catálogo (sem preço e sem estoque; aguarda configurar `BAP_CATALOGO_HISTORICO_URL` e `BAP_CATALOGO_CHAVE_INTERNA` no PC do robô).
 
 ### Marcos em aberto
 | Marco | Conteúdo | Previsão | Dependência |
 |---|---|---|---|
-| T-0048 | Desconto comercial total do Diretor com 1 casa do número cheio (15,0% → 15,1%; `"D1 sim"` aprovada em 30/11) | PR limpo `modulo-farois` sobre `5ae9d06` em 03/12; depois remoção do `xfail` por `testes` | revisão e merge por squash |
 | T-0038 Etapa 2 | Exportar para o RH do Painel Executivo e PDF por pessoa de Inadimplência e Rota (`docs/desenho/T-0038.md` §6) | em risco: sem data nova **[estimativa do gerente]** | decisão de retomar |
-| T-0060 (lote 2) | Revalidação dos números D1 a D16 (`#253` rascunho) | em risco: sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar |
+| T-0060 (lote 2) | Revalidação dos números D1 a D16 (`#253` rascunho; 26 passando + 21 xfail confirmados sobre `9b28673`) | em risco: sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar + simulação antes/depois (regra 10) |
 | T-0025 | Farol DDR, Campanhas e Expositores na web; parâmetros de campanhas pela web | em risco: sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar |
 | T-0040 | Trocar a loja de coleta pela web (só admin) | em risco: sem data nova **[estimativa do gerente, 30/11]** | T-0025 |
 | T-0041 e T-0042 | Cadastros do Analista: leitura, depois edição pela web | em risco: sem data nova **[estimativa do gerente, 30/11]** | "autorizo" do Alexandre por config |
