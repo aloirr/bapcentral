@@ -193,6 +193,30 @@ def _mes_ant(ano, mes, n=1):
 
 
 # ------------------------------------------------------------ calculo
+def desconto_total_cheio(cols, linhas, mes_txt):
+    """RN-GER-007 (markup, desconto e saldo = razao do mes, sem projecao);
+    numero do Diretor = farol de origem (Saldo, Pedido a pedido).
+    Desconto comercial total do mes = soma do DESC. COMERCIAL / soma do
+    VLR TABELA x 100, nas linhas daquele MES (numero cheio, sem reler o
+    "15%" ja arredondado do cartao). None se nao houver base."""
+    import relatorios_nucleo as rn                      # noqa: PLC0415
+    nomes = list(cols or [])
+    try:
+        i_m, i_d, i_t = (nomes.index(n) for n in
+                         ("MÊS", "DESC. COMERCIAL", "VLR TABELA"))
+    except ValueError:
+        return None
+    def _v(x):
+        return float(x) if isinstance(x, (int, float)) else (_num(x) or 0.0)
+    dc = tb = 0.0
+    for ln in linhas or []:
+        if str(ln[i_m]).upper() != mes_txt:
+            continue
+        dc += _v(ln[i_d])
+        tb += _v(ln[i_t])
+    return rn.pct_de(dc, tb)
+
+
 def calcular(ctx, ano=None, mes=None, gravar_hist=True) -> dict:
     """Os 16 cartoes, a leitura do mes e os textos livres. ctx: o Contexto
     do Painel Executivo (raiz, hoje, tabela, base, feriados)."""
@@ -470,6 +494,13 @@ def calcular(ctx, ano=None, mes=None, gravar_hist=True) -> dict:
 
     k_dc = kpi_de("vc_saldo", "Desconto comercial")
     dc = _num(k_dc.get("valor"))
+    # T-0048: o total com 1 casa vem do numero cheio (Pedido a pedido)
+    import painel_cartoes as pcx                        # noqa: PLC0415
+    _c, _l, _ = tab("vc_saldo", "Pedido a pedido")
+    _cheio = desconto_total_cheio(
+        _c, _l, pcx.mes_txt(ano, mes))
+    if _cheio is not None and dc is not None:
+        dc = _cheio
     dc_rs = _num(k_dc.get("detalhe"))
     dc_rs = dc_rs * f_ont if dc_rs is not None and f_ont is not None \
         else None
