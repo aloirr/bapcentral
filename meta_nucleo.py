@@ -2953,6 +2953,8 @@ def ler_realizado(caminho_tabela, competencia: str, mapa=None,
                 "cod_cliente": cod, "faturado": 0.0, "devolvido": 0.0,
                 "liquido": 0.0, "notas": set(), "vendedores": set(),
                 **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS},
+                "liquido_por_dia": {},
+                "pecas_por_dia": {},
                 # o mesmo cliente, aberto por QUEM VENDEU - e o que deixa
                 # o supervisor somar os clientes das zonas dele sem contar
                 # duas vezes o que a equipe dele ja vendeu
@@ -2963,6 +2965,7 @@ def ler_realizado(caminho_tabela, competencia: str, mapa=None,
         else:
             c["faturado"] += valor
         c["liquido"] += valor
+        c["liquido_por_dia"][data] = c["liquido_por_dia"].get(data, 0.0) + valor
         vendeu = _texto(r[i_vend]) if i_vend is not None else ""
         if vendeu:
             c["vendedores"].add(vendeu)
@@ -2976,6 +2979,7 @@ def ler_realizado(caminho_tabela, competencia: str, mapa=None,
                 "cod_vendedor": chave_v, "faturado": 0.0, "devolvido": 0.0,
                 "liquido": 0.0, "notas": set(), "clientes": set(),
                 **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS},
+                "pecas_por_dia": {},
             }
         if tipo == TIPO_DEVOLUCAO:
             v["devolvido"] += valor
@@ -2997,17 +3001,26 @@ def ler_realizado(caminho_tabela, competencia: str, mapa=None,
             categoria = CATEGORIA_PADRAO
         c[f"real_{categoria}"] += valor
         v[f"real_{categoria}"] += valor
+        if categoria == "pecas":
+            c["pecas_por_dia"][data] = (
+                c["pecas_por_dia"].get(data, 0.0) + valor)
+            v["pecas_por_dia"][data] = (
+                v["pecas_por_dia"].get(data, 0.0) + valor)
         cv = c["por_vend"].get(chave_v)
         if cv is None:
             cv = c["por_vend"][chave_v] = {
                 "faturado": 0.0, "devolvido": 0.0, "liquido": 0.0,
-                **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS}}
+                **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS},
+                "pecas_por_dia": {}}
         if tipo == TIPO_DEVOLUCAO:
             cv["devolvido"] += valor
         else:
             cv["faturado"] += valor
         cv["liquido"] += valor
         cv[f"real_{categoria}"] += valor
+        if categoria == "pecas":
+            cv["pecas_por_dia"][data] = (
+                cv["pecas_por_dia"].get(data, 0.0) + valor)
         seg = _segmento_do_codigo(seg_mapa, cod) or SEM_SEGMENTO
         vs = por_vend_seg.get((seg, chave_v))
         if vs is None:
@@ -3015,6 +3028,7 @@ def ler_realizado(caminho_tabela, competencia: str, mapa=None,
                 "cod_vendedor": chave_v, "faturado": 0.0, "devolvido": 0.0,
                 "liquido": 0.0, "notas": set(), "clientes": set(),
                 **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS},
+                "pecas_por_dia": {},
             }
         if tipo == TIPO_DEVOLUCAO:
             vs["devolvido"] += valor
@@ -3025,6 +3039,9 @@ def ler_realizado(caminho_tabela, competencia: str, mapa=None,
         if i_doc is not None and _texto(r[i_doc]):
             vs["notas"].add(_texto(r[i_doc]))
         vs[f"real_{categoria}"] += valor
+        if categoria == "pecas":
+            vs["pecas_por_dia"][data] = (
+                vs["pecas_por_dia"].get(data, 0.0) + valor)
 
         # a FAMILIA do item, pela descricao do produto
         desc = descricoes.get(cod_prod.upper(), "")
@@ -3261,6 +3278,82 @@ def dias_uteis_restantes(competencia: str, hoje=None, feriados=(),
     return sum(1 for d in dias if d >= hoje)
 
 
+def data_corte_grupo_b(competencia: str, hoje=None):
+    """RN-GER-007 (puro, grupo B): data limite dos indicadores em que hoje
+    fica fora (pecas, cadastros com compra, visitas, RV). No mes corrente,
+    devolve ontem (hoje - 1 dia); em mes ja fechado ou sem `hoje`, devolve
+    None (o mes inteiro conta)."""
+    comp = normalizar_competencia(competencia)
+    if not comp or hoje is None:
+        return None
+    if hasattr(hoje, "date"):
+        hoje = hoje.date()
+    mes_hoje = _mes_de(hoje)
+    if mes_hoje > comp:
+        return None
+    return hoje - dt.timedelta(days=1)
+
+
+def _cadastrado_no_mes_ate(datas_cadastro: dict, cod, comp: str,
+                           ate=None) -> bool:
+    """True se `cod` foi cadastrado no mes `comp` e ate `ate` (inclusive),
+    aceitando chaves com ou sem zeros a esquerda em `datas_cadastro`."""
+    if not datas_cadastro or not comp:
+        return False
+    cod_t = _texto(cod)
+    if not cod_t:
+        return False
+    cod6 = cod_t.zfill(6)
+    cod_sem_zero = cod6.lstrip("0")
+    raw = datas_cadastro.get(cod_t)
+    if raw is None:
+        raw = datas_cadastro.get(cod6)
+    if raw is None and cod_sem_zero:
+        raw = datas_cadastro.get(cod_sem_zero)
+    d = _data(raw) if raw is not None else None
+    return d is not None and _mes_de(d) == comp and (ate is None or d <= ate)
+
+
+def clientes_cadastro_com_compra(datas_cadastro: dict, positivados,
+                                 competencia: str, ate=None) -> set:
+    """RN-GER-007 (puro, D4): clientes cadastrados no mes `competencia`
+    (pela aba BASE_CLIENTE via `datas_de_cadastro`, fora EXCLUIDOS) que
+    positivaram ate `ate` (grupo B: ate ontem no mes corrente; None = mes
+    fechado). Devolve o conjunto de codigos (6 digitos)."""
+    comp = normalizar_competencia(competencia)
+    if not comp or not datas_cadastro or not positivados:
+        return set()
+    if ate is not None and hasattr(ate, "date"):
+        ate = ate.date()
+    saida = set()
+    for cod in positivados:
+        cod_t = _texto(cod)
+        if not cod_t:
+            continue
+        if _cadastrado_no_mes_ate(datas_cadastro, cod_t, comp, ate):
+            saida.add(cod_t.zfill(6))
+    return saida
+
+
+def _soma_ate(por_dia, corte, padrao: float) -> float:
+    """Soma de um mapa {date: valor} ate `corte` (inclusive); sem mapa ou
+    sem corte, devolve `padrao`."""
+    if corte is None or por_dia is None:
+        return padrao
+    return sum(v for d, v in por_dia.items() if d <= corte)
+
+
+def _positivou_ate(real_cli, corte) -> int:
+    """1 se o cliente teve liquido > 0 ate `corte` (ou no mes todo se
+    `corte` e None ou nao ha `liquido_por_dia`); 0 caso contrario."""
+    if not real_cli:
+        return 0
+    if corte is None or "liquido_por_dia" not in real_cli:
+        return 1 if real_cli.get("positivou") else 0
+    return 1 if _soma_ate(real_cli["liquido_por_dia"], corte, 0.0) > 0.005 \
+        else 0
+
+
 def _meta_do_gap(linha: dict, chave: str):
     """
     A meta que o GAP usa. As colunas de contagem sao gravadas so na hora
@@ -3319,12 +3412,17 @@ def fechar_atingimentos(linha: dict, dias_rh: int = None) -> dict:
     return linha
 
 
+# RN-GER-007 (decisoes 43 e 48): indicadores do grupo B (hoje fica fora).
+_NEC_GRUPO_B = frozenset({"nec_visita", "nec_pecas", "nec_cadastro"})
+
+
 def _fechar_gaps(linha: dict, dias: int, dias_visita: int = None) -> None:
     """O GAP DO MES e o NEC./DIA de cada indicador daquela linha.
-    A visita usa `dias_visita` (hoje fora) quando informado."""
+    Os indicadores do grupo B (visita, pecas e cadastros com compra) usam
+    `dias_visita` (DU restantes com hoje fora) quando informado."""
     dias_a = dias
     for _, meta_k, real_k, _, gap_k, nec_k in METAS_DO_ACOMPANHAMENTO:
-        dias = (dias_visita if nec_k == "nec_visita"
+        dias = (dias_visita if nec_k in _NEC_GRUPO_B
                 and dias_visita is not None else dias_a)
         meta = _meta_do_gap(linha, meta_k)
         real = linha.get(real_k)
@@ -3401,14 +3499,14 @@ def _zerar_como(modelo: dict) -> dict:
     return nova
 
 
-def _vendas_por_nivel(realizado: dict, equipe: dict) -> dict:
+def _vendas_por_nivel(realizado: dict, equipe: dict, corte_b=None) -> dict:
     """
     {nivel: {codigo: somas da venda}} para vendedor, supervisor e gerente.
     Quem vendeu e nao esta no PLANNER cai na chave FORA DO PLANNER, nos
     tres niveis - assim o gerente continua fechando com o total.
     """
     vazio = lambda: {"faturado": 0.0, "devolvido": 0.0, "realizado": 0.0,
-                     "notas": 0,
+                     "notas": 0, "real_pecas_b": 0.0,
                      **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS}}
     soma = {n: defaultdict(vazio) for n in NIVEIS_DA_VENDA}
     nomes = {}
@@ -3438,6 +3536,8 @@ def _vendas_por_nivel(realizado: dict, equipe: dict) -> dict:
             alvo["notas"] += v["qtd_notas"]
             for k, _, _ in CATEGORIAS:
                 alvo[f"real_{k}"] += v[f"real_{k}"]
+            alvo["real_pecas_b"] += _soma_ate(
+                v.get("pecas_por_dia"), corte_b, v["real_pecas"])
     return soma, nomes
 
 
@@ -3583,7 +3683,7 @@ def grupos_da_familia(linhas: list, familia: str) -> list:
 
 
 def _trocar_pelo_vendedor_da_nota(recortes: dict, resultado: dict,
-                                  realizado: dict) -> None:
+                                  realizado: dict, corte_b=None) -> None:
     """
     Nos tres recortes de pessoa, troca o realizado da CARTEIRA pelo que a
     pessoa VENDEU. Roda antes de a meta do painel ser aplicada, para o
@@ -3592,7 +3692,7 @@ def _trocar_pelo_vendedor_da_nota(recortes: dict, resultado: dict,
     if not (realizado.get("por_vendedor") or {}):
         return
     equipe = _equipe_por_vendedor(resultado.get("clientes") or [])
-    soma, nomes = _vendas_por_nivel(realizado, equipe)
+    soma, nomes = _vendas_por_nivel(realizado, equipe, corte_b)
     # (09/10) A POSITIVACAO TAMBEM E DE QUEM VENDEU: o cliente conta para o
     # vendedor que bateu a nota (liquido dele > 0 no cliente), igual ao
     # faturamento - antes contava para o dono da carteira (Thiago vendeu
@@ -3636,6 +3736,7 @@ def _trocar_pelo_vendedor_da_nota(recortes: dict, resultado: dict,
                 linha[c] = valores[c]
             for k, _, _ in CATEGORIAS:
                 linha[f"real_{k}"] = valores[f"real_{k}"]
+            linha["real_pecas_b"] = valores["real_pecas_b"]
             linha["positivados"] = len(pos[nivel].get(chave, ()))
             _refechar_acompanhamento(linha)
         # quem tem carteira mas NAO vendeu nada no proprio codigo zera o
@@ -3647,6 +3748,7 @@ def _trocar_pelo_vendedor_da_nota(recortes: dict, resultado: dict,
                 linha[c] = 0.0 if c != "notas" else 0
             for k, _, _ in CATEGORIAS:
                 linha[f"real_{k}"] = 0.0
+            linha["real_pecas_b"] = 0.0
             linha["positivados"] = 0
             _refechar_acompanhamento(linha)
 
@@ -3801,7 +3903,7 @@ def zonas_dos_supervisores(caminho=None) -> dict:
 
 
 def _extras_das_zonas_do_supervisor(linhas: list, realizado: dict,
-                                    zonas_sup: dict) -> dict:
+                                    zonas_sup: dict, corte_b=None) -> dict:
     """{supervisor: o que somar a ele} - nas zonas dele, toda venda feita
     por quem NAO e da equipe (a da equipe ja sobe pelo vendedor); e os
     clientes de fora da carteira da equipe entram em clientes, positivacao
@@ -3819,7 +3921,7 @@ def _extras_das_zonas_do_supervisor(linhas: list, realizado: dict,
         ex = {"faturado": 0.0, "devolvido": 0.0, "realizado": 0.0,
               "positivados": 0, "cadastros_no_mes": 0,
               "cadastros_com_compra": 0, "clientes": 0,
-              "zonas": sorted(info["zonas"]),
+              "zonas": sorted(info["zonas"]), "real_pecas_b": 0.0,
               **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS}}
         # os clientes das zonas dele: de quem e a carteira (da equipe ou nao)
         da_zona = {}
@@ -3857,6 +3959,8 @@ def _extras_das_zonas_do_supervisor(linhas: list, realizado: dict,
                 ex["realizado"] += v["liquido"]
                 for k, _, _ in CATEGORIAS:
                     ex[f"real_{k}"] += v[f"real_{k}"]
+                ex["real_pecas_b"] += _soma_ate(
+                    v.get("pecas_por_dia"), corte_b, v["real_pecas"])
         saida[nome] = ex
     return saida
 
@@ -3873,6 +3977,9 @@ def acompanhar(resultado: dict, realizado: dict, visitas=None,
     entre as lojas dele na proporcao da meta - assim as duas pontas somam
     igual em qualquer recorte.
     """
+    comp_do_mes = _texto(realizado.get("competencia"))
+    corte_b = data_corte_grupo_b(comp_do_mes, hoje)
+
     por_codigo: dict[str, list] = defaultdict(list)
     for c in resultado["clientes"]:
         por_codigo[c["cod_cliente"]].append(c)
@@ -3892,11 +3999,16 @@ def acompanhar(resultado: dict, realizado: dict, visitas=None,
                 linha[campo] = (real[campo] * fatia) if real else 0.0
             for k, _, _ in CATEGORIAS:
                 linha[f"real_{k}"] = (real[f"real_{k}"] * fatia) if real else 0.0
+            linha["real_pecas_b"] = (
+                _soma_ate(real.get("pecas_por_dia"), corte_b,
+                          real["real_pecas"]) * fatia if real else 0.0)
             linha["qtd_notas"] = real["qtd_notas"] if real else 0
             linha["vendedor_da_nota"] = real["vendedor_da_nota"] if real else ""
             # positivacao e do CLIENTE, nao da loja: conta uma vez so
             linha["positivou"] = (real["positivou"]
                                   if real and loja is lojas[0] else 0)
+            linha["positivou_b"] = (_positivou_ate(real, corte_b)
+                                    if real and loja is lojas[0] else 0)
             linhas.append(linha)
 
     # A EQUIPE DE QUEM FATUROU E NAO ESTA NO PLANNER
@@ -3943,41 +4055,42 @@ def acompanhar(resultado: dict, realizado: dict, visitas=None,
             "liquido": real["liquido"], "qtd_notas": real["qtd_notas"],
             "vendedor_da_nota": real["vendedor_da_nota"],
             "positivou": real["positivou"],
+            "positivou_b": _positivou_ate(real, corte_b),
         }
         for k, _, _ in CATEGORIAS:
             linha[f"meta_{k}"] = 0.0
             linha[f"real_{k}"] = real[f"real_{k}"]
+        linha["real_pecas_b"] = _soma_ate(
+            real.get("pecas_por_dia"), corte_b, real["real_pecas"])
         linhas.append(linha)
 
-    # CADASTRO COM COMPRA: cliente CADASTRADO no mes que fez ALGUMA
-    # venda no mes. A data de cadastro vem da BASE_CLIENTE (A1_DTCAD do
-    # Protheus); a venda e a mesma positivacao que ja e apurada aqui.
+    # CADASTRO COM COMPRA (RN-GER-007, grupo B, D4): cliente CADASTRADO no
+    # mes na aba BASE_CLIENTE (A1_DTCAD, fora EXCLUIDOS) que positivou ate
+    # ontem (corte_b no mes corrente; mes inteiro quando ja fechado).
     #
     # NAO se usa mais o A1_PRICOM (primeira compra): ele deixava de fora
     # quem foi cadastrado agora, comprou agora, mas ja tinha uma compra
     # antiga no Protheus - e nao e disso que se trata.
-    comp_do_mes = _texto(realizado.get("competencia"))
     datas = cadastros or {}
     for linha in linhas:
-        data = (datas.get(_texto(linha.get("cod_cliente")))
-                or datas.get(_texto(linha.get("cod_cliente")).zfill(6)))
-        novo = bool(data) and _mes_de(data) == comp_do_mes
+        novo = _cadastrado_no_mes_ate(
+            datas, linha.get("cod_cliente"), comp_do_mes, corte_b)
         linha["cadastrado_no_mes"] = 1 if novo else 0
-        linha["cadastro_com_compra"] = 1 if (novo and linha.get("positivou")) \
-            else 0
+        linha["cadastro_com_compra"] = (
+            1 if (novo and linha.get("positivou_b")) else 0)
 
     # A META DE CADA LINHA E A DO PAINEL, nao a soma dos clientes: cada
     # nivel tem a sua regra (o piso do vendedor, o rateio da UF...) e o
     # acompanhamento tem de medir contra a MESMA meta que foi dada.
     dias = dias_uteis_restantes(comp_do_mes, hoje, feriados)
     dias_rh = dias_uteis_restantes(comp_do_mes, hoje, feriados,
-                                  hoje_conta=False)
+                                   hoje_conta=False)
     if zonas_supervisor is None:
         zonas_supervisor = zonas_dos_supervisores()
     extras_sup = _extras_das_zonas_do_supervisor(linhas, realizado,
-                                                 zonas_supervisor)
+                                                 zonas_supervisor, corte_b)
     recortes = {r: _agrupar_acompanhamento(linhas, r) for r in RECORTES}
-    _trocar_pelo_vendedor_da_nota(recortes, resultado, realizado)
+    _trocar_pelo_vendedor_da_nota(recortes, resultado, realizado, corte_b)
     _aplicar_visitas(recortes, linhas, visitas or {}, cad_visita or {})
     for recorte in RECORTES:
         do_painel = {l["chave"]: l
@@ -4016,6 +4129,8 @@ def acompanhar(resultado: dict, realizado: dict, visitas=None,
                     linha[campo] = (linha.get(campo) or 0) + ex[campo]
                 for k, _, _ in CATEGORIAS:
                     linha[f"real_{k}"] += ex[f"real_{k}"]
+                linha["real_pecas_b"] = (
+                    (linha.get("real_pecas_b") or 0.0) + ex["real_pecas_b"])
                 linha["real_zonas_proprias"] = ex["realizado"]
                 linha["clientes_zonas_proprias"] = ex["clientes"]
                 linha["zonas_proprias"] = ", ".join(ex["zonas"])
@@ -4069,6 +4184,7 @@ def acompanhar(resultado: dict, realizado: dict, visitas=None,
             for nivel in ("gerente", "supervisor", "vendedor")},
         "dias_restantes": dias,
         "dias_restantes_b": dias_rh,
+        "data_corte_b": corte_b,
         "dias_uteis_do_mes": len(dias_uteis_do_mes(comp_do_mes, feriados)),
         "competencia": realizado["competencia"],
         "mes": resultado.get("mes", ""),
@@ -4112,6 +4228,8 @@ def _fechar_acompanhamento(rotulo: str, grupo: list) -> dict:
         linha[f"real_{k}"] = sum(c[f"real_{k}"] for c in grupo)
         linha[f"ating_{k}"] = (linha[f"real_{k}"] / linha[f"meta_{k}"] * 100.0
                                if linha[f"meta_{k}"] else 0.0)
+    linha["real_pecas_b"] = sum(c.get("real_pecas_b", c["real_pecas"])
+                                for c in grupo)
     linha["fora_do_planner"] = all(c["fora_do_planner"] for c in grupo)
     return linha
 
@@ -4255,6 +4373,9 @@ def _total_acompanhamento(linhas: list) -> dict:
     _fechar_visita(soma)
     for k, _, _ in CATEGORIAS:
         soma[f"real_{k}"] = sum(l.get(f"real_{k}") or 0 for l in linhas)
+    soma["real_pecas_b"] = sum(
+        l.get("real_pecas_b", l.get("real_pecas") or 0.0) or 0.0
+        for l in linhas)
     soma["fora_do_planner"] = False
     _fechar_positivacao(soma)
     _refechar_acompanhamento(soma)
@@ -7410,6 +7531,7 @@ def filtrar_para_a_folha(fonte: dict, nivel: str = "", chave: str = "",
             quantos_dele[r][chave_da_linha(r, c)] += 1
 
     dias = fonte.get("dias_restantes") or 0
+    dias_b = fonte.get("dias_restantes_b")
     recortes, totais = {}, {}
     for r in RECORTES:
         if not clientes:
@@ -7444,12 +7566,12 @@ def filtrar_para_a_folha(fonte: dict, nivel: str = "", chave: str = "",
         linhas.sort(key=lambda l: -(l.get("meta") or 0))
         if acompanhamento:
             for linha in linhas:
-                _fechar_gaps(linha, dias)
+                _fechar_gaps(linha, dias, dias_b)
         recortes[r] = linhas
         totais[r] = (_total_acompanhamento(linhas) if acompanhamento
                      else total_do_recorte(linhas))
         if acompanhamento:
-            _fechar_gaps(totais[r], dias)
+            _fechar_gaps(totais[r], dias, dias_b)
     # QUEM ESTA ACIMA DELE NA HIERARQUIA vira ele mesmo: filtrando um
     # supervisor, a pagina do GERENTE e aquele supervisor - entao ela tem
     # de mostrar a MESMA meta, e nao a soma dos clientes (que e menor,
@@ -7468,7 +7590,7 @@ def filtrar_para_a_folha(fonte: dict, nivel: str = "", chave: str = "",
             # porque agora o FAT TOTAL de pessoa e o que ela VENDEU, e
             # isso nao se remonta a partir de cliente.
             campos += (["realizado", "faturamento_carteira", "faturado",
-                        "devolvido", "notas"]
+                        "devolvido", "notas", "real_pecas_b"]
                        + [f"real_{c}" for c, _, _ in CATEGORIAS])
         for r, posto in POSTO_DA_PESSOA.items():
             if posto >= POSTO_DA_PESSOA[nivel] or not recortes.get(r):
@@ -7483,11 +7605,11 @@ def filtrar_para_a_folha(fonte: dict, nivel: str = "", chave: str = "",
                     _fechar_visita(linha)
                     _fechar_cadastro(linha)
                     _refechar_acompanhamento(linha)
-                    _fechar_gaps(linha, dias)
+                    _fechar_gaps(linha, dias, dias_b)
             totais[r] = (_total_acompanhamento(recortes[r]) if acompanhamento
                          else total_do_recorte(recortes[r]))
             if acompanhamento:
-                _fechar_gaps(totais[r], dias)
+                _fechar_gaps(totais[r], dias, dias_b)
 
     saida = dict(fonte)
     saida["recortes"] = recortes
