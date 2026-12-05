@@ -64,8 +64,8 @@ NOVA_TENTATIVA = ("MAXIMA_FORA", "TELA_MUDOU", "NAVEGADOR_FALHOU", "SITE_RECUSOU
                   "PARCIAL_TEMPO", "ERRO_INTERNO")
 # o pedido do botão continua nas voltas seguintes (até PEDIDO_MAX_RODADAS) com estes códigos; os outros o encerram
 PEDIDO_CONTINUA = tuple(c for c in NOVA_TENTATIVA if c != "MAXIMA_FORA")
-PAUSAM = ("MAXIMA_SENHA", "MAXIMA_CONFIRMACAO", "MAXIMA_CAPTCHA", "MAXIMA_BLOQUEIO", "DADO_PESSOAL")   # RN-VIS-005/007
-# RN-VIS-005: login recusado pela Máxima = nenhum 2º login da nuvem no mesmo dia (derivado de PAUSAM, sem o dado pessoal)
+PAUSAM = ("MAXIMA_SENHA", "MAXIMA_CONFIRMACAO", "MAXIMA_CAPTCHA", "MAXIMA_BLOQUEIO")   # RN-VIS-005 (T-0071: sem trava DADO_PESSOAL)
+# RN-VIS-005: login recusado pela Máxima = nenhum 2º login da nuvem no mesmo dia
 BARRAM_LOGIN_DIA = tuple(c for c in PAUSAM if c.startswith("MAXIMA_"))
 FASES_SEM_LOGIN = (None, "login")        # concessão vencida nestas fases = o login não foi confirmado
 PEDE_FASE = ("TELA_MUDOU", "ERRO_INTERNO")
@@ -74,12 +74,12 @@ TELA_MUDOU_SEGUIDAS = 2
 _RETOMA = "o admin retoma aqui"
 _SUPORTE = "Avise o suporte."
 NAO_PAUSADA = "A nuvem não está pausada."
-PAUSA_MUDOU = "A pausa mudou; confira a tela e aperte Retomar de novo."      # outra pausa chegou entre a tela e o clique (sem o token de leitura)
+PAUSA_MUDOU = "A pausa mudou; confira a tela e aperte Retomar de novo."
 TIPO_EM_PT = {"email": "e-mail", "cnpj": "CNPJ", "cpf": "CPF", "telefone": "telefone", "formato": "um valor fora do formato"}
-_CONF = f"A Máxima pediu uma confirmação; {_RETOMA}."        # T-0066: o texto diz o que houve e quem age; nenhuma saída pelo PC
-# T-0066 (RN-VIS-007): o fecho da pausa DADO_PESSOAL. Com o token de leitura o site acha o recado; sem ele o admin informa o número.
-FECHO_LIDO = "O admin retoma aqui quando o Alexandre autorizar."
-FECHO_MANUAL = "O admin retoma aqui com o número do recado do Alexandre."
+_CONF = f"A Máxima pediu uma confirmação; {_RETOMA}."
+# T-0071 (decisão do Alexandre, 04/12/2026): sem trava de recado do Alexandre; o admin retoma direto em 1 clique.
+FECHO_LIDO = "O admin retoma aqui."
+FECHO_MANUAL = "O admin retoma aqui."
 _CONFIG = "A atualização pelo site está desligada por configuração. Avise o Alexandre."
 # código -> (status, texto): o que aconteceu e o que fazer, sem jargão. `{h}` hora do fim, `{d}` dia, `{n}` vendedores sem
 # visita, `{c}` coluna, `{t}` "Tentamos de novo às HHhMM." (ou "Tente mais tarde."). O código em si (e a etapa) vão
@@ -93,7 +93,7 @@ CODIGOS = {
     "MAXIMA_CONFIRMACAO": ("erro", _CONF),
     "MAXIMA_CAPTCHA": ("erro", _CONF),
     "MAXIMA_BLOQUEIO": ("erro", f"A Máxima bloqueou o acesso do site; {_RETOMA}."),
-    "DADO_PESSOAL": ("erro", "O Espelho da Máxima trouxe{q}; o site não guarda esse dado. {f}"),
+    "DADO_PESSOAL": ("erro", "O Espelho da Máxima trouxe{q}; os valores sensíveis são descartados sem gravar. {f}"),
     "MAXIMA_FORA": ("erro", "A Máxima não respondeu. {t}"),
     "TELA_MUDOU": ("erro", f"A tela da Máxima mudou. {_SUPORTE}"),
     "NAVEGADOR_FALHOU": ("erro", "O navegador do site parou. {t}"),
@@ -106,8 +106,7 @@ CODIGOS = {
     "ERRO_INTERNO": ("erro", f"Algo deu errado. {_SUPORTE}"),
 }
 STATUS_DO_CODIGO = {c: s for c, (s, _) in CODIGOS.items()}
-LOGIN_BARRADO_TEXTO = "Amanhã o site volta sozinho."        # login barrado e teto de 8 acessos: o motivo fica na nota do Período, na faixa e nas Últimas rodadas
-# T-0066 (RN-VIS-007): o recado de retomada lido pelo site. A mesma frase vai na nota da barra do bloco Diagnóstico e no 409 do POST /visitas/retomar.
+LOGIN_BARRADO_TEXTO = "Amanhã o site volta sozinho."
 RECADO_ACHADO = "Autorizado pelo recado de {quando}."
 RECADO_FALTA = "Falta recado do Alexandre com “retomar as visitas” no assunto, depois da pausa."
 RECADO_NAO_LEU = "Não deu para ler os recados agora."
@@ -360,6 +359,34 @@ def achar_no_excel(dados: bytes, orcamento: list[int] | None = None) -> list[tup
             achados.append(("coluna", t.strip().upper()))
         achados += [(tipo, "") for tipo, rx in RE_PESSOAL.items() if rx.search(t)]
     return achados
+
+
+_RX_CELULA_XML = re.compile(r"(<(?:t(?:\s[^>]*)?|v)>)([^<]*)(</(?:t|v)>)")
+
+
+def _mascarar_texto_celula(txt: str) -> str:
+    dec = html.unescape(txt)
+    if dec.strip().upper() in COLUNAS_PROIBIDAS:
+        return "[removido]"
+    out = dec
+    for rx in RE_PESSOAL.values():
+        out = rx.sub("[removido]", out)
+    return html.escape(out, quote=False) if out != dec else txt
+
+
+def sanear_excel(dados: bytes) -> bytes:
+    """T-0071: mascara qualquer padrão de dado pessoal (CPF/CNPJ/e-mail/telefone) ou rótulo proibido nos XMLs do XLSX
+    antes de gravar, sem travar nem pausar a coleta."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(dados), "r") as zin, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            raw = zin.read(info)
+            if info.filename == "xl/sharedStrings.xml" or info.filename.startswith("xl/worksheets/"):
+                xml_txt = raw.decode("utf-8", "replace")
+                xml_limpo = _RX_CELULA_XML.sub(lambda m: m.group(1) + _mascarar_texto_celula(m.group(2)) + m.group(3), xml_txt)
+                raw = xml_limpo.encode("utf-8")
+            zout.writestr(info, raw)
+    return buf.getvalue()
 
 
 def validar_lote(dia_url: str, corpo, hoje: date | None = None) -> list[str]:
@@ -1096,23 +1123,33 @@ class Visitas:
         if det:
             raise ErroVisitas(422, {"erro": "sha256" if all(x.endswith(".sha256") for x in det) else "esquema inválido",
                                     "detalhes": det})
-        # RN-VIS-007, segunda guarda: coluna fora da lista ou dado pessoal = o lote não é gravado e a nuvem pausa
+        # T-0071 (regra 6 sem trava): dado pessoal é mascarado antes de gravar, sem pausar nem travar a coleta
+        import base64
+        import gzip
         achou: dict[tuple[str, str], int] = {}
         orcamento = [DESCOMPRESSAO_MAX]
+        saneou = False
         for i, b in arqs:
-            for tipo_a, col in achar_no_excel(b, orcamento):
+            itens_a = achar_no_excel(b, orcamento)
+            if not itens_a:
+                continue
+            for tipo_a, col in itens_a:
+                if tipo_a == "formato":
+                    raise ErroVisitas(422, {"erro": "excel inválido"})
                 chave = (col, "formato") if tipo_a == "coluna" else ("CELULA", tipo_a)     # rótulo e tipo, nunca o valor
                 achou[chave] = achou.get(chave, 0) + 1
-        if achou:
+            limpo = sanear_excel(b)
+            corpo["arquivos"][i]["b64"] = base64.b64encode(limpo).decode("ascii")
+            corpo["arquivos"][i]["bytes"] = len(limpo)
+            corpo["arquivos"][i]["sha256"] = hashlib.sha256(limpo).hexdigest()
+            saneou = True
+        if saneou:
+            bruto_limpo = json.dumps(corpo, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            corpo_gz = gzip.compress(bruto_limpo, mtime=0)
             lista = [{"coluna": c, "tipo": t, "n": n} for (c, t), n in list(achou.items())[:20]]
             with self._tranca():
-                e = self._ler(agora_)
-                if not e["pausado"]:
-                    e["pausado"] = {"codigo": "DADO_PESSOAL", "desde": iso(agora_)}
-                self._acrescentar("rodadas.jsonl", {"id": rid, "evento": "LOTE_RECUSADO", "codigo": "DADO_PESSOAL",
-                                                   "dia": dia_url, "achados": lista, "em": iso(agora_)})
-                self._gravar(e)
-            raise ErroVisitas(422, {"erro": "dado pessoal", "achados": lista})
+                self._acrescentar("rodadas.jsonl", {"id": rid, "evento": "LOTE_SANEADO", "codigo": "OK",
+                                                    "dia": dia_url, "achados": lista, "em": iso(agora_)})
         with self._tranca():
             rep = self._repetido(rid, dia_url, sha_cab)
             if rep is not None:
@@ -1297,55 +1334,24 @@ class Visitas:
         return "Pedido enviado."
 
     def _retomada(self, p: dict | None, admin: bool) -> Leitura | None:
-        """T-0066 (RN-VIS-007): o estado do recado de retomada da pausa `p`. Só a pausa DADO_PESSOAL tem recado; só o admin com o token de
-        leitura faz o site ir ao GitHub (as outras pausas e os outros perfis nunca chamam). None = não se aplica."""
-        if not p or p.get("codigo") != "DADO_PESSOAL":
-            return None
-        if not self.leitor.ativo:
-            return Leitura("c")
-        if not admin:
-            return None
-        return self.leitor.ler(_dt(p.get("desde")))
+        """T-0071: sem trava de recado do Alexandre — nenhuma pausa exige recado nem leitura no GitHub."""
+        return None
 
     def _fecho(self) -> str:
-        return FECHO_LIDO if self.leitor.ativo else FECHO_MANUAL
+        return FECHO_MANUAL
 
     def retomar(self, recado: str, perfil: str, agora_: datetime | None = None) -> str:
         agora_ = agora_ or agora()
         with self._tranca():
             e = self._ler(agora_)
-            self._gravar(e)
             p = e["pausado"]
-        if not p:
-            raise ErroVisitas(409, {"erro": NAO_PAUSADA})
-        recado = (recado or "").strip()
-        origem = ""
-        if p["codigo"] == "DADO_PESSOAL":                           # RN-VIS-007
-            if self.leitor.ativo:                                   # com o token: o id da tela, conferido pelo arquivo dele (fora da trava: é rede)
-                est = self.leitor.conferir(recado, _dt(p.get("desde")))
-                if est.estado != "a":
-                    raise ErroVisitas(409, {"erro": RECADO_NAO_LEU if est.estado == "d" else RECADO_FALTA})
-                origem = "lido"
-            elif not RE_RECADO.match(recado):
-                raise ErroVisitas(400, {"erro": "Informe o recado do Alexandre que autoriza (R-AAAAMMDD-HHMMSS-alexandre)."})
-            else:
-                origem = "manual"
-        with self._tranca():
-            e = self._ler(agora_)
-            if not e["pausado"]:
+            if not p:
                 self._gravar(e)
                 raise ErroVisitas(409, {"erro": NAO_PAUSADA})
-            if e["pausado"].get("desde") != p.get("desde") or e["pausado"].get("codigo") != p["codigo"]:
-                self._gravar(e)                                     # outra pausa chegou enquanto se lia: o recado pode ter deixado de passar
-                raise ErroVisitas(409, {"erro": RECADO_FALTA if origem == "lido" else PAUSA_MUDOU})
             self._acrescentar("pedidos.jsonl", {"retomar": True, "codigo": p["codigo"],
-                                                "recado": recado if p["codigo"] == "DADO_PESSOAL" else "",
-                                                **({"origem": origem} if origem else {}),
-                                                "perfil": perfil, "em": iso(agora_)})
+                                                "recado": "", "perfil": perfil, "em": iso(agora_)})
             e["pausado"] = None
             e["falhas_seguidas"] = {"fase": None, "n": 0}
-            if p["codigo"] == "DADO_PESSOAL":
-                e["diagnostico"] = dict(_DIAG_PENDENTE)
             self._gravar(e)
         return "Retomado."
 
@@ -1409,7 +1415,7 @@ class Visitas:
 
     def tela(self, agora_: datetime | None = None, admin: bool = False) -> dict:
         """O que a tela "Atualizar visitas" mostra (nada de dado pessoal). Um leitor do `rodadas.jsonl`; o estado vem de
-        `estado_da_tela` (função pura, RN-VIS-010). `admin`: só ele faz o site ler o recado de retomada no GitHub (T-0066)."""
+        `estado_da_tela` (função pura, RN-VIS-010)."""
         agora_ = agora_ or agora()
         with self._tranca():
             e = self._ler(agora_)
@@ -1417,8 +1423,6 @@ class Visitas:
         todas = list(self._linhas_rodadas())
         est = estado_da_tela(e, todas, agora_, self._fecho())
         ret = self._retomar_na_tela(e, admin)
-        if ret:                                                     # na barra só um porquê: o do recado vem na frente do teste/aviso do diagnóstico
-            est["diag"] = {**est["diag"], "porque": ret["nota"] or est["diag"]["porque"]}
         rod = self.rodadas(todas=todas, fora=est["no_bloco"])
         primeira_real = next((i for i, r in enumerate(rod) if not r["sem_dia"] and not r["diag"]), None)   # a que a pausa/barra marca
         de, ate = periodo_padrao(juntar_baixado(e["indice"], e["pc"]), agora_.date())
@@ -1445,19 +1449,10 @@ class Visitas:
         return {}
 
     def _retomar_na_tela(self, e: dict, admin: bool) -> dict | None:
-        """O que a barra do bloco Diagnóstico mostra do Retomar (sem regra no template): `ativo`, `campo` (o campo manual do estado c),
-        `recado` (o id do estado a, para o input escondido) e a `nota` (a frase única). None = sem pausa."""
-        p = e["pausado"]
-        if not p:
+        """T-0071: quando pausado, o botão Retomar fica sempre ativo em 1 clique, sem campo de recado."""
+        if not e["pausado"]:
             return None
-        r = self._retomada(p, admin)
-        if r is None:
-            return {"ativo": True, "campo": False, "recado": "", "nota": ""}
-        if r.estado == "c":
-            return {"ativo": True, "campo": True, "recado": "", "nota": ""}
-        if r.estado == "a":
-            return {"ativo": True, "campo": False, "recado": r.recado, "nota": RECADO_ACHADO.format(quando=dia_hora(r.quando))}
-        return {"ativo": False, "campo": False, "recado": "", "nota": RECADO_NAO_LEU if r.estado == "d" else RECADO_FALTA}
+        return {"ativo": True, "campo": False, "recado": "", "nota": ""}
 
     def _texto_pausa(self, e: dict, rod: list[dict]) -> str:
         p = e["pausado"]

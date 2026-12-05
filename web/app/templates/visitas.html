@@ -64,13 +64,11 @@
       {%- if s.erro %}<p class="vz-erro-txt">{% if s.erro.texto %}<b>{{ s.erro.texto }}</b>{% endif %}<span class="vz-cod">{{ s.erro.codigo }}</span></p>{% endif %}</div></li>
     {% endfor %}
   </ol>
-  {# T-0066 (RN-VIS-007, simulação aprovada em docs/simulacoes/T-0066): `v.retomar` vem pronto de `Visitas._retomar_na_tela`. O campo manual só existe sem o
-     token de leitura (estado c); com ele o id lido vai num input escondido DENTRO de `diag-barra`, que a atualização troca por inteiro (id enviado = id da nota). #}
-  <div class="vz-slot" data-vz="diag-recado" data-vz-digitavel>{% if v.retomar and v.retomar.campo %}<label class="vz-recado">Número do recado do Alexandre <input name="recado" form="f-retomar" maxlength="40" required></label>{% endif %}</div>
+  {# T-0071: sem trava de recado do Alexandre — quando pausado, o admin retoma em 1 clique. #}
+  <div class="vz-slot" data-vz="diag-recado" data-vz-digitavel></div>
   <div class="vz-linha vz-barra" data-vz="diag-barra">
-    {% if e.pausado %}<button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal"{{ ' disabled' if not v.retomar.ativo }}>Retomar</button>{% endif %}
+    {% if e.pausado %}<button id="bt-retomar" type="submit" form="f-retomar" class="bt-principal">Retomar</button>{% endif %}
     <button id="bt-diag" type="submit" form="f-diag" class="{{ 'bt-principal' if d.botao_ativo and not e.pausado else 'bt-neutro' }}"{{ ' disabled' if not d.botao_ativo }}>Rodar diagnóstico</button>
-    {% if v.retomar and v.retomar.recado %}<input type="hidden" name="recado" form="f-retomar" value="{{ v.retomar.recado }}">{% endif %}
     {% if d.porque %}<span class="vz-nota">{{ d.porque }}</span>{% endif %}
   </div>
   <form id="f-retomar" method="post" action="/visitas/retomar" hidden><input type="hidden" name="csrf" value="{{ csrf }}"></form>

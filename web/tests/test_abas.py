@@ -589,7 +589,7 @@ def test_cartao_com_detalhe_do_pc_so_aparece_no_padrao(admin):
     _tab(r, "Pedidos")["kpis_padrao"][5]["detalhe"] = "em aberto"                # o cartão "Volume"
     assert postar(admin, p).status_code == 200
     h = admin.get("/farol/pv_pedidos?aba=pedidos").text
-    assert "<em>em aberto</em>" in h and "Cartões sem filtro" not in h
+    assert '<em title="em aberto">em aberto</em>' in h and "Cartões sem filtro" not in h
     for q in ("uf=PA", "f8=MANAUS"):
         h = admin.get("/farol/pv_pedidos?aba=pedidos&" + q).text
         assert "em aberto" not in h and "Cartões sem filtro. Com filtro, veja as linhas na tabela." in h and "BAP inteira" not in h

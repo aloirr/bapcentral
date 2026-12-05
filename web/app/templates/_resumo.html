@@ -30,7 +30,8 @@
   {% if b.titulo %}<h3>{{ b.titulo }}</h3>{% endif %}
   {% if b.tipo == "periodos" %}
     <div class="per">
-      {% for v in b.vistas %}<input type="radio" class="per-r per-r{{ loop.index }}" name="per-{{ bi }}" id="per-{{ bi }}-{{ loop.index }}" aria-label="{{ v.nome }}"{{ ' checked' if loop.first }}>{% endfor %}
+      {% set padrao_i = b.padrao_idx if b.padrao_idx is defined else 0 %}
+      {% for v in b.vistas %}<input type="radio" class="per-r per-r{{ loop.index }}" name="per-{{ bi }}" id="per-{{ bi }}-{{ loop.index }}" aria-label="{{ v.nome }}"{{ ' checked' if loop.index0 == padrao_i }}>{% endfor %}
       <div class="per-bt" role="group" aria-label="Período">{% for v in b.vistas %}<label for="per-{{ bi }}-{{ loop.index }}" class="per-l per-l{{ loop.index }}">{{ v.nome }}</label>{% endfor %}</div>
       {% for v in b.vistas %}<div class="per-p per-p{{ loop.index }}">{{ barras_cols(v.b) }}</div>{% endfor %}
     </div>
