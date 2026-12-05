@@ -872,13 +872,27 @@ def _blocos(painel) -> tuple[list[dict], list[dict]]:
     return ins, out
 
 
-_RE_PERIODO = re.compile(r"^(.*?) · (dia a dia|semana a semana|mês a mês)\b")
+MAX_GRAFICOS_RESUMO = 5
+
+_RE_PERIODO = re.compile(r"^(.*?)(?: · |\s+)(dia a dia|semana a semana|mês a mês)\b", re.I)
 _ROTULO_PERIODO = {"dia a dia": "Dia", "semana a semana": "Semana", "mês a mês": "Mês"}
+_ORDEM_PERIODO = {"Dia": 0, "Semana": 1, "Mês": 2}
+
+
+def _pontos_ativos(b: dict) -> int:
+    """Conta quantas colunas/linhas têm valor não vazio no bloco gráfico."""
+    if b.get("tipo") == "barras":
+        return sum(1 for c in (b.get("cols") or []) if any(x.get("txt") for x in (c.get("barras") or [])))
+    if b.get("tipo") == "hbarras":
+        return sum(1 for ln in (b.get("linhas") or []) if ln.get("larg"))
+    if b.get("tipo") == "periodos":
+        return max((_pontos_ativos(v["b"]) for v in (b.get("vistas") or [])), default=0)
+    return 0
 
 
 def agrupar_periodos(blocos: list[dict]) -> list[dict]:
-    """T-0024 (R2 do parecer de UX): os gráficos "métrica · dia a dia / semana a semana / mês a mês" viram UM cartão
-    por métrica, com o seletor Dia · Semana · Mês dentro. O resto dos blocos segue como veio, na mesma ordem."""
+    """T-0024 / T-0071: gráficos "métrica · dia a dia / semana a semana / mês a mês" viram UM cartão por métrica,
+    com seletor Dia · Semana · Mês dentro. Abre automaticamente numa visão com dados quando a 1ª está quase vazia."""
     grupos: dict[str, dict] = {}
     out: list[dict] = []
     for b in blocos:
@@ -886,12 +900,29 @@ def agrupar_periodos(blocos: list[dict]) -> list[dict]:
         if not m:
             out.append(b)
             continue
-        g = grupos.get(m.group(1))
+        chave = m.group(1).strip()
+        rot = _ROTULO_PERIODO[m.group(2).lower()]
+        g = grupos.get(chave)
         if g is None:
-            g = grupos[m.group(1)] = {"tipo": "periodos", "titulo": m.group(1), "vistas": []}
+            g = grupos[chave] = {"tipo": "periodos", "titulo": chave, "vistas": [], "padrao_idx": 0}
             out.append(g)
-        g["vistas"].append({"nome": _ROTULO_PERIODO[m.group(2)], "b": b})
-    return [g if g.get("tipo") != "periodos" or len(g["vistas"]) > 1 else g["vistas"][0]["b"] for g in out]
+        if not any(v["nome"] == rot for v in g["vistas"]):
+            g["vistas"].append({"nome": rot, "b": b})
+    res: list[dict] = []
+    for g in out:
+        if g.get("tipo") != "periodos":
+            res.append(g)
+            continue
+        if len(g["vistas"]) <= 1:
+            res.append(g["vistas"][0]["b"])
+            continue
+        g["vistas"].sort(key=lambda v: _ORDEM_PERIODO.get(v["nome"], 9))
+        # Se a 1ª vista (Dia) tiver <= 1 ponto ativo e outra vista (ex.: Mês) tiver dados, abre nela
+        if _pontos_ativos(g["vistas"][0]["b"]) <= 1:
+            melhor = max(range(len(g["vistas"])), key=lambda i: (_pontos_ativos(g["vistas"][i]["b"]) > 1, i))
+            g["padrao_idx"] = melhor if _pontos_ativos(g["vistas"][melhor]["b"]) > 1 else 0
+        res.append(g)
+    return res
 
 
 def _dados_do_bloco(b: dict):
@@ -921,6 +952,22 @@ def sem_graficos_repetidos(blocos: list[dict]) -> list[dict]:
     return [b for b in saida
             if not (b.get("tipo") == "barras" and len(b.get("legenda") or []) <= 1
                     and " ".join(b.get("titulo", "").split()[:3]) in barras_h and len(b.get("cols") or []) <= 12)]
+
+
+def limitar_graficos_resumo(blocos: list[dict], maximo: int = MAX_GRAFICOS_RESUMO) -> list[dict]:
+    """T-0071 (decisão do Alexandre, 04/12/2026): limita todo Resumo a no máximo 5 gráficos decentes.
+    Mantém tabelas/placares intactos e prioriza cartões agrupados por período (Dia · Semana · Mês) e gráficos com dados."""
+    tipos_graf = ("periodos", "barras", "hbarras")
+    idxs = [i for i, b in enumerate(blocos) if b.get("tipo") in tipos_graf]
+    if len(idxs) <= maximo:
+        return blocos
+    # Prioridade: 1) blocos agrupados por período (condensam 3 séries), 2) gráficos com dados, 3) ordem original
+    ordenados = sorted(
+        idxs,
+        key=lambda i: (0 if blocos[i].get("tipo") == "periodos" else 1, 0 if _pontos_ativos(blocos[i]) > 0 else 1, i),
+    )
+    manter = set(ordenados[:maximo])
+    return [b for i, b in enumerate(blocos) if b.get("tipo") not in tipos_graf or i in manter]
 
 
 def recortes_farol(rel: dict) -> list[str]:
@@ -953,8 +1000,8 @@ def farol_para_tela(rel: dict, uf: str | None = None, rid: str | None = None) ->
     # T-0022: o estado traz o painel dele (Painel Executivo e Farol de Metas); sem painel, o da BAP inteira
     fonte = r_uf if isinstance(r_uf.get("painel"), dict) else rel
     ins_blocos, blocos = _blocos(fonte.get("painel"))
-    if rid in LOTE2:                                    # T-0024 (R2): um cartão por métrica, Dia · Semana · Mês dentro
-        blocos = sem_graficos_repetidos(agrupar_periodos(blocos))
+    # T-0071: vale para TODOS os faróis e painéis — agrupa Dia·Semana·Mês, remove repetidos e limita a no máximo 5 gráficos
+    blocos = limitar_graficos_resumo(sem_graficos_repetidos(agrupar_periodos(blocos)))
     cartoes = [k for k in map(_kpi, _lista(kpis)) if k and not cartao_vazio(k)]
     insights = sem_repeticao(_insights(fonte.get("insights_painel")) or ins_blocos, cartoes)
     ditas = {i["texto"] for i in insights}                 # RD-0035: a frase fica só em "O que o painel diz"

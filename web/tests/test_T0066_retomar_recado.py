@@ -432,52 +432,19 @@ def test_RN_VIS_007_o_cliente_http_manda_o_token_so_no_header_com_tempo_curto_e_
     assert recados._SemRedirecionar().redirect_request(None, None, 301, "", {}, "https://outro.exemplo") is None
 
 
-# ---------------------------------------------------------------- a tela (estados a, b, c e d) e o POST
-def test_RN_VIS_007_tela_estado_a_retomar_ativo_nota_com_data_e_hora_e_id_escondido(ambiente, admin):
-    ambiente.recado(iid(13, 18, 3))
+# ---------------------------------------------------------------- a tela e o POST (T-0071: sem trava de recado do Alexandre)
+def test_T0071_pausa_dado_pessoal_herdada_retoma_em_1_clique_sem_recado_e_sem_chamar_github(ambiente, admin):
     pausar(ambiente)
     pag = abrir(admin)
-    assert retomar_ativo(pag) and nota(pag) == "Autorizado pelo recado de 30/11 13h18." == visitas.RECADO_ACHADO.format(quando="30/11 13h18")
-    assert f'<input type="hidden" name="recado" form="f-retomar" value="{iid(13, 18, 3)}">' in barra(pag)      # dentro da barra que a atualização troca
-    assert "Número do recado do Alexandre" not in pag and 'name="recado"' in pag
-    assert "O Espelho da Máxima trouxe, no dia 26/11, uma célula que parecia CPF; o site não guarda esse dado. O admin retoma aqui quando o Alexandre autorizar." in pag
-    assert re.search(r'<button id="bt-diag"[^>]*disabled', pag)    # "Rodar diagnóstico" apagado: o porquê da barra é um só
-    corpo = re.sub(r'value="[^"]*"', "", pag)
-    assert ASSUNTO not in pag and CORPO_SECRETO not in pag and "decisão B11" not in pag      # só o id (escondido) e a hora saem do servidor
-    assert iid(13, 18, 3) not in corpo and "13h18" in pag
-    assert TOKEN_LEITURA not in pag
-    assert botao(pag, "bt-retomar").index("bt-principal") > 0 and pag.index('id="bt-retomar"') < pag.index('id="bt-diag"')       # principal à esquerda
-
-
-def test_RN_VIS_007_tela_estado_b_retomar_apagado_com_a_nota_do_recado_que_falta(ambiente, admin):
-    ambiente.recado(iid(13, 18, 3), "Não retomar as visitas")
-    pausar(ambiente)
-    pag = abrir(admin)
-    assert not retomar_ativo(pag) and nota(pag) == visitas.RECADO_FALTA
-    assert nota(pag) == "Falta recado do Alexandre com “retomar as visitas” no assunto, depois da pausa."
+    assert retomar_ativo(pag) and nota(pag) == ""
     assert "Número do recado do Alexandre" not in pag and 'name="recado"' not in pag
-    assert "O admin retoma aqui quando o Alexandre autorizar." in pag
-
-
-def test_RN_VIS_007_tela_estado_d_a_leitura_falhou_apagado_sem_campo_manual_e_sem_citar_o_pc(ambiente, admin):
-    ambiente.recado(iid(13, 18, 3))
-    ambiente.arvore_falha = 503                                   # T4: o GitHub fora por horas
-    pausar(ambiente)
-    pag = abrir(admin)
-    assert not retomar_ativo(pag) and nota(pag) == visitas.RECADO_NAO_LEU == "Não deu para ler os recados agora."
-    assert "Número do recado do Alexandre" not in pag and 'name="recado"' not in pag and "PC" not in barra(pag)
-    assert "atualiza sozinha a cada 20 s" in pag and 'data-atualiza="20"' in pag               # relê sozinha
-    ambiente.arvore_falha = None
-    ambiente.passa(61)
-    assert retomar_ativo(abrir(admin))                             # voltou o GitHub: a próxima atualização acende o Retomar
-
-
-def test_RN_VIS_007_tela_estado_c_sem_token_e_o_campo_manual_sem_chamar_o_github(ambiente, sem_token, admin):
-    pausar(ambiente)
-    pag = abrir(admin)
-    assert 'name="recado" form="f-retomar" maxlength="40" required' in pag and "Número do recado do Alexandre" in pag
-    assert retomar_ativo(pag) and nota(pag) == "" and ambiente.chamadas == []
-    assert "O admin retoma aqui com o número do recado do Alexandre." in pag and "quando o Alexandre autorizar" not in pag
+    assert "O Espelho da Máxima trouxe, no dia 26/11, uma célula que parecia CPF; os valores sensíveis são descartados sem gravar. O admin retoma aqui." in pag
+    assert ambiente.chamadas == []
+    assert botao(pag, "bt-retomar").index("bt-principal") > 0 and pag.index('id="bt-retomar"') < pag.index('id="bt-diag"')
+    assert "Retomado." in retomar(admin)
+    assert pausa_atual(ambiente) is None and ambiente.chamadas == []
+    reg = pedidos(ambiente)[-1]
+    assert reg["retomar"] is True and reg["codigo"] == "DADO_PESSOAL" and reg["recado"] == "" and reg["perfil"] == "admin"
 
 
 def test_RN_VIS_007_as_outras_pausas_nao_mudam_e_nunca_chamam_o_github(ambiente, admin):
@@ -491,121 +458,27 @@ def test_RN_VIS_007_as_outras_pausas_nao_mudam_e_nunca_chamam_o_github(ambiente,
     pausar(ambiente, "MAXIMA_SENHA")
     assert "O admin retoma" not in pag and f"Avise o Alexandre; {visitas._RETOMA} depois." in abrir(admin)
     retomar(admin)
-    assert pausa_atual(ambiente) is None and ambiente.chamadas == []                     # sem recado e sem GitHub
+    assert pausa_atual(ambiente) is None and ambiente.chamadas == []
     assert pedidos(ambiente)[-1]["retomar"] is True and "origem" not in pedidos(ambiente)[-1]
 
 
-def test_RN_VIS_007_so_o_admin_faz_o_site_ler_o_github(ambiente, admin):
+def test_T0071_so_o_admin_pode_retomar_e_nunca_chama_github(ambiente, admin):
     from test_T0045_visitas import logar
     pausar(ambiente)
     ger = logar(None, admin, "ger.t66", "gerente")
     tg = ger.get("/visitas/atualizar").text
     assert "Desde 30/11 12h31" in tg and "Rodar diagnóstico" not in tg and ">Retomar<" not in tg
     assert ger.get("/visitas/atualizar", headers={"X-Requested-With": "fetch"}).status_code == 200
-    assert ambiente.chamadas == []                                 # gerente e a atualização dele: zero chamadas
-    assert ger.post("/visitas/retomar", data={"csrf": token_form(ger, "/visitas/atualizar"), "recado": iid(13, 18, 3)}).status_code == 403
-    assert ambiente.chamadas == [] and pausa_atual(ambiente) is not None
-    abrir(admin)
-    assert len(ambiente.arvores_lidas()) == 1
-
-
-def test_RN_VIS_010_duas_aberturas_na_mesma_janela_leem_o_github_uma_vez(ambiente, admin):
-    ambiente.recado(iid(13, 18, 3))
-    pausar(ambiente)
-    abrir(admin)
-    ambiente.passa(20)
-    admin.get("/visitas/atualizar", headers={"X-Requested-With": "fetch"})
-    assert len(ambiente.arvores_lidas()) == 1 and len(ambiente.blobs_lidos()) == 1
-    ambiente.passa(41)
-    admin.get("/visitas/atualizar", headers={"X-Requested-With": "fetch"})
-    assert len(ambiente.arvores_lidas()) == 2 and len(ambiente.blobs_lidos()) == 1          # o blob é imutável: lido uma vez por sha
+    assert ger.post("/visitas/retomar", data={"csrf": token_form(ger, "/visitas/atualizar")}).status_code == 403
+    assert pausa_atual(ambiente) is not None
+    assert ambiente.chamadas == []
 
 
 def test_RN_VIS_010_html_da_atualizacao_traz_as_marcas_para_a_troca(ambiente, admin):
-    ambiente.recado(iid(13, 18, 3))
     pausar(ambiente)
     pag = admin.get("/visitas/atualizar", headers={"X-Requested-With": "fetch"}).text
     assert 'data-atualiza="20"' in pag and '<div class="vz-slot" data-vz="diag-recado" data-vz-digitavel></div>' in pag
-    assert 'data-vz="diag-barra"' in pag and iid(13, 18, 3) in barra(pag) and "Autorizado pelo recado" in barra(pag)      # id e nota na mesma peça trocada
-    ambiente.tirar(iid(13, 18, 3))
-    ambiente.passa(61)
-    nova = admin.get("/visitas/atualizar", headers={"X-Requested-With": "fetch"}).text
-    assert iid(13, 18, 3) not in barra(nova) and visitas.RECADO_FALTA in barra(nova)        # a troca leva o id velho embora junto com a nota
-
-
-def test_RN_VIS_007_post_com_o_id_mostrado_grava_o_id_e_a_origem_lido(ambiente, admin, caplog):
-    caplog.set_level(logging.DEBUG)
-    ambiente.recado(iid(13, 18, 3))
-    pausar(ambiente)
-    abrir(admin)
-    assert "Retomado." in retomar(admin, iid(13, 18, 3))
-    reg = pedidos(ambiente)[-1]
-    assert reg["retomar"] is True and reg["codigo"] == "DADO_PESSOAL" and reg["recado"] == iid(13, 18, 3) and reg["origem"] == "lido"
-    assert reg["perfil"] == "admin" and "admin.teste" not in json.dumps(reg)
-    assert pausa_atual(ambiente) is None
-    estado_ = json.loads((ambiente.dados / "visitas" / "estado.json").read_text(encoding="utf-8"))
-    assert estado_["diagnostico"]["estado"] == "pendente"          # volta ao diagnóstico (RN-VIS-007)
-    todo = (ambiente.dados / "visitas" / "pedidos.jsonl").read_text(encoding="utf-8") + caplog.text
-    assert TOKEN_LEITURA not in todo and ASSUNTO not in todo and CORPO_SECRETO not in todo
-
-
-def test_RN_VIS_007_post_aceita_o_id_mostrado_mesmo_com_8_recados_novos_depois(ambiente, admin):
-    ambiente.recado(iid(13, 18, 3))
-    pausar(ambiente)
-    assert iid(13, 18, 3) in abrir(admin)
-    for k in range(19, 27):
-        ambiente.recado(iid(13, k), f"Resumo {k}")
-    ambiente.passa(61)
-    assert "Retomado." in retomar(admin, iid(13, 18, 3))           # sem 409 e sem 2º clique
-    assert pedidos(ambiente)[-1]["recado"] == iid(13, 18, 3) and pausa_atual(ambiente) is None
-
-
-def test_RN_VIS_007_post_409_so_para_o_id_que_deixou_de_passar(ambiente, admin):
-    ambiente.recado(iid(13, 18, 3))
-    pausar(ambiente)
-    assert iid(13, 18, 3) in abrir(admin)
-    # 1) uma pausa mais nova que o recado
-    pausar(ambiente, desde="2026-11-30T13:19:00-04:00")
-    pag = retomar(admin, iid(13, 18, 3))
-    assert visitas.RECADO_FALTA in pag and "Retomado." not in pag
-    assert pausa_atual(ambiente) is not None and [r for r in pedidos(ambiente) if r.get("retomar")] == []
-    # 2) o recado saiu do repositório
-    pausar(ambiente)
-    ambiente.tirar(iid(13, 18, 3))
-    ambiente.passa(61)
-    assert visitas.RECADO_FALTA in retomar(admin, iid(13, 18, 3)) and pausa_atual(ambiente) is not None
-    # 3) um id que nunca existiu, e o campo vazio
-    assert visitas.RECADO_FALTA in retomar(admin, iid(13, 59, 59)) and visitas.RECADO_FALTA in retomar(admin, "")
-    assert [r for r in pedidos(ambiente) if r.get("retomar")] == []
-
-
-def test_RN_VIS_007_post_com_falha_de_leitura_e_409_com_a_frase_do_d_e_nada_gravado(ambiente, admin):
-    ambiente.recado(iid(13, 18, 3))
-    pausar(ambiente)
-    abrir(admin)
-    ambiente.arvore_falha = 500
-    ambiente.passa(61)
-    pag = retomar(admin, iid(13, 18, 3))
-    assert visitas.RECADO_NAO_LEU in pag and "Retomado." not in pag
-    assert pausa_atual(ambiente) is not None and pedidos(ambiente) == []
-
-
-def test_RN_VIS_007_post_com_token_nao_aceita_numero_digitado_que_nao_e_um_recado_de_retomada(ambiente, admin):
-    ambiente.recado(iid(13, 18, 3), "Resumo do dia")
-    pausar(ambiente)
-    assert visitas.RECADO_FALTA in retomar(admin, iid(13, 18, 3))   # o id existe, mas o assunto não é de retomada
-    assert pausa_atual(ambiente) is not None
-
-
-def test_RN_VIS_007_sem_token_o_numero_digitado_aceita_o_sufixo_e_grava_origem_manual(ambiente, sem_token, admin):
-    pausar(ambiente)
-    for ruim in ("qualquer coisa", "", "R-20261130-131803-po", "R-20261130-131803-x-alexandre"):
-        assert "Informe o recado do Alexandre" in retomar(admin, ruim), ruim
-    assert pausa_atual(ambiente) is not None and pedidos(ambiente) == []
-    assert "Retomado." in retomar(admin, "R-20261130-131803-2-alexandre")
-    reg = pedidos(ambiente)[-1]
-    assert reg["recado"] == "R-20261130-131803-2-alexandre" and reg["origem"] == "manual" and pausa_atual(ambiente) is None
-    assert ambiente.chamadas == []
+    assert 'data-vz="diag-barra"' in pag and 'id="bt-retomar"' in barra(pag)
 
 
 # ---------------------------------------------------------------- nenhuma saída pelo PC
@@ -638,11 +511,10 @@ def test_RN_VIS_010_as_frases_novas_sem_o_pc():
     assert f("MAXIMA_BLOQUEIO", {}) == "A Máxima bloqueou o acesso do site; o admin retoma aqui."
     assert f("DESCOMPRESSAO_TETO", {"dia": "20261126"}) == "Um dia não foi aceito pelo site (26/11): Excel grande demais. Avise o suporte."
     assert f("ERRO_INTERNO", {}) == "Algo deu errado. Avise o suporte."
-    assert visitas.LOGIN_BARRADO_TEXTO == "Amanhã o site volta sozinho."              # RD-0335: o motivo fica na nota do Período, na faixa e nas rodadas
+    assert visitas.LOGIN_BARRADO_TEXTO == "Amanhã o site volta sozinho."
     ach = [{"coluna": "CELULA", "tipo": "cpf", "n": 1}]
     base = {"dia": "20261126", "achados": ach}
-    assert f("DADO_PESSOAL", base).endswith(visitas.FECHO_MANUAL)                   # o literal sem token está em test_T0045 (pausa_diz_o_dia_e_o_tipo)
-    assert f("DADO_PESSOAL", {**base, "fecho": visitas.FECHO_LIDO}).endswith("o site não guarda esse dado. O admin retoma aqui quando o Alexandre autorizar.")
+    assert f("DADO_PESSOAL", base).endswith("os valores sensíveis são descartados sem gravar. O admin retoma aqui.")
 
 
 def test_RN_VIS_007_sem_inicio_da_pausa_nenhum_recado_passa_e_nao_chama_o_github(gh):
@@ -650,21 +522,3 @@ def test_RN_VIS_007_sem_inicio_da_pausa_nenhum_recado_passa_e_nao_chama_o_github
     lt = leitor(gh)
     assert lt.ler(None) == Leitura("b") and lt.conferir(iid(13, 18, 3), None) == Leitura("b") and gh.chamadas == []
     assert recados._sufixo(iid(13, 18, 3)) == 1 and recados._sufixo(iid(13, 18, 3, n=7)) == 7
-
-
-def test_RN_VIS_007_sem_token_outra_pausa_no_meio_do_caminho_e_409_com_o_texto_do_modo_manual(ambiente, sem_token, admin, monkeypatch):
-    pausar(ambiente)
-    csrf = token_form(admin, "/visitas/atualizar")
-    lido = visitas.Visitas._ler
-    chamadas = {"n": 0}
-
-    def _ler_que_muda(self, agora_):
-        chamadas["n"] += 1
-        if chamadas["n"] == 2:                                      # a 1ª `_ler` é a do começo do POST; na 2ª (a da gravação) a pausa já é outra
-            pausar(ambiente, desde="2026-11-30T13:19:45-04:00")
-        return lido(self, agora_)
-
-    monkeypatch.setattr(visitas.Visitas, "_ler", _ler_que_muda)
-    pag = admin.post("/visitas/retomar", data={"csrf": csrf, "recado": iid(13, 18, 3)}, follow_redirects=True).text
-    assert visitas.PAUSA_MUDOU in pag and visitas.RECADO_FALTA not in pag and "Retomado." not in pag
-    assert pausa_atual(ambiente) is not None and [r for r in pedidos(ambiente) if r.get("retomar")] == []

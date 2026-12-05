@@ -116,7 +116,7 @@ def test_constantes_do_contrato():
     assert visitas.LOTE_GZ_MAX == 8 * 1024 * 1024 and visitas.ARQUIVO_MAX == 2 * 1024 * 1024 and visitas.ARQUIVOS_MAX == 60
 
 
-PAUSAM_CONTRATO = ("MAXIMA_SENHA", "MAXIMA_CONFIRMACAO", "MAXIMA_CAPTCHA", "MAXIMA_BLOQUEIO", "DADO_PESSOAL")
+PAUSAM_CONTRATO = ("MAXIMA_SENHA", "MAXIMA_CONFIRMACAO", "MAXIMA_CAPTCHA", "MAXIMA_BLOQUEIO")
 
 
 def test_RN_VIS_005_007_todo_codigo_tem_status_e_os_que_pausam():
@@ -278,19 +278,23 @@ def test_RN_VIS_005_pausa_so_sai_pelo_retomar_do_admin(v, admin, relogio):
     assert conceder(v).status_code == 201
 
 
-def test_RN_VIS_007_retomar_dado_pessoal_pede_o_recado_e_volta_ao_diagnostico(v, admin, relogio):
+def test_RN_VIS_007_retomar_dado_pessoal_sem_trava_de_recado(v, admin, relogio):
+    """T-0071: DADO_PESSOAL não pausa mais; e se existir uma pausa antiga herdada no disco, o admin retoma em 1 clique."""
     r = conceder(v, "diagnostico").json()
     fim(v, r["id"], "DADO_PESSOAL", fase="filtro", achados=[{"coluna": "ENDERECO", "tipo": "email", "n": 1}])
-    assert v.get("/api/visitas/trabalho", headers=H).json()["diagnostico"]["estado"] == "falhou"
+    assert v.get("/api/visitas/trabalho", headers=H).json()["pausado"] is None
+    # Simula pausa herdada de produção em disco e confirma retomada em 1 clique sem recado
+    arq = v.app_dados / "visitas" / "estado.json"
+    e = json.loads(arq.read_text(encoding="utf-8"))
+    e["pausado"] = {"codigo": "DADO_PESSOAL", "desde": "2026-11-30T11:43:00-04:00"}
+    arq.write_text(json.dumps(e), encoding="utf-8")
     csrf = token_form(admin, "/visitas/atualizar")
-    admin.post("/visitas/retomar", data={"csrf": csrf, "recado": "qualquer coisa"})
-    assert v.get("/api/visitas/trabalho", headers=H).json()["pausado"]["codigo"] == "DADO_PESSOAL"   # sem recado válido: nada muda
-    admin.post("/visitas/retomar", data={"csrf": csrf, "recado": "R-20261127-101010-alexandre"})
+    admin.post("/visitas/retomar", data={"csrf": csrf})
     t = v.get("/api/visitas/trabalho", headers=H).json()
-    assert t["pausado"] is None and t["diagnostico"]["estado"] == "pendente"
+    assert t["pausado"] is None
     reg = [json.loads(x) for x in (v.app_dados / "visitas" / "pedidos.jsonl").read_text().splitlines()]
-    assert reg[-1]["retomar"] and reg[-1]["recado"] == "R-20261127-101010-alexandre" and reg[-1]["perfil"] == "admin"
-    assert "admin.teste" not in json.dumps(reg)                       # perfil, nunca o usuário
+    assert reg[-1]["retomar"] and reg[-1]["recado"] == "" and reg[-1]["perfil"] == "admin"
+    assert "admin.teste" not in json.dumps(reg)
 
 
 def test_RN_VIS_005_tela_mudou_duas_vezes_na_mesma_fase_pausa(v, relogio):
@@ -352,23 +356,25 @@ def test_lote_grande_demais_413(v, monkeypatch):
 @pytest.mark.parametrize("texto,tipo", [("fulano@exemplo.com.br", "email"), ("12.345.678/0001-95", "cnpj"),
                                         ("123.456.789-09", "cpf"), ("(92) 99999-1234", "telefone"),
                                         ("12345678000195", "cnpj")])
-def test_RN_VIS_007_lote_com_dado_pessoal_nao_e_gravado_e_pausa(v, relogio, texto, tipo):
+def test_RN_VIS_007_lote_com_dado_pessoal_saneia_sem_gravar_valor_e_sem_pausar(v, relogio, texto, tipo):
     r = conceder(v).json()
     x = enviar(v, r["id"], lote(r["id"], textos=("RCA", "CLIENTE", texto)))
-    assert x.status_code == 422 and x.json()["erro"] == "dado pessoal"
-    assert x.json()["achados"] == [{"coluna": "CELULA", "tipo": tipo, "n": 1}]                # rótulo, tipo e n; nunca o valor
-    assert texto not in x.text and "12345678" not in x.text                     # nunca o valor
-    assert not (v.app_dados / "visitas" / "lotes").exists() or not list((v.app_dados / "visitas" / "lotes").glob("*.json.gz"))
-    assert v.get("/api/visitas/lotes", headers=HP).json()["linhas"] == []
-    assert v.get("/api/visitas/trabalho", headers=H).json()["pausado"]["codigo"] == "DADO_PESSOAL"
+    assert x.status_code == 200 and x.json()["ok"] is True
+    assert v.get("/api/visitas/trabalho", headers=H).json()["pausado"] is None
     assert texto not in (v.app_dados / "visitas" / "rodadas.jsonl").read_text()
+    salvo = json.loads(gzip.decompress((v.app_dados / "visitas" / "lotes" / "1.json.gz").read_bytes()))
+    ex = base64.b64decode(salvo["arquivos"][0]["b64"])
+    assert visitas.achar_no_excel(ex) == [] and texto not in zipfile.ZipFile(io.BytesIO(ex)).read("xl/sharedStrings.xml").decode()
 
 
 @pytest.mark.parametrize("coluna", ["KM DIST", "BONIF", "OBSERVACAO"])
-def test_RN_VIS_007_coluna_fora_da_lista_recusa_o_lote(v, relogio, coluna):
+def test_RN_VIS_007_coluna_fora_da_lista_saneia_sem_pausar(v, relogio, coluna):
     r = conceder(v).json()
     x = enviar(v, r["id"], lote(r["id"], textos=("RCA", coluna)))
-    assert x.status_code == 422 and v.get("/api/visitas/trabalho", headers=H).json()["pausado"]["codigo"] == "DADO_PESSOAL"
+    assert x.status_code == 200 and v.get("/api/visitas/trabalho", headers=H).json()["pausado"] is None
+    salvo = json.loads(gzip.decompress((v.app_dados / "visitas" / "lotes" / "1.json.gz").read_bytes()))
+    ex = base64.b64decode(salvo["arquivos"][0]["b64"])
+    assert visitas.achar_no_excel(ex) == []
 
 
 # ---------------------------------------------------------------- robô do PC (§4.1 a §4.3)
@@ -521,12 +527,15 @@ def test_UX_regra12_admin_ve_diagnostico_e_retomar_na_barra_do_rodape_do_bloco_a
     assert "vz-admin" not in tg and "Rodar diagnóstico" not in tg and ">Retomar<" not in tg   # gerente não vê o bloco Admin
 
 
-def test_UX_regra12_retomar_de_dado_pessoal_traz_o_campo_do_recado_no_bloco_admin(v, admin, relogio):
-    r = conceder(v).json()
-    fim(v, r["id"], "DADO_PESSOAL")
+def test_UX_regra12_retomar_sem_campo_de_recado_no_bloco_admin(v, admin, relogio):
+    arq = v.app_dados / "visitas" / "estado.json"
+    v.get("/api/visitas/trabalho", headers=H)
+    e = json.loads(arq.read_text(encoding="utf-8"))
+    e["pausado"] = {"codigo": "DADO_PESSOAL", "desde": "2026-11-30T11:43:00-04:00"}
+    arq.write_text(json.dumps(e), encoding="utf-8")
     t = admin.get("/visitas/atualizar").text
     bloco = t.split('class="vz-cx vz-admin"')[1].split("</section>")[0]
-    assert 'name="recado"' in bloco and 'form="f-retomar"' in bloco and "Número do recado do" in bloco
+    assert 'name="recado"' not in bloco and "Número do recado do" not in bloco and 'id="bt-retomar"' in bloco
 
 
 def test_diagnostico_volta_a_pendente(v, admin, relogio):
@@ -974,13 +983,11 @@ def test_RN_VIS_007_pausa_diz_o_dia_e_o_tipo_sem_o_valor(v, admin, relogio):
     r = conceder(v).json()
     valor = "123.456.789-09"
     x = enviar(v, r["id"], lote(r["id"], textos=("RCA", "CLIENTE", valor)))
-    assert x.status_code == 422
-    t = admin.get("/visitas/atualizar").text
-    assert "trouxe, no dia 26/11, uma célula que parecia CPF; o site não guarda esse dado." in t
-    assert "CELULA" not in t and valor not in t and "12345678909" not in t and "coluna:" not in t
+    assert x.status_code == 200
+    assert v.get("/api/visitas/trabalho", headers=H).json()["pausado"] is None
     texto = visitas.texto_do_codigo("DADO_PESSOAL", {"dia": "20261126", "achados": [{"coluna": "CELULA", "tipo": "cpf", "n": 1}]})
     assert texto.startswith("O Espelho da Máxima trouxe, no dia 26/11, uma célula que parecia CPF;")
-    assert texto.endswith("; o site não guarda esse dado. O admin retoma aqui com o número do recado do Alexandre.") and "PC" not in texto   # T-0066
+    assert texto.endswith("; os valores sensíveis são descartados sem gravar. O admin retoma aqui.") and "PC" not in texto
 
 
 def test_RN_VIS_007_texto_da_pausa_por_tipo_e_por_coluna_real():
@@ -992,4 +999,4 @@ def test_RN_VIS_007_texto_da_pausa_por_tipo_e_por_coluna_real():
         txt = f("DADO_PESSOAL", {"dias": ["20261126"], "achados": [{"coluna": "CELULA", "tipo": tipo}]})
         assert f"uma célula que parecia {nome};" in txt
     sem_dia = f("DADO_PESSOAL", {"achados": [{"coluna": "CELULA", "tipo": "cpf"}]})
-    assert sem_dia.startswith("O Espelho da Máxima trouxe uma célula que parecia CPF; o site") and "no dia" not in sem_dia
+    assert sem_dia.startswith("O Espelho da Máxima trouxe uma célula que parecia CPF; os valores") and "no dia" not in sem_dia

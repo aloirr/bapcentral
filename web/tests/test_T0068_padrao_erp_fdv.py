@@ -216,5 +216,5 @@ def test_T0068_usuarios_fluxo_completo_post_preservado(admin):
 
 # ------------------------------------------------------------------ 7. Versão publicada no /saude
 def test_T0068_versao_web_no_saude(cli):
-    assert VERSAO == "0.23.0"
-    assert cli.get("/saude").json()["versao"] == "0.23.0"
+    assert VERSAO == "0.24.0"
+    assert cli.get("/saude").json()["versao"] == "0.24.0"
