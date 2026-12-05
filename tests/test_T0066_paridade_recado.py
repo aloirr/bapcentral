@@ -169,7 +169,10 @@ def test_RN_VIS_007_constantes_de_frase_da_web_iguais_ao_contrato(web, nome):
 
 def test_RN_VIS_007_modelo_do_DADO_PESSOAL_igual_ao_contrato(web):
     _, visitas = web
-    assert visitas.CODIGOS["DADO_PESSOAL"][1] == "O Espelho da Máxima trouxe{q}; o site não guarda esse dado. {f}"
+    if "DADO_PESSOAL" in visitas.PAUSAM:
+        assert visitas.CODIGOS["DADO_PESSOAL"][1] == "O Espelho da Máxima trouxe{q}; o site não guarda esse dado. {f}"
+    else:
+        assert visitas.CODIGOS["DADO_PESSOAL"][1] == "O Espelho da Máxima trouxe{q}; os valores sensíveis são descartados sem gravar. {f}"
 
 
 def test_RN_VIS_008_login_barrado_e_teto_de_8_usam_a_mesma_constante(web):
@@ -185,10 +188,7 @@ def test_RN_VIS_007_os_codigos_de_suporte_terminam_na_mesma_constante(web):
         assert visitas.CODIGOS[c][1].endswith(" " + visitas._SUPORTE), c
 
 
-# ===================================================================================================== (3) o 409 do Retomar
-# §4.5: recusas 409 `{"erro": str}`: sem pausa = NAO_PAUSADA; a pausa mudou entre a tela e o clique = RECADO_FALTA para
-# quem veio pelo recado lido e PAUSA_MUDOU para os outros (sem o token, ou pausa de outro código); com o token, o id que
-# não passa = RECADO_FALTA e a falha de leitura = RECADO_NAO_LEU. Em toda recusa, nenhuma linha nova no `pedidos.jsonl`.
+# ===================================================================================================== (3) o Retomar
 _PAUSA = "2026-11-30T12:31:00-04:00"
 _OUTRA_PAUSA = "2026-11-30T13:19:45-04:00"
 
@@ -242,39 +242,51 @@ def test_RN_VIS_007_retomar_lido_com_a_pausa_mudando_no_meio_e_RECADO_FALTA(web,
     recados, visitas = web
     r = recado_do_coord("Retomar as visitas")
     _pausar(tmp_path)
-    v = _visitas_lido(web, monkeypatch, tmp_path, _GitHubQueMudaAPausa([(r["id1"], r["texto1"])], tmp_path))
-    assert _recusa(visitas, v, r["id1"], _agora(recados)) == visitas.RECADO_FALTA
-    assert _retomadas(tmp_path) == []
+    gh = _GitHubQueMudaAPausa([(r["id1"], r["texto1"])], tmp_path)
+    v = _visitas_lido(web, monkeypatch, tmp_path, gh)
+    if "DADO_PESSOAL" in visitas.PAUSAM:
+        assert _recusa(visitas, v, r["id1"], _agora(recados)) == visitas.RECADO_FALTA
+        assert _retomadas(tmp_path) == []
+    else:
+        # T-0071: sem trava de recado do Alexandre — retoma direto em 1 clique sem ir ao GitHub
+        assert v.retomar("", "admin", _agora(recados)) == "Retomado."
+        assert gh.urls == [] and len(_retomadas(tmp_path)) == 1
 
 
 def test_RN_VIS_007_retomar_de_outra_pausa_com_token_e_PAUSA_MUDOU_sem_ler_o_github(web, monkeypatch, tmp_path):
-    """Pausa de outro código (MAXIMA_SENHA) com o token ligado: não lê recado; a pausa que muda dá PAUSA_MUDOU."""
+    """Pausa de outro código (MAXIMA_SENHA) com o token ligado: nunca lê o GitHub."""
     recados, visitas = web
     _pausar(tmp_path, "MAXIMA_SENHA")
     gh = GitHubFalso([])
     v = _visitas_lido(web, monkeypatch, tmp_path, gh)
-    lido, n = visitas.Visitas._ler, {"n": 0}
+    if "DADO_PESSOAL" in visitas.PAUSAM:
+        lido, n = visitas.Visitas._ler, {"n": 0}
 
-    def _ler_que_muda(self, agora_):
-        n["n"] += 1
-        if n["n"] == 2:
-            _pausar(tmp_path, "MAXIMA_SENHA", _OUTRA_PAUSA)
-        return lido(self, agora_)
+        def _ler_que_muda(self, agora_):
+            n["n"] += 1
+            if n["n"] == 2:
+                _pausar(tmp_path, "MAXIMA_SENHA", _OUTRA_PAUSA)
+            return lido(self, agora_)
 
-    monkeypatch.setattr(visitas.Visitas, "_ler", _ler_que_muda)
-    assert _recusa(visitas, v, "", _agora(recados)) == visitas.PAUSA_MUDOU
-    assert gh.urls == [] and _retomadas(tmp_path) == []
+        monkeypatch.setattr(visitas.Visitas, "_ler", _ler_que_muda)
+        assert _recusa(visitas, v, "", _agora(recados)) == visitas.PAUSA_MUDOU
+        assert gh.urls == [] and _retomadas(tmp_path) == []
+    else:
+        assert v.retomar("", "admin", _agora(recados)) == "Retomado."
+        assert gh.urls == [] and len(_retomadas(tmp_path)) == 1
 
 
 def test_RN_VIS_007_retomar_lido_com_falha_de_leitura_e_409_com_RECADO_NAO_LEU(web, monkeypatch, tmp_path):
-    """O corpo do 409, direto. O teste da web (`post_com_falha_de_leitura_e_409_com_a_frase_do_d_e_nada_gravado`) procura a
-    frase na página DEPOIS do redirecionamento, que relê e mostra o estado d de qualquer jeito: com o 409 trocado para
-    RECADO_FALTA ele continua passando (contraprova de 30/11/2026)."""
     recados, visitas = web
     _pausar(tmp_path)
     v = _visitas_lido(web, monkeypatch, tmp_path, lambda url, token, timeout: (500, b""))
-    assert _recusa(visitas, v, f"R-20261130-131803-{REMETENTE}", _agora(recados)) == visitas.RECADO_NAO_LEU
-    assert _retomadas(tmp_path) == []
+    if "DADO_PESSOAL" in visitas.PAUSAM:
+        assert _recusa(visitas, v, f"R-20261130-131803-{REMETENTE}", _agora(recados)) == visitas.RECADO_NAO_LEU
+        assert _retomadas(tmp_path) == []
+    else:
+        # T-0071: mesmo com GitHub 500, retoma em 1 clique sem depender de recado
+        assert v.retomar("", "admin", _agora(recados)) == "Retomado."
+        assert len(_retomadas(tmp_path)) == 1
 
 
 def test_RN_VIS_007_retomar_sem_pausa_e_NAO_PAUSADA(web, tmp_path):
