@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_faixa.html" import faixa_simples %}
+{% block titulo %}Parâmetros das campanhas{% endblock %}
+{% block cabeca %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block faixa %}{{ faixa_simples("Parâmetros das campanhas", [
+  {"rot": "Competência", "valor": p.competencia},
+  {"rot": "Última alteração", "valor": (p.alterado_em ~ (" · " ~ p.alterado_por if p.alterado_por else "")) if p.alterado_em else "Padrão"}], trilha=trilha) }}{% endblock %}
+{% block corpo %}
+{# T-0025 Lote B (contrato §10.9.5, ADR 0005): edição de champions_config.json por seção (só admin, gravada pelo robô).
+   Regra 12 (MENOS É MAIS e botões sempre embaixo e juntos): abas no topo, formulário preenchendo a largura e barra fixa no rodapé. #}
+{% if msg %}<p class="ok" role="status">{{ msg }}</p>{% endif %}
+{% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+{% if sit_secao and sit_secao.status == "pendente" %}
+<p class="aviso info" role="status">Alteração enviada para esta seção — aguardando o robô gravar no PC.</p>
+{% elif sit_secao and sit_secao.status == "erro" %}
+<p class="erro" role="alert">O PC recusou a última alteração desta seção{% if sit_secao.motivo %}: {{ sit_secao.motivo }}{% endif %}</p>
+{% endif %}
+
+<nav class="abas" aria-label="Seções dos parâmetros">
+  {% for s in p.secoes %}
+  <a href="/farol/vc_champions/parametros?secao={{ s.secao }}" class="{{ 'ativa' if s.secao == secao.secao }}">{{ s.rotulo }}</a>
+  {% endfor %}
+</nav>
+
+<section class="vz-cx">
+  <h2>{{ secao.rotulo }}</h2>
+  <p class="vz-nota">Edite a seção abaixo em JSON válido. Ao salvar, apenas a seção <strong>{{ secao.rotulo }}</strong> será gravada no <code>champions_config.json</code> pelo robô (com cópia de segurança antes). Limite: 32 KB por seção, textos até 80 caracteres, sem CPF, CNPJ, telefone ou e-mail.</p>
+  {% if secao.opcoes %}
+  <details class="vz-cx">
+    <summary>Listas de apoio do mês (jogadores, supervisores, semanas)</summary>
+    {% if secao.opcoes.jogadores %}<p class="vz-nota"><strong>Jogadores:</strong> {{ secao.opcoes.jogadores|map('join', ' - ')|join(' · ') }}</p>{% endif %}
+    {% if secao.opcoes.supervisores %}<p class="vz-nota"><strong>Supervisores:</strong> {{ secao.opcoes.supervisores|map('join', ' - ')|join(' · ') }}</p>{% endif %}
+    {% if secao.opcoes.semanas %}<p class="vz-nota"><strong>Semanas:</strong> {{ secao.opcoes.semanas|join(', ') }}</p>{% endif %}
+  </details>
+  {% endif %}
+  <form id="f-parametros" method="post" action="/farol/vc_champions/parametros">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="secao" value="{{ secao.secao }}">
+    <input type="hidden" name="sha" value="{{ secao.sha }}">
+    <label for="valor_json"><strong>Conteúdo da seção ({{ secao.secao }})</strong></label>
+    <textarea id="valor_json" name="valor_json" rows="16" style="width:100%;font-family:monospace" required>{{ valor_json }}</textarea>
+  </form>
+</section>
+
+<div class="bc3-rodape" role="toolbar" aria-label="Ações da página">
+  <button type="submit" form="f-parametros" class="bc3-bt bc3-bt-verde">Salvar seção</button>
+  <a class="bc3-bt" href="/farol/vc_champions">Voltar às Campanhas</a>
+</div>
+{% endblock %}

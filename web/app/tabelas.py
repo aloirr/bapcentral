@@ -41,10 +41,21 @@ VE_TABELAS = {
     "vc_markup": render.LEITURA_GERAL,
     "vc_preco": render.LEITURA_GERAL,
     "an_divergencias": render.LEITURA_GERAL,
-        # T-0023 v2 (contrato §10.10.1): o diretor vê o farol (Resumo), não as abas de tabela (RN-GER-014)
+    # T-0023 v2 (contrato §10.10.1): o diretor vê o farol (Resumo), não as abas de tabela (RN-GER-014)
     "pl_garantias": render.LEITURA_GERAL + ("pos_venda",),
     "pl_devolucoes": render.LEITURA_GERAL + ("pos_venda",),
     "pl_ncc": render.LEITURA_GERAL + ("pos_venda",),
+    # T-0025 v2 (contrato §10.10.1): Farol DDR, Campanhas BAP e Expositores; diretor só vê o Resumo (RN-GER-014)
+    "farol_pv": render.LEITURA_GERAL + ("pre_venda",),
+    "farol_vc": render.LEITURA_GERAL + ("vendas",),
+    "farol_pl": render.LEITURA_GERAL + ("pos_venda",),
+    "vc_champions": render.LEITURA_GERAL + ("vendas",),
+    "tm_expositores": render.LEITURA_GERAL,
+}
+# T-0025 v2 (contrato §10.9.4, RN-GER-015): corte por coluna e por perfil — TOTAL A PAGAR só admin, gerente e diretor
+RESTRITAS: dict[tuple[str, str], dict[str, tuple[str, ...]]] = {
+    ("vc_champions", "Vendedores"): {"TOTAL A PAGAR": ("admin", "gerente", "diretor")},
+    ("vc_champions", "Supervisores"): {"TOTAL A PAGAR": ("admin", "gerente", "diretor")},
 }
 # T-0024: faróis "livres": as abas e as colunas são as que o PC monta (sem a lista fechada do §10.7.3);
 # a web confere só o formato, as colunas que nunca vão e o documento na célula
@@ -54,6 +65,7 @@ PERFIS_GERENCIA = render.LEITURA_GERAL   # T-0036 (RD-0003): o analista lê como
 
 RIDS = tuple(VE_TABELAS)
 RESUMO = ("resumo", "Resumo")
+_ABAS_DDR = (("hoje", "Hoje"), ("pendentes", "Pendentes de marcação"), ("ate_hoje", "Até hoje"))
 # chave na URL -> título da tabela no pacote (§10.7.1), na ordem do PC
 ABAS = {
     "pv_pedidos": (("pedidos", "Pedidos"), ("solicitacao", "Solicitação BAP")),
@@ -84,6 +96,15 @@ ABAS = {
                  ("reajustes", "Reajustes por produto"), ("pesquisa", "Pesquisa de mercado")),
     "an_divergencias": (("vendedor", "Por vendedor"), ("divergentes", "Clientes divergentes"),
                         ("sem_coordenada", "Sem coordenada / endereço")),
+    # T-0025 v2 (§10.10.1): Farol DDR (3 áreas), Campanhas BAP e Expositores
+    "farol_pv": _ABAS_DDR,
+    "farol_vc": _ABAS_DDR,
+    "farol_pl": _ABAS_DDR,
+    "vc_champions": (("vendedores", "Vendedores"), ("supervisores", "Supervisores"), ("aux", "Aux. Técnico"),
+                     ("confrontos", "Confrontos"), ("semanas", "Pts por semana"),
+                     ("relampago", "Campanha relâmpago"), ("regras", "Regras")),
+    "tm_expositores": (("expositores", "Expositores"), ("estado", "Por estado"), ("status", "Por status"),
+                       ("cadastro", "Cadastro de expositores")),
 }
 SUBABAS = ("Solicitacao Lojas", "Solicitacao CD", "Solicitacao FRW", "Solicitacao Manual",
            "DETALHADO_PEDIDO", "ProdutosExcluir", "FiliaisExcluir")
@@ -95,8 +116,8 @@ FIXA = {"Por vendedor": "VENDEDOR", "Dia a dia": "VENDEDOR", "Aderência dia a d
         # T-0036: a coluna que identifica a linha nas abas do Analista
         "Pedido a pedido": "PEDIDO", "Por pedido": "PEDIDO", "Por produto": "PRODUTO",
         "Todos os produtos": "PRODUTO", "Reajustes por produto": "PRODUTO"}
-LIVRES = {"OBSERVAÇÃO", "JUSTIFICATIVA", "RESULTADO", "LINHAS DE INTERESSE", "DESCRIÇÃO",
-          "O QUE FAZER", "O QUE FALTA"}   # texto livre: quebra
+LIVRES = {"OBSERVAÇÃO", "OBSERVAÇÕES", "JUSTIFICATIVA", "RESULTADO", "LINHAS DE INTERESSE", "DESCRIÇÃO",
+          "O QUE FAZER", "O QUE FALTA", "ATIVIDADE", "MOTIVO", "REGRA"}   # texto livre: quebra
 ROTULO_SUB = {"Solicitacao Lojas": "Lojas", "Solicitacao CD": "CD", "Solicitacao FRW": "FRW",
               "Solicitacao Manual": "Manual", "DETALHADO_PEDIDO": "Detalhado por pedido",
               "ProdutosExcluir": "Produtos excluídos", "FiliaisExcluir": "Filiais excluídas"}
@@ -112,11 +133,64 @@ ABA_CURTA = {"Por supervisor": "Supervisor", "Por vendedor": "Vendedor", "Aderê
              "Histórico de compra": "Histórico", "Status x resultado": "Status", "Por motivo": "Motivo",
              "Por vendedor (12 meses)": "Vendedor", "Por cliente (12 meses)": "Cliente",
              "Por produto (12 meses)": "Produto", "NCC pendentes": "Pendentes",
-             "Notas com frete": "Notas", "Por transportadora": "Transportadora"}           # T-0037
+             "Notas com frete": "Notas", "Por transportadora": "Transportadora",           # T-0037
+             # T-0025 v2 (§10.10.1): DDR, Campanhas e Expositores
+             "Pendentes de marcação": "Pendentes", "Pts por semana": "Semanas",
+             "Campanha relâmpago": "Relâmpago", "Por estado": "Estado", "Por status": "Status",
+             "Cadastro de expositores": "Cadastro"}
 
 
 def aba_curta(nome: str) -> str:
     return ABA_CURTA.get(nome, nome)
+
+
+def colunas_restritas(rid: str, titulo: str, perfil: str | None) -> frozenset[str]:
+    """T-0025 (§10.9.4, RN-GER-015): colunas que saem da tabela `(rid, titulo)` para `perfil`."""
+    if not perfil:
+        return frozenset()
+    mapa = RESTRITAS.get((rid, titulo))
+    if not mapa:
+        return frozenset()
+    return frozenset(col for col, perfis in mapa.items() if perfil not in perfis)
+
+
+def colunas_restritas_do_farol(rid: str, perfil: str | None) -> frozenset[str]:
+    """T-0025 (§10.9.4, RN-GER-015): união das colunas restritas em qualquer tabela do farol para `perfil`."""
+    if not perfil:
+        return frozenset()
+    return frozenset(
+        col
+        for (r, _t), mapa in RESTRITAS.items()
+        if r == rid
+        for col, perfis in mapa.items()
+        if perfil not in perfis
+    )
+
+
+def filtrar_tabela_restrita(rid: str, t: dict, perfil: str | None) -> dict:
+    """T-0025 (§10.9.4, RN-GER-015): devolve cópia da tabela SEM as colunas restritas ao `perfil`,
+    removendo-as de colunas, linhas, total, filtros e kpis_padrao (fonte única do corte)."""
+    rest = colunas_restritas(rid, str(t.get("titulo") or ""), perfil)
+    if not rest:
+        return t
+    cols = t.get("colunas") or []
+    manter = [i for i, c in enumerate(cols) if (c.get("nome") if isinstance(c, dict) else c) not in rest]
+    if len(manter) == len(cols):
+        nt = dict(t)
+    else:
+        nt = dict(t)
+        nt["colunas"] = [cols[i] for i in manter]
+        nt["linhas"] = [[ln[i] for i in manter] for ln in (t.get("linhas") or [])]
+        tot = t.get("total")
+        if isinstance(tot, list) and len(tot) == len(cols):
+            nt["total"] = [tot[i] for i in manter]
+        fils = t.get("filtros")
+        if isinstance(fils, list):
+            nt["filtros"] = [f for f in fils if not (isinstance(f, dict) and f.get("coluna") in rest)]
+    kps = t.get("kpis_padrao")
+    if isinstance(kps, list):
+        nt["kpis_padrao"] = [k for k in kps if not (isinstance(k, dict) and k.get("coluna") in rest)]
+    return nt
 
 
 def ve_tabelas(rid: str, perfil: str) -> bool:
@@ -397,6 +471,46 @@ COLUNAS_RID.update({
     ("pl_fretes", "Por cidade"): [_c("MÊS", "texto", True), _c("CIDADE")] + _RESUMO_FRETES,
     ("pl_fretes", "Por transportadora"): [_c("MÊS", "texto", True), _c("TRANSPORTADORA")] + _RESUMO_FRETES,
     **{("pl_ncc", f"Por {k}"): _agrupa_ncc(k.upper()) for k in ("filial", "vendedor", "supervisor")},
+    # T-0025 v2 (§10.10.2): Farol DDR (3 áreas), Campanhas BAP e Expositores
+    **{(r, "Hoje"): _l("HORÁRIO", "ATIVIDADE", "PRIORIDADE", "PONTOS|int", "STATUS", "MOTIVO", "FERRAMENTA BAP")
+       for r in ("farol_pv", "farol_vc", "farol_pl")},
+    **{(r, "Pendentes de marcação"): _l("DATA|data", "DIA", "HORÁRIO", "ATIVIDADE", "PRIORIDADE", "PONTOS|int",
+                                        "STATUS", "MOTIVO", "FERRAMENTA BAP")
+       for r in ("farol_pv", "farol_vc", "farol_pl")},
+    **{(r, "Até hoje"): _l("DATA|data", "DIA", "HORÁRIO", "ATIVIDADE", "PRIORIDADE", "PONTOS|int",
+                           "STATUS", "MOTIVO", "PONTOS GANHOS|num", "FERRAMENTA BAP")
+       for r in ("farol_pv", "farol_vc", "farol_pl")},
+    ("vc_champions", "Vendedores"): _l(
+        "POS.|int", "VENDEDOR", "SUPERVISOR", "FAT. BRUTO|moeda", "DEVOLUÇÕES|moeda", "FAT. LÍQUIDO|moeda",
+        "DESAFIO|moeda", "% DESAFIO|pct", "SITUAÇÃO", "PTS FATUR.|int", "PEÇAS (UN.)|int", "PTS PEÇAS|int",
+        "CLI. NOVOS|int", "PTS CLI. NOVO|int", "VITÓRIAS|int", "PTS BÔNUS|int", "PTS|int", "PTS VÁLIDOS|int",
+        "PTS RELÂMPAGO|int", "TOTAL A PAGAR|int"),
+    ("vc_champions", "Supervisores"): _l(
+        "POS.|int", "SUPERVISOR", "VENDEDORES|int", "FAT. BRUTO|moeda", "DEVOLUÇÕES|moeda", "FAT. LÍQUIDO|moeda",
+        "DESAFIO|moeda", "% DESAFIO|pct", "SITUAÇÃO", "PTS FATUR.|int", "SKU NOVOS|int", "PTS SKU NOVO|int",
+        "POSITIVADOS|int", "PTS POSIT.|int", "VITÓRIAS|int", "PTS BÔNUS|int", "PTS|int", "PTS VÁLIDOS|int",
+        "PTS RELÂMPAGO|int", "TOTAL A PAGAR|int"),
+    ("vc_champions", "Aux. Técnico"): _l(
+        "POS.|int", "AUX. TÉCNICO", "APOIA (SUPERVISOR)", "FAT. BRUTO|moeda", "DEVOLUÇÕES|moeda",
+        "FAT. LÍQUIDO|moeda", "DESAFIO|moeda", "% DESAFIO|pct", "SITUAÇÃO", "PTS FATUR.|int",
+        "SLA FATUR. %|pct", "PTS SLA FATUR.|int", "SLA ENTREGA %|pct", "PTS SLA ENTREGA|int",
+        "PTS|int", "PTS VÁLIDOS|int"),
+    ("vc_champions", "Confrontos"): _l(
+        "SEMANA", "TIPO", "JOGADOR A", "PTS A|int", "JOGADOR B", "PTS B|int", "RESULTADO"),
+    ("vc_champions", "Campanha relâmpago"): _l(
+        "DIA|data", "CAMPANHA", "TIPO", "NOME", "SUPERVISOR", "PEDIDOS NO DIA|moeda", "BLOCOS|int",
+        "PTS PEDIDOS|int", "VENDEU NO DIA", "BAP NO DIA|moeda", "META BAP|moeda", "DESAFIO",
+        "PTS DESAFIO|int", "PTS|int"),
+    ("vc_champions", "Regras"): _l("GRUPO", "REGRA", "PTS|int"),
+    ("tm_expositores", "Expositores"): _l(
+        "STATUS", "MÊS|texto|o", "SOLICITAÇÃO|dia", "ASSINATURA|dia", "DIAS|int", "CÓD. CLIENTE", "CLIENTE",
+        "DESCRIÇÃO DO EXPOSITOR", "CATEGORIA", "QTD|int", "CIDADE", "UF", "OBSERVAÇÕES", "ATUALIZADO|dia"),
+    ("tm_expositores", "Por estado"): _l(
+        "UF", "EXPOSITORES|int", "ENTREGUES|int", "CONTRATO ASSINADO|int", "SOLICITADOS|int",
+        "CANCELADOS|int", "DEVOLVIDOS|int", "CLIENTES|int", "CIDADES|int"),
+    ("tm_expositores", "Por status"): _l("STATUS", "REGISTROS|int", "EXPOSITORES|int"),
+    ("tm_expositores", "Cadastro de expositores"): _l(
+        "EXPOSITOR", "CATEGORIA FOCO", "FILIAIS", "CADASTRADOS|int", "EM USO|int", "SALDO|int"),
 })
 # colunas que nunca vão, por tabela (§10.10.3, bloco `colunas-fora-por-tabela`): a web recusa o pacote que as traz
 FORA_POR_TABELA = {("pl_garantias", "Garantias"): frozenset({"CONTATO CLIENTE"})}
@@ -404,6 +518,9 @@ FORA_POR_TABELA = {("pl_garantias", "Garantias"): frozenset({"CONTATO CLIENTE"})
 ADERENCIA = "Aderência dia a dia"
 _RE_DIA = re.compile(r"^\d{2}/\d{2} (SEG|TER|QUA|QUI|SEX|SÁB|DOM)$")
 _RE_ACUM = re.compile(r"^% ADERÊNCIA ACUM\. ATÉ \d{2}/\d{2}$")
+# T-0025 v2 (§10.10.2): "Pts por semana" das Campanhas BAP (TIPO, JOGADOR, 1..6 colunas SEM. dd/mm, SOMA DAS SEMANAS)
+PTS_SEMANA = "Pts por semana"
+_RE_SEMANA = re.compile(r"^SEM\. \d{2}/\d{2}$")
 
 # juntas (§10.7.2): rid -> aba -> ((título do quadro, título da tabela, liga), ...)
 JUNTAS = {
@@ -422,11 +539,15 @@ SELOS = {
     "Por supervisor": {"% META": "faixa"}, "Por vendedor": {"% META": "faixa"},
     "Dia a dia": {"% META": "faixa"},
 }
-# T-0023 v2: o selo por (rid, título), quando o título sozinho não basta (§10.10.2)
+# T-0023 v2 / T-0025 v2: o selo por (rid, título), quando o título sozinho não basta (§10.10.2)
 SELOS_RID = {
     ("pl_garantias", "Garantias"): {"STATUS": "texto", "SLA ATUAL": "tom", "PRAZO": "texto"},
     ("pl_garantias", "Status x resultado"): {"STATUS": "texto"},
     ("pl_ncc", "NCC pendentes"): {"SLA NCC": "texto"},
+    ("vc_champions", "Vendedores"): {"SITUAÇÃO": "texto"},
+    ("vc_champions", "Supervisores"): {"SITUAÇÃO": "texto"},
+    ("vc_champions", "Aux. Técnico"): {"SITUAÇÃO": "texto"},
+    ("vc_champions", "Campanha relâmpago"): {"DESAFIO": "texto"},
 }
 # tabelas que levam `uf_linhas` e `kpis_padrao` etc. não têm lista própria: o formato basta.
 
@@ -522,9 +643,18 @@ def _total_ok(tot, tipos) -> bool:
 
 
 def _cols_esperadas(titulo: str, cols, rid: str = "") -> list | None:
-    """A lista do §10.7.3 (e do §10.11.3, por rid); na "Aderência dia a dia" ela sai dos nomes (padrão), None se não bate."""
+    """A lista do §10.7.3 (e do §10.10.2/§10.11.3, por rid); "Aderência dia a dia" e "Pts por semana" saem dos nomes."""
     if (rid, titulo) in COLUNAS_RID:
         return COLUNAS_RID[(rid, titulo)]
+    if rid == "vc_champions" and titulo == PTS_SEMANA:
+        nomes = [c.get("nome") if isinstance(c, dict) else None for c in cols]
+        n = len(nomes)
+        if not (4 <= n <= 9 and nomes[:2] == ["TIPO", "JOGADOR"] and nomes[-1] == "SOMA DAS SEMANAS"):
+            return None
+        meio = nomes[2:-1]
+        if not all(isinstance(x, str) and _RE_SEMANA.match(x) for x in meio):
+            return None
+        return [_c("TIPO"), _c("JOGADOR")] + [_c(x, "int") for x in meio] + [_c("SOMA DAS SEMANAS", "int")]
     if titulo != ADERENCIA:
         return COLUNAS.get(titulo)
     nomes = [c.get("nome") if isinstance(c, dict) else None for c in cols]
@@ -1444,6 +1574,27 @@ GRADE.update({
     ("an_divergencias", "Sem coordenada / endereço"): _g(
         "CÓD.", ("CÓD.", "LOJA", "O QUE FALTA", "NA ROTA DO MÊS", "UF", "CIDADE", "VENDEDOR PLANNER", "CURVA",
                  "SITUAÇÃO", "PONTO"), ("CÓD.", "VENDEDOR PLANNER", "SITUAÇÃO", "O QUE FALTA")),
+    # T-0025 v2 (§10.10.2): GRADE para tabelas com > 10 colunas visíveis (Campanhas BAP e Expositores)
+    ("vc_champions", "Vendedores"): _g(
+        "VENDEDOR", ("POS.", "VENDEDOR", "SUPERVISOR", "FAT. LÍQUIDO", "% DESAFIO", "SITUAÇÃO",
+                     "PTS", "PTS VÁLIDOS", "PTS RELÂMPAGO", "TOTAL A PAGAR"),
+        ("VENDEDOR", "SUPERVISOR", "SITUAÇÃO", "PTS VÁLIDOS")),
+    ("vc_champions", "Supervisores"): _g(
+        "SUPERVISOR", ("POS.", "SUPERVISOR", "VENDEDORES", "FAT. LÍQUIDO", "% DESAFIO", "SITUAÇÃO",
+                       "PTS", "PTS VÁLIDOS", "PTS RELÂMPAGO", "TOTAL A PAGAR"),
+        ("SUPERVISOR", None, "SITUAÇÃO", "PTS VÁLIDOS")),
+    ("vc_champions", "Aux. Técnico"): _g(
+        "AUX. TÉCNICO", ("POS.", "AUX. TÉCNICO", "APOIA (SUPERVISOR)", "FAT. LÍQUIDO", "% DESAFIO", "SITUAÇÃO",
+                         "SLA FATUR. %", "SLA ENTREGA %", "PTS", "PTS VÁLIDOS"),
+        ("AUX. TÉCNICO", "APOIA (SUPERVISOR)", "SITUAÇÃO", "PTS VÁLIDOS")),
+    ("vc_champions", "Campanha relâmpago"): _g(
+        "NOME", ("DIA", "CAMPANHA", "TIPO", "NOME", "SUPERVISOR", "PEDIDOS NO DIA",
+                 "PTS PEDIDOS", "DESAFIO", "PTS DESAFIO", "PTS"),
+        ("NOME", "CAMPANHA", "DESAFIO", "PTS")),
+    ("tm_expositores", "Expositores"): _g(
+        "CLIENTE", ("STATUS", "SOLICITAÇÃO", "ASSINATURA", "DIAS", "CLIENTE",
+                    "DESCRIÇÃO DO EXPOSITOR", "CATEGORIA", "QTD", "CIDADE", "UF"),
+        ("CLIENTE", "DESCRIÇÃO DO EXPOSITOR", "STATUS", "QTD")),
 })
 # T-0036 (UX 2ª passada, D): as dicas dos faróis do Analista moram na DICA_BUSCA, por (farol, aba), como as do lote 2;
 # nunca cliente por nome (RN-GER-011)
@@ -1462,6 +1613,20 @@ DICA_BUSCA.update({
     ("vc_preco", "Pesquisa de mercado"): "Buscar produto ou cidade",
     ("an_divergencias", "Por vendedor"): "Buscar vendedor", ("an_divergencias", "Clientes divergentes"): "Buscar código ou cidade",
     ("an_divergencias", "Sem coordenada / endereço"): "Buscar código ou cidade",
+    # T-0025 v2: dicas de busca para DDR, Campanhas e Expositores
+    **{(r, t): "Buscar atividade ou motivo" for r in ("farol_pv", "farol_vc", "farol_pl")
+       for t in ("Hoje", "Pendentes de marcação", "Até hoje")},
+    ("vc_champions", "Vendedores"): "Buscar vendedor ou supervisor",
+    ("vc_champions", "Supervisores"): "Buscar supervisor",
+    ("vc_champions", "Aux. Técnico"): "Buscar auxiliar ou supervisor",
+    ("vc_champions", "Confrontos"): "Buscar jogador ou semana",
+    ("vc_champions", "Pts por semana"): "Buscar jogador",
+    ("vc_champions", "Campanha relâmpago"): "Buscar nome ou campanha",
+    ("vc_champions", "Regras"): "Buscar regra",
+    ("tm_expositores", "Expositores"): "Buscar cliente, expositor ou cidade",
+    ("tm_expositores", "Por estado"): "Buscar UF",
+    ("tm_expositores", "Por status"): "Buscar status",
+    ("tm_expositores", "Cadastro de expositores"): "Buscar expositor ou categoria",
 })
 # T-0036 (UX, A): rótulo curto dos números da faixa, só no celular (o inteiro fica no title) e título curto do farol
 KPI_CURTO = {"desconto comercial": "Desc. com.", "saldo do frete": "Frete", "abaixo do mínimo": "Abaixo mín.", "queda após reajuste": "Queda reaj.",

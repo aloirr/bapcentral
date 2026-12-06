@@ -93,7 +93,7 @@ def test_T0036_grupo_do_proprio_perfil_vem_primeiro():
     for p in ("analista", "trade", "diretor", "gerente", "admin", "vendas"):
         assert render.grupos_na_ordem(p) == esperado
     nomes = [g["nome"] for g in render.menu_lateral("diretor", no_pacote, None)]
-    assert nomes == ["Analista Comercial", "Conta", "Pós-venda", "Pré-venda", "Vendas"]
+    assert nomes == ["Analista Comercial", "Conta", "Pós-venda", "Pré-venda", "Trade", "Vendas"]
 
 
 def test_T0036_pacote_da_simulacao_passa_no_contrato_e_fecha_as_contas():
@@ -351,7 +351,7 @@ def test_T0036_correcao_herdada_junto_do_farol(admin, amb):
 
 # ------------------------------------------------------------------ versão
 def test_T0036_versao_nova_no_saude(cli):
-    assert VERSAO == "0.24.0" and cli.get("/saude").json()["versao"] == VERSAO
+    assert VERSAO == "0.25.0" and cli.get("/saude").json()["versao"] == VERSAO
 
 
 def test_T0036_tabela_fixture_confere_com_a_lista():

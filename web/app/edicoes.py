@@ -53,7 +53,7 @@ def perfis_do_rid(rid: str) -> tuple:
     """Quem edita algum lugar deste farol (o 403 antes de ler o formulário)."""
     return tuple(dict.fromkeys([p for (r, _t), ps in EDITA_LUGAR.items() if r == rid for p in ps] + list(EDITA)))
 # módulos de gravação do PC (bap_relatorios.Janela.salvar): o robô chama a mesma função
-MODULOS = ("autorizacoes", "pos_venda", "ncc", "garantias", "farol", "expositores")
+MODULOS = ("autorizacoes", "pos_venda", "ncc", "garantias", "farol", "expositores", "champions")
 # onde a web aceita `edicao` no pacote: (rid, título da tabela) -> módulo do PC
 LUGARES = {
     ("pv_pedidos", "Pedidos"): "autorizacoes",
@@ -64,6 +64,11 @@ LUGARES = {
     ("pl_ncc", "NCC pendentes"): "ncc",
     ("pl_devolucoes", "Devoluções"): "pos_venda",
     ("pl_garantias", "Garantias"): "garantias",
+    # T-0025 v2 (contrato §10.9.3): Farol DDR (9 pares), Expositores e Parâmetros das campanhas
+    **{(r, t): "farol" for r in ("farol_pv", "farol_vc", "farol_pl")
+       for t in ("Hoje", "Pendentes de marcação", "Até hoje")},
+    ("tm_expositores", "Expositores"): "expositores",
+    ("vc_champions", "Parâmetros das campanhas"): "champions",
 }
 # T-0037: lugares que editam a mesma linha do PC: a marca "Aguardando o PC" vale nos dois faróis
 # Lista explícita (desenho §4.4): não derivar pelo módulo, porque as Devoluções (aba DEVOLUCOES) também
@@ -74,7 +79,10 @@ IRMAOS = (
 )
 _CAMPOS_FRETES = frozenset({"etapa", "transportadora", "prevista_manual", "entregue_em", "responsavel"})
 # lugares com linha nova (`novo`, §10.9.2) e o que a linha nova leva sempre (campo obrigatório do lugar)
-LUGARES_NOVO = {("pl_garantias", "Garantias"): ("ticket",)}
+LUGARES_NOVO = {
+    ("pl_garantias", "Garantias"): ("ticket",),
+    ("tm_expositores", "Expositores"): (),
+}
 MSG_NOVO_VAZIO = "Preencha pelo menos um campo além dos padrões."
 RE_CHAVE_NOVA = re.compile(r"^NOVO-[0-9A-F]{8}$")
 TIPOS = ("lista", "data", "texto", "numero")
@@ -718,3 +726,224 @@ def contagem_novas(sit: dict, tabela: str, recebido_em: str | None, agora_=None)
         elif m == "erro":
             n["recusadas"] += 1
     return n
+
+
+# ------------------------------------------------------------------ T-0025 Lote B: parâmetros das campanhas (§10.9.5, ADR 0005)
+PARAMETROS_TABELA = "Parâmetros das campanhas"
+PARAMETROS_SECOES = ("pontos", "aux", "jogos", "fora", "relampago", "equipe_mes")
+PARAMETROS_ROTULOS = {
+    "pontos": "Pontos e trava",
+    "aux": "Aux. Técnico",
+    "jogos": "Confrontos",
+    "fora": "Fora do jogo",
+    "relampago": "Campanha relâmpago",
+    "equipe_mes": "Equipe do mês",
+}
+PARAMETROS_MAX_SECAO = 32_768       # 32 KB por seção enviada pela web (§10.9.5)
+PARAMETROS_MAX_BLOCO = 262_144      # 256 KB no bloco parametros_edicao do pacote (§10.9.5)
+PARAMETROS_MAX_CORPO = 131_072      # 128 KB no corpo do POST /farol/vc_champions/parametros (§10.9.5)
+PARAMETROS_MAX_LISTA = 300
+PARAMETROS_MAX_TEXTO = 80
+_RE_SHA16 = re.compile(r"^[0-9a-f]{16}$")
+_RE_COMP = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+_CHAVES_PONTOS = (
+    "pontos_por_mil", "bonus_confronto", "acel_vendedor", "acel_supervisor", "acel_aux",
+    "trava_pct", "sla_faturamento_dias", "sla_faturamento_meta_pct", "sla_entrega_meta_pct", "categoria_pecas",
+)
+
+
+def _checa_texto_param(val, rotulo: str) -> str | None:
+    """Confere texto livre dentro de parâmetros: teto 80 chars, sem controle, sem [removido] e sem dado pessoal."""
+    if not isinstance(val, str):
+        return f"{rotulo}: texto inválido."
+    v = val.strip()
+    if len(v) > PARAMETROS_MAX_TEXTO or _CTRL.search(v):
+        return f"{rotulo}: texto inválido (até {PARAMETROS_MAX_TEXTO} caracteres)."
+    if REMOVIDO in v:
+        return f'{rotulo}: tire o "{REMOVIDO}" e escreva o texto de novo.'
+    if tem_pessoal(v):
+        return f"{rotulo}: sem CPF, CNPJ, telefone ou e-mail."
+    return None
+
+
+def _checa_num_param(val, rotulo: str, *, minimo: float = 0.0, maximo: float | None = None) -> tuple[float | None, str | None]:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None, f"{rotulo}: número inválido."
+    n = float(val)
+    if n < minimo or (maximo is not None and n > maximo):
+        return None, f"{rotulo}: valor fora da faixa permitida."
+    return n, None
+
+
+def validar_secao_parametros(secao: str, valor) -> tuple[object | None, str | None]:
+    """T-0025 Lote B (§10.9.5, ADR 0005): valida a forma e os tetos de uma seção de `champions_config.json`.
+    Devolve `(valor_limpo, erro)`. Rejeita seção > 32 KB, listas > 300 itens, textos > 80 chars ou com dado pessoal."""
+    if secao not in PARAMETROS_SECOES:
+        return None, "Seção inválida."
+    try:
+        bruto = json.dumps(valor, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    except (TypeError, ValueError):
+        return None, "Formato JSON inválido."
+    if len(bruto) > PARAMETROS_MAX_SECAO:
+        return None, f"Seção excede o limite de {PARAMETROS_MAX_SECAO // 1024} KB."
+    rot = PARAMETROS_ROTULOS[secao]
+    if secao == "pontos":
+        if not isinstance(valor, dict) or set(valor) != set(_CHAVES_PONTOS):
+            return None, f"{rot}: chaves inválidas."
+        limpo: dict = {}
+        for k_sub, chaves_sub in (("pontos_por_mil", ("VENDEDOR", "SUPERVISOR", "AUX. TÉCNICO")),
+                                  ("acel_vendedor", ("sku_pecas", "cliente_novo")),
+                                  ("acel_supervisor", ("sku_novo", "positivado")),
+                                  ("acel_aux", ("sla_entrega", "sla_faturamento"))):
+            sub = valor.get(k_sub)
+            if not isinstance(sub, dict) or set(sub) != set(chaves_sub):
+                return None, f"{rot} › {k_sub}: formato inválido."
+            limpo[k_sub] = {}
+            for ck in chaves_sub:
+                n, e = _checa_num_param(sub[ck], f"{k_sub}.{ck}")
+                if e:
+                    return None, e
+                limpo[k_sub][ck] = n
+        for ck, mx in (("bonus_confronto", None), ("trava_pct", 200.0),
+                       ("sla_faturamento_dias", 31.0), ("sla_faturamento_meta_pct", 100.0),
+                       ("sla_entrega_meta_pct", 100.0)):
+            n, e = _checa_num_param(valor.get(ck), ck, maximo=mx)
+            if e:
+                return None, e
+            limpo[ck] = int(n) if ck == "sla_faturamento_dias" else n
+        e_cat = _checa_texto_param(valor.get("categoria_pecas"), "Categoria peças")
+        if e_cat:
+            return None, e_cat
+        limpo["categoria_pecas"] = valor["categoria_pecas"].strip()
+        return limpo, None
+    if not isinstance(valor, list) or len(valor) > PARAMETROS_MAX_LISTA:
+        return None, f"{rot}: lista inválida (até {PARAMETROS_MAX_LISTA} itens)."
+    if secao == "fora":
+        saida_f = []
+        for x in valor:
+            e = _checa_texto_param(x, rot)
+            if e:
+                return None, e
+            if x.strip():
+                saida_f.append(x.strip())
+        return saida_f, None
+    if secao == "aux":
+        saida_a = []
+        for it in valor:
+            if not isinstance(it, dict):
+                return None, f"{rot}: item inválido."
+            for ck in ("nome", "supervisor"):
+                e = _checa_texto_param(it.get(ck, ""), f"{rot} ({ck})")
+                if e:
+                    return None, e
+            if not it.get("nome", "").strip():
+                return None, f"{rot}: informe o nome."
+            saida_a.append({"nome": it["nome"].strip(), "supervisor": str(it.get("supervisor") or "").strip()})
+        return saida_a, None
+    if secao == "jogos":
+        saida_j = []
+        for it in valor:
+            if not isinstance(it, dict):
+                return None, f"{rot}: item inválido."
+            sem = str(it.get("semana") or "").strip()
+            if not RE_ISO.match(sem):
+                return None, f"{rot}: semana inválida (use AAAA-MM-DD)."
+            tipo = str(it.get("tipo") or "").strip()
+            a, b = str(it.get("a") or "").strip(), str(it.get("b") or "").strip()
+            for val_txt, r_txt in ((tipo, "Tipo"), (a, "Jogador A"), (b, "Jogador B")):
+                e = _checa_texto_param(val_txt, f"{rot} ({r_txt})")
+                if e:
+                    return None, e
+            if not a or not b or a == b:
+                return None, f"{rot}: escolha dois jogadores diferentes."
+            saida_j.append({"semana": sem, "tipo": tipo or "VENDEDOR", "a": a, "b": b})
+        return saida_j, None
+    if secao == "relampago":
+        saida_r = []
+        for it in valor:
+            if not isinstance(it, dict):
+                return None, f"{rot}: item inválido."
+            nome = str(it.get("nome") or "").strip()
+            e = _checa_texto_param(nome, f"{rot} (nome)")
+            if e:
+                return None, e
+            dias = it.get("dias")
+            if not isinstance(dias, list) or not dias or len(dias) > 62:
+                return None, f"{rot}: informe ao menos um dia válido."
+            dias_limpos = []
+            for d in dias:
+                ds = str(d or "").strip()
+                if not RE_ISO.match(ds):
+                    return None, f"{rot}: dia inválido ({ds})."
+                dias_limpos.append(ds)
+            item_r = {"nome": nome or "Campanha Relâmpago", "dias": dias_limpos}
+            for ck in ("bloco", "pts_vendedor", "pts_supervisor", "meta_bap_dia", "bonus_vendedor", "bonus_supervisor"):
+                n, en = _checa_num_param(it.get(ck, 0), f"{rot} ({ck})", minimo=0.01 if ck == "bloco" else 0.0)
+                if en:
+                    return None, en
+                item_r[ck] = n
+            saida_r.append(item_r)
+        return saida_r, None
+    # equipe_mes
+    saida_e = []
+    for it in valor:
+        if not isinstance(it, dict):
+            return None, f"{rot}: item inválido."
+        row = {}
+        for ck in ("regiao", "supervisor", "cod", "vendedor"):
+            v_txt = str(it.get(ck) or "").strip()
+            e = _checa_texto_param(v_txt, f"{rot} ({ck})")
+            if e:
+                return None, e
+            row[ck] = v_txt
+        if not row["vendedor"]:
+            return None, f"{rot}: informe o vendedor."
+        n, en = _checa_num_param(it.get("meta", 0), f"{rot} (meta)")
+        if en:
+            return None, en
+        row["meta"] = n
+        saida_e.append(row)
+    return saida_e, None
+
+
+def erro_parametros_pacote(bloco) -> str | None:
+    """T-0025 Lote B (§10.9.5): valida o bloco `parametros_edicao` dentro de `vc_champions`."""
+    if bloco is None:
+        return None
+    if not isinstance(bloco, dict):
+        return "parametros_edicao precisa ser objeto"
+    if bloco.get("modulo") != "champions" or not isinstance(bloco.get("rotulo"), str) or not bloco["rotulo"]:
+        return "parametros_edicao.modulo/rotulo inválido"
+    comp = bloco.get("competencia")
+    if not isinstance(comp, str) or not _RE_COMP.match(comp):
+        return "parametros_edicao.competencia inválida"
+    for k in ("alterado_em", "alterado_por"):
+        if not isinstance(bloco.get(k, ""), str) or len(bloco.get(k, "")) > 80:
+            return f"parametros_edicao.{k} inválido"
+    secoes = bloco.get("secoes")
+    if not isinstance(secoes, list) or not (1 <= len(secoes) <= len(PARAMETROS_SECOES)):
+        return "parametros_edicao.secoes inválido"
+    vistas = set()
+    for s in secoes:
+        if not isinstance(s, dict):
+            return "parametros_edicao: seção inválida"
+        ch = s.get("secao")
+        if ch not in PARAMETROS_SECOES or ch in vistas:
+            return "parametros_edicao: nome de seção inválido"
+        vistas.add(ch)
+        if not isinstance(s.get("rotulo"), str) or not (1 <= len(s["rotulo"]) <= 60):
+            return f"parametros_edicao.{ch}: rotulo inválido"
+        if not isinstance(s.get("sha"), str) or not _RE_SHA16.match(s["sha"]):
+            return f"parametros_edicao.{ch}: sha inválido"
+        if "valor" not in s:
+            return f"parametros_edicao.{ch}: valor ausente"
+        ops = s.get("opcoes")
+        if ops is not None and not isinstance(ops, dict):
+            return f"parametros_edicao.{ch}: opcoes inválido"
+    try:
+        tam = len(json.dumps(bloco, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    except (TypeError, ValueError):
+        return "parametros_edicao não serializável"
+    if tam > PARAMETROS_MAX_BLOCO:
+        return "parametros_edicao grande demais"
+    return None

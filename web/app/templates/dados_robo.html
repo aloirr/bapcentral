@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "_faixa.html" import faixa_simples %}
+{% block titulo %}Dados e robô{% endblock %}
+{% block faixa %}{{ faixa_simples("Dados e robô", [
+  {"rot": "Situação", "valor": d.situacao, "cor": d.situacao_cor},
+  {"rot": "Hora Manaus", "valor": d.hora_manaus}], trilha=trilha) }}{% endblock %}
+{% block corpo %}
+{# T-0043: Página Dados e robô — MENOS É MAIS (cartões KPI preenchendo a largura, tabela padrão de fontes, rodapé fixo) #}
+{% if msg %}<p class="ok" role="status">{{ msg }}</p>{% endif %}
+{% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+
+<section class="kpis" aria-label="Resumo do robô e do pacote">
+  {% for k in d.kpis %}
+  <article class="kpi {{ k.cor }}">
+    <span class="kpi-r">{{ k.rot }}</span>
+    <strong class="kpi-v">{{ k.valor }}</strong>
+    {% if k.detalhe %}<span class="kpi-d">{{ k.detalhe }}</span>{% endif %}
+  </article>
+  {% endfor %}
+</section>
+
+{% if d.pedido and d.pedido.status == "pendente" %}
+<p class="aviso info" role="status">Rodada extra do robô solicitada em {{ d.pedido.pedido_txt }} por {{ d.pedido.login }} — será atendida na próxima volta do agendador (até 30 min).</p>
+{% endif %}
+
+{% if d.erros %}
+<section class="vz-cx" aria-label="Erros da última rodada">
+  <h2>Erros na última rodada ({{ d.erros|length }})</h2>
+  <ul class="vz-lista">
+    {% for e in d.erros %}
+    <li><span class="selo selo-alerta">{{ e.origem }}</span> <span class="vz-texto">{{ e.mensagem }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="vz-cx" aria-label="Fontes de dados">
+  <h2>Fontes de dados</h2>
+  {% if d.fontes %}
+  <div class="tab-wrap">
+    <table class="tab-dados">
+      <thead>
+        <tr>
+          <th>Fonte</th>
+          <th class="data">Última atualização (Manaus)</th>
+          <th>Idade</th>
+          <th>Situação</th>
+          <th class="num">Registros</th>
+          <th>Observação / Erro</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in d.fontes %}
+        <tr>
+          <td><strong>{{ f.nome }}</strong></td>
+          <td class="data">{{ f.atualizado_txt }}</td>
+          <td>{{ f.idade }}</td>
+          <td><span class="selo {{ f.status_cls }}">{{ f.status_rotulo }}</span></td>
+          <td class="num">{{ f.registros }}</td>
+          <td>{{ f.erro or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="vz-nota">Nenhuma fonte registrada no pacote vigente.</p>
+  {% endif %}
+</section>
+
+{% if d.historico %}
+<section class="vz-cx" aria-label="Últimas rodadas publicadas">
+  <h2>Últimos lotes publicados (até 7)</h2>
+  <div class="tab-wrap">
+    <table class="tab-dados">
+      <thead>
+        <tr>
+          <th>Lote</th>
+          <th class="data">Gerado em (Manaus)</th>
+          <th class="data">Recebido em (Manaus)</th>
+          <th>Envio</th>
+          <th class="num">Faróis</th>
+          <th class="num">Erros</th>
+          <th>Situação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in d.historico %}
+        <tr>
+          <td><code>{{ h.lote }}</code></td>
+          <td class="data">{{ h.gerado_txt }}</td>
+          <td class="data">{{ h.recebido_txt }}</td>
+          <td>{{ h.origem }}</td>
+          <td class="num">{{ h.farois }}</td>
+          <td class="num">{{ h.erros }}</td>
+          <td><span class="selo {{ h.status_cls }}">{{ h.status_rotulo }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<div class="bc3-rodape" role="toolbar" aria-label="Ações da página">
+  <a class="bc3-bt bc3-bt-verde" href="/dados-robo">Atualizar</a>
+  {% if admin %}
+  <form method="post" action="/dados-robo/pedir" class="bc3-form-inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="bc3-bt"{{ ' disabled' if d.pedido and d.pedido.status == 'pendente' }}>Pedir rodada do robô</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

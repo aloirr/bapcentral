@@ -109,6 +109,9 @@ def _chave_proibida(o, nivel=0) -> str | None:
 def _kpi_ok(k) -> bool:
     if not (isinstance(k, dict) and isinstance(k.get("rotulo"), str) and isinstance(k.get("valor"), str)):
         return False
+    col = k.get("coluna")
+    if col is not None and not (isinstance(col, str) and 1 <= len(col) <= 60):
+        return False
     ln = k.get("linhas")
     if not (ln is None or (isinstance(ln, list) and all(isinstance(x, list) and len(x) >= 2 for x in ln))):
         return False
@@ -401,6 +404,13 @@ def validar_farol(rid: str, r) -> list[str]:
              or _correcao_erro(rid, r.get("correcao")))
     if e_par:
         return [e_par]
+    if "parametros_edicao" in r and r["parametros_edicao"] is not None:
+        if rid != "vc_champions":
+            return [f"{rid}: parametros_edicao só nas Campanhas BAP"]
+        from . import edicoes
+        e_cfg = edicoes.erro_parametros_pacote(r["parametros_edicao"])
+        if e_cfg:
+            return [f"{rid}: {e_cfg}"]
     rec = r.get("recortes")
     if rec is not None and rid == "vc_meta":
         erro = _recortes_meta_erro(rid, rec)
@@ -1227,6 +1237,72 @@ def _herdar(dados: Path, de: str, ent: dict, destino: Path) -> dict:
     return novo
 
 
+def _limpar_texto_robo(txt, limite: int = 180) -> str:
+    """T-0043 (regra 6): sanitiza texto de telemetria removendo qualquer dado pessoal (CPF/CNPJ/telefone/e-mail)."""
+    from . import edicoes
+    s = " ".join(str(txt or "").split())[:limite]
+    if not s:
+        return ""
+    if edicoes.tem_pessoal(s):
+        return "mensagem omitida por conter dado sensível"
+    return s
+
+
+def _limpar_robo(robo) -> dict | None:
+    """T-0043: valida e sanitiza o bloco aditivo `robo` (hora de cada fonte, última rodada, erros) sem dado pessoal."""
+    if not isinstance(robo, dict):
+        return None
+    status = str(robo.get("status") or "ok").strip().lower()
+    if status not in ("ok", "parcial", "erro"):
+        status = "ok"
+    rodada_em = str(robo.get("rodada_em") or "").strip()[:40]
+    dur = robo.get("duracao_s")
+    duracao_s = round(float(dur), 1) if isinstance(dur, (int, float)) and not isinstance(dur, bool) and math.isfinite(dur) and dur >= 0 else None
+    fontes = []
+    for f in (robo.get("fontes") or [])[:40]:
+        if not isinstance(f, dict):
+            continue
+        fid = str(f.get("id") or "").strip()[:40]
+        nome = _limpar_texto_robo(f.get("nome") or fid, 80)
+        if not nome:
+            continue
+        st_f = str(f.get("status") or "ok").strip().lower()
+        if st_f not in ("ok", "atrasada", "ausente", "erro"):
+            st_f = "ok"
+        reg_n = f.get("registros")
+        registros = int(reg_n) if isinstance(reg_n, int) and not isinstance(reg_n, bool) and reg_n >= 0 else None
+        fontes.append({
+            "id": fid or nome.lower().replace(" ", "_")[:40],
+            "nome": nome,
+            "atualizado_em": str(f.get("atualizado_em") or "").strip()[:40],
+            "registros": registros,
+            "status": st_f,
+            "erro": _limpar_texto_robo(f.get("erro"), 180),
+        })
+    erros = []
+    for e in (robo.get("erros") or [])[:50]:
+        if isinstance(e, dict):
+            orig = _limpar_texto_robo(e.get("origem") or "robo", 60)
+            msg = _limpar_texto_robo(e.get("mensagem") or e.get("erro"), 180)
+            if msg:
+                erros.append({"origem": orig or "robo", "mensagem": msg})
+        elif isinstance(e, str) and e.strip():
+            msg = _limpar_texto_robo(e, 180)
+            if msg:
+                erros.append({"origem": "robo", "mensagem": msg})
+    farois_ok = robo.get("farois_ok")
+    farois_erro = robo.get("farois_erro")
+    return {
+        "rodada_em": rodada_em,
+        "duracao_s": duracao_s,
+        "status": status,
+        "farois_ok": int(farois_ok) if isinstance(farois_ok, int) and not isinstance(farois_ok, bool) and farois_ok >= 0 else None,
+        "farois_erro": int(farois_erro) if isinstance(farois_erro, int) and not isinstance(farois_erro, bool) and farois_erro >= 0 else len(erros),
+        "fontes": fontes,
+        "erros": erros,
+    }
+
+
 def fechar(dados: Path, lote: str, topo, farois, manter, recebido_em: str,
            origem: str = "por_farol", agora: datetime | None = None) -> dict:
     """§10.8.4: confere o topo e os faróis, aplica o `manter`, grava o índice e move a pasta do lote.
@@ -1284,10 +1360,12 @@ def fechar(dados: Path, lote: str, topo, farois, manter, recebido_em: str,
     out = {}
     for rid, m in metas.items():
         out[rid] = m if m.get("herdado_de") else {**m, "gerado_em": topo["gerado_em"], "recebido_em": recebido_em}
+    robo_limpo = _limpar_robo(topo.get("robo"))
     gravar_json(pasta / "indice.json", {
         "formato": 2, "lote": lote, "origem": origem, "versao_contrato": topo["versao_contrato"],
         "gerado_em": topo["gerado_em"], "ano": topo["ano"], "mes": topo["mes"],
-        "recebido_em": recebido_em, "farois": out})
+        "recebido_em": recebido_em, "farois": out,
+        **({"robo": robo_limpo} if robo_limpo else {})})
     try:
         os.replace(pasta, _pasta(dados) / lote)
     except OSError:                                                # destino já existe (corrida): vale o primeiro
@@ -1303,6 +1381,8 @@ def gravar(dados: Path, corpo: dict, recebido_em: str, origem: str = "inteiro") 
     envio por farol. O `corpo` já foi validado. Devolve a pasta do lote."""
     lote = nome_arquivo(corpo["gerado_em"])
     topo = {k: corpo[k] for k in ("versao_contrato", "gerado_em", "ano", "mes")}
+    if "robo" in corpo:
+        topo["robo"] = corpo["robo"]
     shutil.rmtree(_recebendo(dados) / lote, ignore_errors=True)
     shutil.rmtree(_pasta(dados) / lote, ignore_errors=True)       # o formato 1 repetido substitui o lote
     farois = {}
