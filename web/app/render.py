@@ -366,6 +366,7 @@ FAROIS = {  # rid -> (nome no PC, perfis que veem)
     "tm_expositores": ("Farol de Expositores", LEITURA_GERAL + ("diretor",)),
 }
 PERFIS_DADOS_ROBO = ("admin", "gerente", "diretor")     # T-0043: quem vê a página Dados e robô
+PERFIS_CADASTROS = ("admin", "gerente", "diretor", "analista")   # T-0041: Cadastros do Analista (somente leitura)
 VEEM_PAINEL = LEITURA_GERAL + ("diretor",)      # T-0036 (P1 = A, RD-0003): o analista vê como o gerente. Quem vê o Painel Executivo: a `/`, a lateral e a rota usam esta tupla só
 TONS = ("ok", "atencao", "alerta", "info")
 LOTE2 = ("pv_indicadores", "vc_base", "vc_planner", "pl_giro", "pl_frw")    # T-0024: faróis de abas livres
@@ -429,6 +430,8 @@ def menu_lateral(perfil: str, no_pacote: dict, ativo: str | None, painel: bool =
                  for r in rids if r in meus]
         if "vc_visitas" in rids and (atualizar_visitas if atualizar_visitas is not None else perfil in visitas.PODEM_PEDIR):     # T-0045: ☰ → Atualizar visitas → botão (3 toques)
             itens.append({"href": "/visitas/atualizar", "nome": "Atualizar visitas", "ativo": ativo == "visitas_atualizar"})
+        if nome == "Analista Comercial" and perfil in PERFIS_CADASTROS:     # T-0041: Cadastros do Analista (somente leitura)
+            itens.append({"href": "/cadastros-analista", "nome": "Cadastros do Analista", "ativo": ativo == "cadastros_analista"})
         if itens:
             itens.sort(key=lambda i: chave_ptbr(i["nome"]))
             grupos.append({"nome": nome, "itens": itens})

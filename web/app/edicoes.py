@@ -110,18 +110,31 @@ RE_CAMPO = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
 RE_CHAVE = re.compile(r"^[\w .|/-]{0,80}$")
 RE_DATA_BR = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
 RE_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
-# Dado pessoal no texto livre (regra 6, RN-GER-011): UMA cópia dos padrões do bloco `padroes-pessoais` do contrato
-# (§10.9.1), que é o do núcleo (`relatorios_nucleo.texto_sem_contato`). Um teste confere as duas contra o bloco.
-RE_EMAIL = re.compile(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+")
-RE_DOC_MEIO = re.compile(r"(?<![\w])(?:\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?![\w])")
-RE_DOC_SOLTO = re.compile(r"(?<!\d)(?:\d{14}|\d{11})(?!\d)")
-RE_FONE = re.compile(r"(?<![\w])(?:\+?55[\s.\-]?)?(?:\(?\d{2}\)?[\s.\-]?)?9?\d{4}[\s.\-]?\d{4}(?![\w]|,\d)")
-RE_VALOR_RS = re.compile(r"(R\$\s*\d[\d.]*(?:,\d+)?)")
+# T-0049 (RN-GER-011, §10.9.1): fonte única em `relatorios_nucleo` quando disponível no
+# ambiente combinado, com fallback idêntico para execução isolada da pasta `web/` no Render.
+try:
+    import relatorios_nucleo as _rn_pii
+    _P_RN = getattr(_rn_pii, "PADROES_PESSOAIS", None)
+    RE_EMAIL = (_P_RN or {}).get("EMAIL") or re.compile(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+")
+    RE_DOC_MEIO = (_P_RN or {}).get("DOC_MEIO") or re.compile(r"(?<![\w])(?:\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?![\w])")
+    RE_DOC_SOLTO = (_P_RN or {}).get("DOC_SOLTO") or re.compile(r"(?<!\d)(?:\d{14}|\d{11})(?!\d)")
+    RE_FONE = (_P_RN or {}).get("FONE") or re.compile(r"(?<![\w])(?:\+?55[\s.\-]?)?(?:\(?\d{2}\)?[\s.\-]?)?9?\d{4}[\s.\-]?\d{4}(?![\w]|,\d)")
+    RE_VALOR_RS = (_P_RN or {}).get("VALOR_RS") or re.compile(r"(R\$\s*\d[\d.]*(?:,\d+)?)")
+    _TEM_PESSOAL_RN = getattr(_rn_pii, "tem_dado_pessoal", None)
+except Exception:
+    RE_EMAIL = re.compile(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+")
+    RE_DOC_MEIO = re.compile(r"(?<![\w])(?:\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?![\w])")
+    RE_DOC_SOLTO = re.compile(r"(?<!\d)(?:\d{14}|\d{11})(?!\d)")
+    RE_FONE = re.compile(r"(?<![\w])(?:\+?55[\s.\-]?)?(?:\(?\d{2}\)?[\s.\-]?)?9?\d{4}[\s.\-]?\d{4}(?![\w]|,\d)")
+    RE_VALOR_RS = re.compile(r"(R\$\s*\d[\d.]*(?:,\d+)?)")
+    _TEM_PESSOAL_RN = None
 RE_PESSOAL = (RE_EMAIL, RE_DOC_MEIO, RE_DOC_SOLTO, RE_FONE)
 
 
 def tem_pessoal(v: str) -> bool:
     """Há trecho que o núcleo trocaria por "[removido]" (CPF, CNPJ, telefone, e-mail)? O valor em R$ nunca é telefone."""
+    if _TEM_PESSOAL_RN is not None:
+        return bool(_TEM_PESSOAL_RN(v))
     partes = RE_VALOR_RS.split(str(v))
     return any(r.search(p) for k, p in enumerate(partes) if k % 2 == 0 for r in RE_PESSOAL)
 

@@ -23,12 +23,14 @@ from .arquivos import GzipGrande, GzipInvalido, descomprimir_com_teto, gravar_by
 FAROIS = tuple(render.FAROIS)                   # T-0017: forma "farol"
 ACEITOS = ("vc_painel",) + FAROIS
 RID_SERIE = "vc_painel_serie"                  # T-0069 (contrato §10.14.10/11): faróis auxiliares do Painel, fora do menu
+RID_CADASTROS = "cadastros_analista"           # T-0041 (§10.17): Cadastros do Analista (somente leitura)
 RE_MES_RID = re.compile(r"^vc_painel_mes_(\d{4})_(0[1-9]|1[0-2])$")
 
 
 def aceito(rid) -> bool:
-    """`ACEITOS` mais os faróis auxiliares do Painel (a série e os meses do histórico)."""
-    return rid in ACEITOS or rid == RID_SERIE or (isinstance(rid, str) and RE_MES_RID.fullmatch(rid) is not None)
+    """`ACEITOS` mais os faróis auxiliares (série/meses do Painel e Cadastros do Analista)."""
+    return (rid in ACEITOS or rid in (RID_SERIE, RID_CADASTROS)
+            or (isinstance(rid, str) and RE_MES_RID.fullmatch(rid) is not None))
 PROIBIDAS = ("tabelas", "juntas", "edicao", "editar", "abrir",
              "garantia", "campanha_export", "detalhe_pedido")   # a web é só leitura; as 3 últimas: contrato §10.10.3
 ABAS = render.CHAVES_ABAS                      # fonte única
@@ -190,16 +192,20 @@ def _rotulo_ok(v) -> bool:
             and not re.search(r"\d{8}", re.sub(r"[.\-\s()]", "", v)))
 
 
+RIDS_RH_EXPORT = ("vc_meta", "vc_painel")
+RIDS_PDFS_PESSOAS = ("vc_meta", "pl_inadimplencia", "vc_planner")
+
+
 def _rh_ok(rid: str, x):
-    """Anexo `rh_export` {rotulo, xlsx}: só no vc_meta; devolve os bytes do xlsx (zip, até MAX_XLSX_B64) ou None."""
-    if not (rid == "vc_meta" and isinstance(x, dict) and set(x) == {"rotulo", "xlsx"} and _rotulo_ok(x["rotulo"])):
+    """Anexo `rh_export` {rotulo, xlsx}: vc_meta e vc_painel (§10.15.4/§10.15.6); devolve bytes do xlsx ou None."""
+    if not (rid in RIDS_RH_EXPORT and isinstance(x, dict) and set(x) == {"rotulo", "xlsx"} and _rotulo_ok(x["rotulo"])):
         return None
     return _b64(x["xlsx"], b"PK\x03\x04", MAX_XLSX_B64)
 
 
 def _pdfs_ok(rid: str, x):
-    """Anexo `pdfs_pessoas` {rotulo, itens:[{id, rotulo, pdf}]}: só no vc_meta; devolve {id: bytes} ou None."""
-    if not (rid == "vc_meta" and isinstance(x, dict) and set(x) == {"rotulo", "itens"} and _rotulo_ok(x["rotulo"])
+    """Anexo `pdfs_pessoas` {rotulo, itens:[{id, rotulo, pdf}]}: vc_meta, pl_inadimplencia e vc_planner (§10.15.6)."""
+    if not (rid in RIDS_PDFS_PESSOAS and isinstance(x, dict) and set(x) == {"rotulo", "itens"} and _rotulo_ok(x["rotulo"])
             and isinstance(x["itens"], list) and 0 < len(x["itens"]) <= MAX_PDFS_ITENS):
         return None
     out, total = {}, 0
@@ -484,6 +490,10 @@ def validar_relatorio(k, r) -> list[str]:
         return [f"relatório não aceito: {str(k)[:40]}"]
     if k == RID_SERIE:
         erro = validar_serie(r)
+        return [f"{k}: {erro}"] if erro else []
+    if k == RID_CADASTROS:
+        from . import cadastros_analista
+        erro = cadastros_analista.validar_pacote(r)
         return [f"{k}: {erro}"] if erro else []
     m_mes = RE_MES_RID.fullmatch(k) if isinstance(k, str) else None
     if m_mes:

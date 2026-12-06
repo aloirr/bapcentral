@@ -33,7 +33,7 @@ def test_T0030_menu_lateral_so_com_o_que_o_perfil_ve():
     assert "Painel Executivo" in nomes and "Usuários" in nomes
     # farol fora do pacote: aparece sem link (indisponível)
     assert all(not i["href"] for x in g if x["nome"] in dict(render.GRUPOS_MENU) for i in x["itens"]
-               if i["nome"] != "Atualizar visitas")       # T-0045: ação (não farol), sempre com link
+               if i["nome"] not in ("Atualizar visitas", "Cadastros do Analista"))  # T-0045/T-0041: telas próprias, sempre com link
     assert any(x["nome"] in dict(render.GRUPOS_MENU) for x in g)
 
 

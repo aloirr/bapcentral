@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import VERSAO, acesso, cobranca, config, dados_robo, edicoes, exportar, intervalo, leitura, marca, pacotes, recados, render, tabelas, visitas
+from . import VERSAO, acesso, cadastros_analista, cobranca, config, dados_robo, edicoes, email_http, exportar, intervalo, leitura, marca, pacotes, recados, render, tabelas, visitas
 from .usuarios import PERFIS, Erro, ErroGravacao, Usuarios, MAX_ERROS, MSG_LISTA_MUDOU
 
 log = logging.getLogger("bap_web")
@@ -119,6 +119,7 @@ def criar_app() -> FastAPI:
     fila_envios = edicoes.Fila(cfg.dados, "envios", "ENVIOS_WEB", "envio_parcial_meta")   # T-0038: pedidos de envio da parcial
     fila = edicoes.Fila(cfg.dados)                    # T-0021: edições da web, só acréscimo
     pedidos_rodada = dados_robo.PedidosRodada(cfg.dados)   # T-0043: pedido de rodada do robô pelo admin
+    fila_loja_coleta = dados_robo.FilaLojaColeta(cfg.dados)   # T-0040: fila de troca de loja de coleta (só admin)
     vis = visitas.Visitas(cfg.dados, cfg.visitas_token, recados.Leitor(cfg.recados_token))   # T-0045: visitas da Máxima no Render (ADR 0004); T-0066: lê o recado de retomada
     try:
         vis.retencao()
@@ -210,6 +211,7 @@ def criar_app() -> FastAPI:
             # o item da lateral marcado: o farol, o painel ou, na conta, "usuarios", "dados_robo" e "senha" (contrato §3)
             ativo = ctx.get("rid") or {"/painel": "painel", "/usuarios": "usuarios", "/senha": "senha",
                                        "/dados-robo": "dados_robo",
+                                       "/cadastros-analista": "cadastros_analista",
                                        "/visitas/atualizar": "visitas_atualizar"}.get(request.url.path)
             # o link "Atualizar" só para quem pode apertar (UX 8): calculado uma vez, para a lateral e para a tela
             pode_vis = u["perfil"] in PODEM_PEDIR and acesso.pode_ver(u, "vc_visitas")
@@ -543,8 +545,14 @@ def criar_app() -> FastAPI:
                 pac = pacotes.mes_do_pacote(rel0 or {})
                 vi["link_mes"] = ({"periodo": "atual", "de": "", "ate": ""} if pac == (fim.year, fim.month)
                                   else {"periodo": "mes", "m": f"{fim.year}-{fim.month:02d}", "de": "", "ate": ""})
+            u_atual = usuario(request)
+            tem_rh_painel = bool(
+                u_atual["perfil"] in PERFIS_RH
+                and (ind.anexo("vc_painel", (((ind.entrada("vc_painel") or {}).get("anexos") or {}).get("rh")) or "")
+                     or ind.anexo("vc_meta", (((ind.entrada("vc_meta") or {}).get("anexos") or {}).get("rh")) or "")))
             return pagina(request, "painel.html", vi=vi, purl=purl,
-                          exportar_url="" if kw.get("so_rrm") else "/painel/exportar?" + ex, **kw)
+                          exportar_url="" if kw.get("so_rrm") else "/painel/exportar?" + ex,
+                          exportar_rh_painel=tem_rh_painel, **kw)
         abas = render.localizar_abas(rel) if rel else []
         paineis = render.localizar_paineis(rel) if rel else []     # T-0022: as outras 9 abas do PC
         if not abas and not paineis:
@@ -622,6 +630,19 @@ def criar_app() -> FastAPI:
             suf = "_SUPERVISOR" if (vi["sup"] and aba in PAINEIS_SUP) else (f"_{uf}" if (uf and not so_bap) else "")
             nome = f"PAINEL_EXECUTIVO_{aba.upper()}_{vi['ano_mes']}{suf}.xlsx"
         return baixar(exportar.xlsx(tabs), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", nome)
+
+    @app.get("/painel/rh.xlsx")
+    async def painel_rh_xlsx(request: Request):
+        """T-0038 Etapa 2 (§10.15.6, RN-GER-001): Exportar para o RH pelo Painel Executivo, só admin e gerente."""
+        u = usuario(request, PERFIS_RH)
+        exige(u, PAINEL_RID)
+        p = (ind.anexo("vc_painel", (((ind.entrada("vc_painel") or {}).get("anexos") or {}).get("rh")) or "")
+             or ind.anexo("vc_meta", (((ind.entrada("vc_meta") or {}).get("anexos") or {}).get("rh")) or ""))
+        if p is None:
+            return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_painel", "rh", "baixar")
+        return baixar(p.read_bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                      f"resultado_rh_executivo_{aaaamm()}_{datetime.now(MANAUS):%Y%m%d_%H%M}.xlsx")
 
     def rel_do(rid):
         rel = ind.farol(rid)
@@ -823,24 +844,41 @@ def criar_app() -> FastAPI:
     def anexos_de(rid):
         return (ind.entrada(rid) or {}).get("anexos") or {}
 
+    PERFIS_PDFS = {
+        "vc_meta": PERFIS_RH,
+        "pl_inadimplencia": cobranca.VE_TABELAS,
+        "vc_planner": tabelas.VE_TABELAS["vc_planner"],
+    }
+
+    def pode_pdfs(rid: str, perfil: str) -> bool:
+        return rid in PERFIS_PDFS and perfil in PERFIS_PDFS[rid]
+
     def meta_ctx(request, rid, perfil):
-        """T-0038: o que o rodapé do Farol de Metas mostra a admin e gerente (o corte é no servidor)."""
-        if rid != "vc_meta" or perfil not in PERFIS_RH:
-            return {}
+        """T-0038 (Etapas 1 e 2): rodapé de PDFs por pessoa (vc_meta, pl_inadimplencia, vc_planner)
+        e envio parcial no Farol de Metas (o corte de perfil é no servidor)."""
         an = anexos_de(rid)
         pdfs = an.get("pdfs")
-        return dict(barra_meta=True, enviar_parcial="envio" in an, tem_pdfs=bool(pdfs), envio_n=len((pdfs or {}).get("itens", [])), envio_rotulo=(pdfs or {}).get("rotulo", ""),
-                    envio_pendente=bool(pedido_pendente(mes_do_farol())))
+        if rid == "vc_meta":
+            if perfil not in PERFIS_RH:
+                return {}
+            return dict(barra_meta=True, enviar_parcial="envio" in an, tem_pdfs=bool(pdfs),
+                        envio_n=len((pdfs or {}).get("itens", [])), envio_rotulo=(pdfs or {}).get("rotulo", ""),
+                        envio_pendente=bool(pedido_pendente(mes_do_farol())))
+        if pode_pdfs(rid, perfil) and pdfs:
+            return dict(tem_pdfs=True)
+        return {}
 
     @app.post("/farol/vc_meta/envio")
     async def enviar_parcial(request: Request):
-        """§10.15.2: grava o pedido de envio da parcial (um e-mail com o PDF de cada pessoa); quem envia é o robô no PC.
+        """§10.15.2 e ADR 0007: tenta adaptador HTTP opcional se configurado por env var;
+        sem configuração ou em falha HTTP/rede, grava na fila `/api/envios` do robô no PC.
         Pedido do mesmo mês ainda sem confirmação do robô = 409."""
         u = usuario(request, PERFIS_RH)
         exige(u, "vc_meta")
         await formulario(request)
         mes = mes_do_farol()
-        if "envio" not in anexos_de("vc_meta"):
+        an = anexos_de("vc_meta")
+        if "envio" not in an:
             return JSONResponse({"erro": "sem envio_parcial no lote vigente"}, status_code=409)
         if pedido_pendente(mes):                      # já pedido: o navegador volta à página, que traz o aviso; o robô/JSON recebe 409
             if request.headers.get("accept", "").startswith("application/json"):
@@ -848,53 +886,76 @@ def criar_app() -> FastAPI:
             ref = urlparse(request.headers.get("referer") or "")
             ok = ref.netloc in ("", request.url.netloc) and ref.path.startswith("/farol/vc_meta") and not ref.path.startswith("//")
             return RedirectResponse(ref.path if ok else "/farol/vc_meta", status_code=303)   # nunca para fora do site
+        rotulo_env = ((an.get("pdfs") or {}).get("rotulo") or "")
+        enviado_http = False
+        if email_http.configurado():
+            enviado_http, _det = await run_in_threadpool(
+                email_http.enviar_pedido_http, mes, u["login"], rotulo_env)
+        if enviado_http:
+            cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "envio", "http")
+            return RedirectResponse("/farol/vc_meta", status_code=303)
         fila_envios.registrar_item({"id": secrets.token_hex(8), "login": u["login"], "mes": mes,
                                     "quando": datetime.now(MANAUS).isoformat(timespec="seconds")})
         cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "envio", "pedir")
         return RedirectResponse("/farol/vc_meta", status_code=303)
 
-    def pdfs_de(u):
-        exige(u, "vc_meta")
-        return ind.pdfs("vc_meta")
+    def pdfs_de(u, rid: str):
+        if rid not in PERFIS_PDFS:
+            return None
+        if u["perfil"] not in PERFIS_PDFS[rid]:
+            raise PermissionError
+        exige(u, rid)
+        return ind.pdfs(rid)
 
     def aaaamm() -> str:
         return mes_do_farol().replace("-", "")
 
-    @app.get("/farol/vc_meta/pdfs", response_class=HTMLResponse)
-    async def pdfs_pagina(request: Request):
-        u = usuario(request, PERFIS_RH)
-        d = pdfs_de(u)
+    @app.get("/farol/{rid}/pdfs", response_class=HTMLResponse)
+    async def pdfs_pagina(request: Request, rid: str):
+        if rid not in PERFIS_PDFS:
+            return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
+        u = usuario(request, PERFIS_PDFS[rid])
+        d = pdfs_de(u, rid)
         if not d:
             return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
-        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "pdfs", "ver")
-        an = anexos_de("vc_meta")
-        return pagina(request, "pdfs.html", farol_nome=render.FAROIS["vc_meta"][0], rid="vc_meta",
+        cobranca.registrar_acesso(cfg.dados, u["login"], rid, "pdfs", "ver")
+        an = anexos_de(rid)
+        pode_env = rid == "vc_meta" and u["perfil"] in PERFIS_RH and "envio" in an
+        return pagina(request, "pdfs.html", farol_nome=render.FAROIS[rid][0], rid=rid,
                       itens=[{"id": i["id"], "rotulo": i["rotulo"], "kb": max(1, round(i["bytes"] / 1024))} for i in (d or {}).get("itens", [])],
-                      rotulo=(d or {}).get("rotulo", ""), envio_texto=texto_envio(an.get("envio")),
-                      envio_pendente=bool(pedido_pendente(mes_do_farol())), envio_n=len(d["itens"]), pode_enviar="envio" in an)
+                      rotulo=(d or {}).get("rotulo", ""),
+                      envio_texto=texto_envio(an.get("envio")) if rid == "vc_meta" else "",
+                      envio_pendente=bool(pedido_pendente(mes_do_farol())) if rid == "vc_meta" else False,
+                      envio_n=len(d["itens"]), pode_enviar=pode_env)
 
-    @app.get("/farol/vc_meta/pdfs.zip")
-    async def pdfs_zip(request: Request):
-        u = usuario(request, PERFIS_RH)
-        d = pdfs_de(u)
+    @app.get("/farol/{rid}/pdfs.zip")
+    async def pdfs_zip(request: Request, rid: str):
+        if rid not in PERFIS_PDFS:
+            return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
+        u = usuario(request, PERFIS_PDFS[rid])
+        d = pdfs_de(u, rid)
         if not d:
             return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
+        pref = {"vc_meta": "parcial", "pl_inadimplencia": "inadimplencia", "vc_planner": "rota"}[rid]
         b = io.BytesIO()
         with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:
             for i in d["itens"]:
-                z.writestr(f"parcial_{aaaamm()}_{i['id']}.pdf", i["arquivo"].read_bytes())
-        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "pdfs", "zip")
-        return baixar(b.getvalue(), "application/zip", f"parciais_{aaaamm()}_{datetime.now(MANAUS):%Y%m%d_%H%M}.zip")
+                z.writestr(f"{pref}_{aaaamm()}_{i['id']}.pdf", i["arquivo"].read_bytes())
+        cobranca.registrar_acesso(cfg.dados, u["login"], rid, "pdfs", "zip")
+        return baixar(b.getvalue(), "application/zip", f"{pref}s_{aaaamm()}_{datetime.now(MANAUS):%Y%m%d_%H%M}.zip")
 
-    @app.get("/farol/vc_meta/pdfs/{pid}.pdf")
-    async def pdf_pessoa(request: Request, pid: str):
-        u = usuario(request, PERFIS_RH)
-        d = pdfs_de(u)
+    @app.get("/farol/{rid}/pdfs/{pid}.pdf")
+    async def pdf_pessoa(request: Request, rid: str, pid: str):
+        if rid not in PERFIS_PDFS:
+            return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
+        u = usuario(request, PERFIS_PDFS[rid])
+        d = pdfs_de(u, rid)
         it = next((i for i in (d or {}).get("itens", []) if i["id"] == pid), None)
         if not it:
             return JSONResponse({"erro": "arquivo indisponível"}, status_code=404)
-        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_meta", "pdfs", f"baixar {pid}")
-        return baixar(it["arquivo"].read_bytes(), "application/pdf", f"parcial_{aaaamm()}_{pid}.pdf")
+        pref = {"vc_meta": "parcial", "pl_inadimplencia": "inadimplencia", "vc_planner": "rota"}[rid]
+        cobranca.registrar_acesso(cfg.dados, u["login"], rid, "pdfs", f"baixar {pid}")
+        return baixar(it["arquivo"].read_bytes(), "application/pdf", f"{pref}_{aaaamm()}_{pid}.pdf")
 
     @app.get("/farol/vc_meta/rh.xlsx")
     async def rh_xlsx(request: Request):
@@ -1317,14 +1378,18 @@ def criar_app() -> FastAPI:
         request.session["parametros_msg"] = f"Seção '{ctx['secao']['rotulo']}' enviada: aguardando o robô gravar no PC."
         return RedirectResponse(f"/farol/vc_champions/parametros?secao={secao_id}", status_code=303)
 
-    # ------------------------------------------------------------ T-0043: Página Dados e robô
+    # ------------------------------------------------------------ T-0043 / T-0040: Página Dados e robô + Loja de coleta
     @app.get("/dados-robo", response_class=HTMLResponse)
     async def dados_robo_get(request: Request):
         u = usuario(request, dados_robo.PERFIS)
         cobranca.registrar_acesso(cfg.dados, u["login"], "dados_robo", "-", "ver")
         flash = request.session.pop("dados_robo_msg", None) or {}
         d = dados_robo.montar_tela(ind, vis, pedidos_rodada.atual(), VERSAO)
-        return pagina(request, "dados_robo.html", d=d, admin=u["perfil"] == "admin",
+        eh_admin = u["perfil"] == "admin"
+        return pagina(request, "dados_robo.html", d=d, admin=eh_admin,
+                      lojas_coleta=dados_robo.LOJAS_COLETA if eh_admin else (),
+                      loja_pendente=fila_loja_coleta.pendente() if eh_admin else None,
+                      loja_hist=fila_loja_coleta.historico() if eh_admin else [],
                       msg=flash.get("msg", ""), erro=flash.get("erro", ""))
 
     @app.post("/dados-robo/pedir")
@@ -1336,6 +1401,23 @@ def criar_app() -> FastAPI:
         request.session["dados_robo_msg"] = {
             "msg": "Rodada do robô solicitada: será atendida na próxima volta (até 30 min)." if criado
             else "Já existe um pedido de rodada pendente aguardando o robô."
+        }
+        return RedirectResponse("/dados-robo", status_code=303)
+
+    @app.post("/dados-robo/loja-coleta")
+    async def dados_robo_loja_coleta(request: Request):
+        """T-0040 (§10.16): enfileira troca de loja de coleta (somente admin)."""
+        u = usuario(request, ("admin",))
+        form = await formulario(request)
+        loja = str(form.get("loja") or "").strip()
+        motivo = str(form.get("motivo") or "").strip()
+        reg, erro_msg = fila_loja_coleta.pedir(u["login"], loja, motivo)
+        if erro_msg:
+            request.session["dados_robo_msg"] = {"erro": erro_msg}
+            return RedirectResponse("/dados-robo", status_code=303)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "dados_robo", "loja_coleta", "pedir")
+        request.session["dados_robo_msg"] = {
+            "msg": f"Troca de loja de coleta para {reg['loja']} enviada: aguardando o robô no PC."
         }
         return RedirectResponse("/dados-robo", status_code=303)
 
@@ -1358,6 +1440,45 @@ def criar_app() -> FastAPI:
         except ValueError:
             return JSONResponse({"erro": "JSON inválido"}, status_code=400)
         return pedidos_rodada.confirmar(str(pid or ""))
+
+    @app.get("/api/robo/loja-coleta")
+    async def api_robo_loja_coleta(request: Request):
+        negado = sem_token(request)
+        if negado:
+            return negado
+        bruto = request.query_params.get("desde", "0")
+        if not (bruto.isascii() and bruto.isdigit()) or len(bruto) > 15:
+            return JSONResponse({"erro": "desde precisa ser inteiro >= 0"}, status_code=400)
+        return fila_loja_coleta.ler(int(bruto))
+
+    @app.post("/api/robo/loja-coleta/confirmar")
+    async def api_robo_loja_coleta_confirmar(request: Request):
+        negado = sem_token(request)
+        if negado:
+            return negado
+        try:
+            corpo = json.loads((await request.body())[:65536])
+        except ValueError:
+            return JSONResponse({"erro": "JSON inválido"}, status_code=400)
+        if not isinstance(corpo, dict):
+            return JSONResponse({"erro": "corpo precisa ser objeto JSON"}, status_code=400)
+        try:
+            return fila_loja_coleta.confirmar(corpo.get("epoca"), corpo.get("resultados"))
+        except edicoes.ErroEdicao as e:
+            return JSONResponse({"erro": e.msg}, status_code=e.status)
+
+    # ------------------------------------------------------------ T-0041: Cadastros do Analista (somente leitura)
+    @app.get("/cadastros-analista", response_class=HTMLResponse)
+    async def cadastros_analista_get(request: Request, secao: str = ""):
+        """T-0041 (§10.17): leitura das 6 seções de Cadastros do Analista (admin, gerente, diretor, analista)."""
+        u = usuario(request, cadastros_analista.PERFIS)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "cadastros_analista", secao or "planner", "ver")
+        pac = ind.farol(pacotes.RID_CADASTROS)
+        d = cadastros_analista.montar_tela(pac if isinstance(pac, dict) else None, secao)
+        resp = pagina(request, "cadastros_analista.html", d=d, noindex=True)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp
 
     @app.get("/farol/{rid}/linhas", response_class=HTMLResponse)
     @app.get("/farol/{rid}", response_class=HTMLResponse)
@@ -1388,7 +1509,7 @@ def criar_app() -> FastAPI:
                                          and cobranca.ABA_TABELA[c] in tem)
                     or (c == "cobrar" and perfil in cobranca.COBRA)]
         ctx = dict(farol_nome=nome, rid=rid, abas=abas if len(abas) > 1 else [], aba=aba, noindex=aba != "resumo",
-               ufs_off=render.recortes_farol(rel))
+               ufs_off=render.recortes_farol(rel), **meta_ctx(request, rid, perfil))
         if aba == "resumo":
             return pagina(request, "farol.html", tela=render.farol_para_tela(rel, uf[:4] or None, rid), **ctx)
         if "tabelas" not in rel:                        # robô antigo: sem as abas novas

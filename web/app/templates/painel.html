@@ -67,10 +67,11 @@
 {% endfor %}
 </section>
 {% endif %}
-{% if exportar_url %}
-{# T-0039 (regra 12): a única barra de botões da página, fixa no rodapé, ação principal à esquerda #}
+{% if exportar_url or (exportar_rh_painel is defined and exportar_rh_painel) %}
+{# T-0039 / T-0038 Etapa 2 (regra 12): a única barra de botões da página, fixa no rodapé, ação principal à esquerda #}
 <div class="bc3-rodape" role="toolbar" aria-label="Ações da página">
-  <a class="bt-principal bc3-bt" href="{{ exportar_url }}" download>Exportar Excel</a>
+  {% if exportar_url %}<a class="bt-principal bc3-bt" href="{{ exportar_url }}" download>Exportar Excel</a>{% endif %}
+  {% if exportar_rh_painel is defined and exportar_rh_painel %}<a class="bc3-bt" href="/painel/rh.xlsx" title="Excel com a meta RH, para o RH">Exportar para o RH</a>{% endif %}
 </div>
 {% endif %}
 {% endblock %}
