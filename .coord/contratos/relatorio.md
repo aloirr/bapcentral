@@ -2384,9 +2384,70 @@ Acrescentada em 30/11/2026 (T-0038). É um acréscimo compatível: três chaves 
    - `test_enviar_parcial_depende_da_chave_envio_parcial` (sem a chave: botão escondido e 409; sem `pdfs_pessoas`: botão presente e o texto "para cada colaborador com e-mail cadastrado");
    - a validação: `%PDF`, `PK`, tetos, `id` `pNN` e rótulo sem documento.
 
-#### 10.15.6 Etapa 2 (depois)
+#### 10.15.6 Etapa 2: PDFs sanitizados de Inadimplência e Rota, Exportar RH no Painel Executivo e adaptador HTTP opcional (T-0038 Etapa 2, ADR 0007)
 
-O Exportar para o RH do Painel Executivo (`rn.exportar_rh_executivo`) e o PDF de cada pessoa da Inadimplência e da Rota da semana ficam para a etapa 2, com contrato próprio. O plano está no `docs/desenho/T-0038.md`, §6.
+Acrescentada em 06/12/2026 (T-0038 Etapa 2). **Acréscimo compatível: `versao_contrato` continua 1 e `bap_dados.VERSAO` fica em 27.**
+
+1. **Exportar para o RH (`rh_export`) a partir do Painel Executivo:**
+   - Reaproveita o mesmo anexo `rh_export` do `vc_meta` (ou anexo próprio `rh_export` no `vc_painel`, com o mesmo formato `{"rotulo", "xlsx"}` do §10.15.4 e assinatura `PK\x03\x04`).
+   - Rota dedicada `GET /painel/rh.xlsx` (ou atalho na barra fixa do rodapé do Painel Executivo apontando para `/painel/rh.xlsx`, com fallback para o anexo de `vc_meta` quando o `vc_painel` não trouxer o próprio): **mesma trava RN-GER-001 — somente `admin` e `gerente` (`403` para `analista`, `diretor`, `vendas`, `pos_venda`, `pre_venda`, `trade` e farol liberado)**.
+   - Cabeçalhos obrigatórios: `Cache-Control: no-store`, `X-Robots-Tag: noindex`.
+2. **Anexo `pdfs_pessoas` sanitizado em `pl_inadimplencia` (Inadimplência) e `vc_planner` (Rota da semana):**
+   - Usa exatamente a mesma forma e tetos do §10.15.1 (`{"rotulo": str, "itens": [{"id": "pNN", "rotulo": str, "pdf": base64}]}`), validando `%PDF`, `id` `^p\d{2}$` e rótulo livre de documento/e-mail/telefone (`RN-GER-011`). Inválido = descarta somente o anexo e aceita o farol.
+   - **Inadimplência (`pl_inadimplencia`):** gerado no PC por `email_inadimplencia.preparar(..., para_web=True)` (ou `preparar_para_web`), removendo completamente a coluna **`TELEFONE`** das tabelas e do resumo (RN-GER-011, RN-GER-017). Perfis autorizados ao download (`/farol/pl_inadimplencia/pdfs`, `/farol/pl_inadimplencia/pdfs/{id}.pdf`, `/farol/pl_inadimplencia/pdfs.zip`): os mesmos de `cobranca.VE_TABELAS` (`admin`, `gerente`, `analista`, `pos_venda`); demais perfis recebem `403`.
+   - **Rota da semana (`vc_planner`):** gerado no PC por `email_rota.preparar(..., para_web=True)` (ou `preparar_para_web`), removendo completamente **`TELEFONE` (`CONTATO (TELEFONE)`), `ENDEREÇO`, `Nº` (`NÚMERO`) e links do Google Maps** (`docs/desenho/T-0038.md` §6, P1 A). Perfis autorizados ao download (`/farol/vc_planner/pdfs`, `/farol/vc_planner/pdfs/{id}.pdf`, `/farol/vc_planner/pdfs.zip`): os mesmos de `tabelas.VE_TABELAS["vc_planner"]` (`admin`, `gerente`, `analista`, `vendas`); demais perfis recebem `403`.
+3. **Entrega opcional via provedor HTTP externo (ADR 0007):**
+   - Ativada **somente** quando as variáveis `BAP_EMAIL_API_URL` (HTTPS), `BAP_EMAIL_API_KEY` e `BAP_EMAIL_REMETENTE` estiverem preenchidas no ambiente.
+   - Sem elas (ou diante de erro HTTP/rede no provedor), o pedido cai automaticamente na fila `/api/envios` do robô (Outlook no PC).
+   - Nunca abre conexão SMTP nem chama Microsoft Graph (regra 9); nunca grava e-mail em log, HTML, índice ou fixture (regra 6).
+
+### 10.16 Troca de loja de coleta pela web (T-0040)
+
+Acrescentada em 06/12/2026 (T-0040). **Acréscimo compatível: `versao_contrato` continua 1.**
+
+1. **Quem usa:** exclusivamente `admin` na tela `/dados-robo` (seção "Loja de coleta" e barra fixa de rodapé). Qualquer outro perfil recebe `403` no `POST /dados-robo/loja-coleta` e não vê o formulário.
+2. **Pedido da web (`POST /dados-robo/loja-coleta`):**
+   - Valida a loja escolhida contra lista branca (ex.: `MANAUS`, `BOA VISTA`, `BELÉM`, `SANTARÉM`, `SÃO LUÍS`, `CUIABÁ`, ou código/loja configurada, sanitizado sem caracteres de controle nem PII) e opcionalmente `motivo` curto (até 120 caracteres, sem PII pela RN-GER-011).
+   - Grava registro em fila só de acréscimo (`<BAP_WEB_DADOS>/edicoes/LOJA_COLETA_WEB.jsonl`) com `id`, `seq`, `login`, `quando` (Manaus UTC−4), `loja`, `motivo`, `status: "pendente"`.
+3. **API do robô (`Authorization: Bearer <BAP_WEB_TOKEN>`, isenta de fuso em `ISENTAS_FUSO`):**
+   - `GET /api/robo/loja-coleta?desde=<seq>` → `{"epoca", "linhas": [...], "ate_seq", "mais"}`
+   - `POST /api/robo/loja-coleta/confirmar` → `{"epoca", "resultados": [{"seq", "status": "aplicada" | "erro", "motivo"?, "loja_anterior"?}]}`
+4. **Gravação no PC (`modulo-robo`):**
+   - Antes de alterar o arquivo de configuração local de coleta no PC, cria cópia diária byte a byte em `RELATORIOS/_EDICOES_WEB/ANTES/<AAAA-MM-DD>_<arquivo>` (se falhar em disco, não grava e mantém pendente).
+   - Aplica de forma idempotente pelo `id`, registra em `APLICADAS_WEB_<maquina>.jsonl` (incluindo `antes`) e confirma na API sem PII no log.
+
+### 10.17 Cadastros do Analista na web — leitura e edição (T-0041 e T-0042, ADR 0005)
+
+Acrescentada em 06/12/2026 (T-0041 e T-0042). **Acréscimo compatível: `versao_contrato` continua 1 e `bap_dados.VERSAO` fica em 27.**
+
+1. **Escopo (6 seções):**
+   - `planner`: calendário, feriados e parâmetros do Planner;
+   - `metas_rv`: parâmetros de Metas e Remuneração Variável (sem PII nem valores individuais de folha);
+   - `kits`: regras e composição de Kits/Campanhas de itens;
+   - `meta_saldo`: parâmetros de Meta de saldo/estoque;
+   - `transportadoras`: tabela de transportadoras, UFs/cidades atendidas, percentuais e frete mínimo (`transportadoras_config.json`, sem telefone/CPF/CNPJ/e-mail);
+   - `rotina_ddr`: parâmetros de cadência e regras operacionais da rotina DDR.
+2. **Pacote (`cadastros_analista`):**
+   - Enviado pelo robô como farol auxiliar `cadastros_analista` (fora dos faróis de vendas; aceito em `pacotes.ACEITOS`) ou bloco opcional estruturado com `alterado_em`, `alterado_por` e `secoes: [{"secao", "rotulo", "arquivo", "sha", "itens" | "valor", "resumo"}]`.
+   - Passa por sanitização anti-PII (`RN-GER-011`) tanto no robô quanto na web: nenhum CPF/CNPJ, telefone ou e-mail entra no pacote ou na tela.
+   - `sha` = 16 dígitos hexadecimais do SHA-256 de `json.dumps(valor, sort_keys=True, ensure_ascii=False)` (mesma garantia de concorrência da ADR 0005).
+3. **Perfis e rotas na web (`/cadastros-analista`):**
+   - **Leitura (`T-0041`, `GET /cadastros-analista`):** `admin`, `gerente`, `diretor` e `analista`. Perfis `vendas`, `pos_venda`, `pre_venda` e `trade` recebem `403`.
+   - **Edição (`T-0042`, `POST /cadastros-analista/{secao}`):** exclusivamente `admin` (`403` para `gerente`, `diretor`, `analista` e demais perfis).
+   - Interface segue a Regra 12 (MENOS É MAIS, 6 abas na largura útil, barra única de botões juntos no rodapé fixo `.bc3-rodape`).
+4. **Fila segura ADR 0005 e gravação em 7 passos pelo robô:**
+   - Cada edição valida tamanho (até 64 KB), JSON estruturado e ausência de PII (`RN-GER-011`), e entra na fila só de acréscimo `<BAP_WEB_DADOS>/edicoes/CADASTROS_ANALISTA_WEB.jsonl` contendo `id`, `seq`, `secao`, `sha_base`, `antes`, `depois`, `login`, `quando`.
+   - API do robô (`Authorization: Bearer <BAP_WEB_TOKEN>`, isenta de fuso em `ISENTAS_FUSO`):
+     - `GET /api/robo/cadastros-analista?desde=<seq>`
+     - `POST /api/robo/cadastros-analista/confirmar`
+   - **7 passos no robô (`bap_automation.py`):**
+     1. confere idempotência pelo `id` e seção na lista branca;
+     2. lê o arquivo atual no PC e confere que o `sha` atual ainda bate com `sha_base` (conflito = recusa sem sobrescrever);
+     3. valida schema/regras da seção e ausência de PII;
+     4. cria cópia de segurança diária byte a byte em `RELATORIOS/_EDICOES_WEB/ANTES/<AAAA-MM-DD>_<arquivo>` (falha de disco = aborta sem gravar);
+     5. grava o arquivo atualizado de forma atômica (arquivo temporário na mesma pasta + `os.replace`);
+     6. registra o `antes` e o resultado no diário só de acréscimo `RELATORIOS/_EDICOES_WEB/APLICADAS_WEB_<maquina>.jsonl`;
+     7. confirma o resultado em `POST /api/robo/cadastros-analista/confirmar` (logs somente com contagens e nome da seção, zero PII).
 
 ## 11. Parte ação: os callables e a web v1
 
