@@ -1,13 +1,13 @@
 # 05 — Roadmap
 
-## Plano até o fim (revisto em 30/11/2026; atualizado em 04/12/2026)
-> Revisão RM1 (Alexandre, 30/11/2026, ~15h10: "RM1 sim"). Desde 30/11 a prioridade do time é o ERP e o FDV; a BAP Central só avança quando o Alexandre pedir. Por isso as previsões do quadro foram revistas e os marcos em aberto abaixo seguem **em risco**, sem data nova até priorização.
+## Plano até o fim (atualizado em 06/12/2026, 15h45 Manaus)
+> Consolidação pela Diretriz Executiva do Alexandre (06/12/2026): papel `po` encerrado (`#325`), backlog web 100% entregue até a **web `0.26.0`** (`094eb9c`), modernização Tkinter do PC (`T-0068` PC / `T-0047` PC) e escrita automática dos cadastros do Analista (`T-0042`) descartadas.
 
-**Em produção:** web **0.22.0** no Render (T-0069, filtro de tempo, série pseudonimizada e histórico de 13 meses no Painel Executivo; `#293`, `327ba84`). No `main` (`9b28673`): também **T-0048** (`#296`, `#298`) e **CAT-SIM** (`#299`, `#300`).
+**No `main` / produção (Render autoDeploy):** web **0.26.0** (`094eb9c`, PRs `#306`–`#325`), reunindo toda a linha de faróis, Painel Executivo, Dados e robô, Cadastros do Analista (leitura), Troca de loja de coleta, Exportar RH / PDFs da Etapa 2 e fonte única RN-GER-011 / RN-VIS-007.
 
 **Decisão do Alexandre, 30/11/2026 (literal):** "esqueça atualizar do pc. nao vai mais ter essa opção."
 
-### Entregues no `main` após a revisão RM1 (30/11 a 04/12)
+### Entregues no `main` (30/11 a 06/12/2026)
 - **T-0037** (web `0.15.0`, `#205` e `#169`, 30/11): Farol de Fretes no site com edição "Notas com frete".
 - **T-0038 Etapa 1** (web `0.17.1`, `#242`, `#246`, `#247`, `#248`, `#250`, 30/11): Farol de Metas no site com Enviar parcial (modo só Outlook no robô), PDF por pessoa e Exportar para o RH.
 - **T-0062** (web `0.18.0`, `#255`, 30/11): Pedidos, Visita e Entregas no site com Enviar parcial e Gerar PDF.
@@ -19,24 +19,22 @@
 - **T-0069** (web `0.22.0`, `#282`, `#288`, `#290`–`#294`, 02–03/12): filtro de tempo no Painel Executivo, série diária pseudonimizada e histórico de 13 meses (RN-GER-021, ADR 0006).
 - **T-0048** (`#296`, `#298`, 03/12): desconto comercial total do Diretor com 1 casa a partir do número cheio (`15,0%` → `15,1%`, `"D1 sim"`).
 - **CAT-SIM** (`#299`, `#300`, 03–04/12): exportação e envio do histórico de compras por CNPJ para o BAP Catálogo (sem preço e sem estoque; aguarda configurar `BAP_CATALOGO_HISTORICO_URL` e `BAP_CATALOGO_CHAVE_INTERNA` no PC do robô).
+- **T-0068 (web)** (web `0.23.0`, `#306`, 04/12): padronização completa de todas as telas e menus da BAP Central web no padrão ERP/FDV preservando cores e fonte Inter da BAP AUTOPARTS.
+- **T-0071** (web `0.24.0`, `#308`, `#309`, 04/12): faixa verde limpa em grade CSS, teto rígido de 5 gráficos nos Resumos (`Dia · Semana · Mês`) e remoção da trava de pausa `DADO_PESSOAL` em Visitas.
+- **T-0025 + T-0043** (web `0.25.0`, `#311`–`#317`, 06/12): Farol DDR, Campanhas BAP (com `TOTAL A PAGAR` restrito), Expositores, Parâmetros das campanhas pela web e página `Dados e robô` (`/dados-robo`).
+- **T-0038 Etapa 2 + T-0040 + T-0041 + T-0049 + ADR 0007** (web `0.26.0`, `#318`, `#320`–`#325`, 06/12): Exportar RH do Painel Executivo e PDFs sanitizados de Inadimplência/Rota (sem TELEFONE/PII/Maps), troca de loja de coleta pela web (só admin, gravada pelo robô), Cadastros do Analista em leitura pela web, fonte única RN-GER-011 / RN-VIS-007, envio de e-mail por provedor externo (`ADR 0007`) e governança sem `po` (`#325`).
 
 ### Marcos em aberto
 | Marco | Conteúdo | Previsão | Dependência |
 |---|---|---|---|
-| T-0038 Etapa 2 | Exportar para o RH do Painel Executivo e PDF por pessoa de Inadimplência e Rota (`docs/desenho/T-0038.md` §6) | em risco: sem data nova **[estimativa do gerente]** | decisão de retomar |
-| T-0060 (lote 2) | Revalidação dos números D1 a D16 (`#253` rascunho; 26 passando + 21 xfail confirmados sobre `9b28673`) | em risco: sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar + simulação antes/depois (regra 10) |
-| T-0025 | Farol DDR, Campanhas e Expositores na web; parâmetros de campanhas pela web | em risco: sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar |
-| T-0040 | Trocar a loja de coleta pela web (só admin) | em risco: sem data nova **[estimativa do gerente, 30/11]** | T-0025 |
-| T-0041 e T-0042 | Cadastros do Analista: leitura, depois edição pela web | em risco: sem data nova **[estimativa do gerente, 30/11]** | "autorizo" do Alexandre por config |
-| T-0043 | Página "Dados e robô" | em risco: sem data nova **[estimativa do gerente, 30/11]** | decisão de retomar |
-| T-0049 | Uma fonte só para a regra do dado pessoal (RN-GER-011) | em risco: sem data nova **[estimativa do gerente, 30/11]** | T-0043 |
-| T-0044 | Desligar o PC farol a farol | a partir de 19/12 **[estimativa do gerente, 30/11]** | cada farol 2 semanas igual no site; "ok" do Alexandre |
+| T-0044 | Desligar o PC (Tkinter) farol a farol | a partir de 19/12 | cada farol 2 semanas igual no site; "ok" do Alexandre |
+| T-0060 (lote 2) | Revalidação opcional de números D1 a D16 (sob demanda) | sob demanda | decisão explícita do Alexandre + simulação antes/depois (regra 10) |
 
 **Fim do projeto:** cada farol igual no site por 2 semanas e o PC desligado (T-0044).
 
 **Pré-requisitos da produção real:** o robô publicando o pacote diário no Render, a conferência número a número de cada farol contra o PC, e o "ok" do Alexandre antes de desligar cada farol no PC.
 
-**Fora do plano (backlog):** [docs/backlog.md](../backlog.md), sem data até o Alexandre priorizar.
+**Backlog:** [docs/backlog.md](../backlog.md) (zerado em 06/12/2026).
 
 ## Histórico: fases do plano original (20/11/2026)
 
