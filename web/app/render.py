@@ -358,7 +358,14 @@ FAROIS = {  # rid -> (nome no PC, perfis que veem)
     "vc_markup": ("Farol de Markup", LEITURA_GERAL + ("diretor",)),
     "vc_preco": ("Farol de Preço", LEITURA_GERAL + ("diretor",)),
     "an_divergencias": ("Divergências de clientes Planner × Protheus", LEITURA_GERAL + ("diretor",)),
+    # T-0025 v2 (contrato §10.10.1): Farol DDR (3 áreas), Campanhas BAP e Expositores; o diretor vê só o Resumo (RN-GER-014)
+    "farol_pv": ("Farol DDR · Pré-venda", LEITURA_GERAL + ("diretor", "pre_venda")),
+    "farol_vc": ("Farol DDR · Vendas", LEITURA_GERAL + ("diretor", "vendas")),
+    "farol_pl": ("Farol DDR · Pós-venda", LEITURA_GERAL + ("diretor", "pos_venda")),
+    "vc_champions": ("Campanhas BAP", LEITURA_GERAL + ("diretor", "vendas")),
+    "tm_expositores": ("Farol de Expositores", LEITURA_GERAL + ("diretor",)),
 }
+PERFIS_DADOS_ROBO = ("admin", "gerente", "diretor")     # T-0043: quem vê a página Dados e robô
 VEEM_PAINEL = LEITURA_GERAL + ("diretor",)      # T-0036 (P1 = A, RD-0003): o analista vê como o gerente. Quem vê o Painel Executivo: a `/`, a lateral e a rota usam esta tupla só
 TONS = ("ok", "atencao", "alerta", "info")
 LOTE2 = ("pv_indicadores", "vc_base", "vc_planner", "pl_giro", "pl_frw")    # T-0024: faróis de abas livres
@@ -367,7 +374,10 @@ NOME_MENU = {"pv_indicadores": "Indicadores", "vc_base": "Clientes", "vc_planner
              "pl_giro": "Giro de produtos", "pl_frw": "Estoque FRW",
              # T-0036 (revisão de UX, 7): na lateral o nome é curto; o completo fica na faixa
              "vc_saldo": "Saldo", "vc_markup": "Markup", "vc_preco": "Preço", "an_divergencias": "Divergências",
-             "pl_garantias": "Garantias", "pl_devolucoes": "Devoluções", "pl_ncc": "NCC"}
+             "pl_garantias": "Garantias", "pl_devolucoes": "Devoluções", "pl_ncc": "NCC",
+             # T-0025 v2 (contrato §10.10.1): nomes curtos na lateral
+             "farol_pv": "Farol DDR", "farol_vc": "Farol DDR", "farol_pl": "Farol DDR",
+             "vc_champions": "Campanhas BAP", "tm_expositores": "Expositores"}
 AVISO_UF = "Os outros cartões, o resumo e os gráficos: só na BAP inteira."   # T-0033 (RD-0034): um aviso só
 SEM_DADO_UF = "Sem números de {uf} neste pacote."
 INDISPONIVEL = "ainda não disponível na web"
@@ -382,11 +392,11 @@ def nome_curto(rid: str) -> str:
     return NOME_MENU.get(rid) or FAROIS[rid][0].removeprefix("Farol de ")
 
 
-GRUPOS_MENU = (("Pré-venda", ("pv_pedidos", "pv_indicadores")),
-               ("Pós-venda", ("pl_entregas", "pl_inadimplencia", "pl_garantias", "pl_devolucoes", "pl_ncc", "pl_frw", "pl_fretes")),
-               ("Vendas", ("vc_visitas", "vc_meta", "vc_base", "vc_planner", "pl_giro")),   # T-0024: lote 2 no menu
+GRUPOS_MENU = (("Pré-venda", ("pv_pedidos", "pv_indicadores", "farol_pv")),
+               ("Pós-venda", ("pl_entregas", "pl_inadimplencia", "pl_garantias", "pl_devolucoes", "pl_ncc", "pl_frw", "pl_fretes", "farol_pl")),
+               ("Vendas", ("vc_visitas", "vc_meta", "vc_base", "vc_planner", "pl_giro", "vc_champions", "farol_vc")),
                ("Analista Comercial", RIDS_ANALISTA),
-               # T-0036 (contrato §10.10.1): o grupo do trade; aparece quando o Farol de Expositores entrar (T-0025 v2)
+               # T-0025 v2 (contrato §10.10.1): Farol de Expositores no grupo Trade
                ("Trade", ("tm_expositores",)))
 # T-0036 (revisão UX): o grupo do próprio perfil abre a barra; os outros perfis seguem a ordem de GRUPOS_MENU
 GRUPO_DO_PERFIL = {"analista": "Analista Comercial", "trade": "Trade"}
@@ -423,6 +433,8 @@ def menu_lateral(perfil: str, no_pacote: dict, ativo: str | None, painel: bool =
             itens.sort(key=lambda i: chave_ptbr(i["nome"]))
             grupos.append({"nome": nome, "itens": itens})
     conta = [{"href": "/senha", "nome": "Trocar senha", "ativo": ativo == "senha"}]
+    if perfil in PERFIS_DADOS_ROBO:
+        conta.append({"href": "/dados-robo", "nome": "Dados e robô", "ativo": ativo == "dados_robo"})
     if admin:
         conta.append({"href": "/usuarios", "nome": "Usuários", "ativo": ativo == "usuarios"})
     conta.sort(key=lambda i: chave_ptbr(i["nome"]))
@@ -459,6 +471,13 @@ def trilha_da_pagina(nav: list[dict], caminho: str, rid: str | None = None, titu
             trilha.append({"rotulo": g["nome"], "href": href_g})
         trilha.append({"rotulo": "Usuários", "href": ""})
         return trilha
+    if caminho == "/dados-robo":
+        g = _grupo_por_href("/dados-robo")
+        href_g = _href_grupo(g, evitar="/dados-robo")
+        if g and href_g:
+            trilha.append({"rotulo": g["nome"], "href": href_g})
+        trilha.append({"rotulo": "Dados e robô", "href": ""})
+        return trilha
     if caminho == "/senha":
         g = _grupo_por_href("/senha")
         href_g = _href_grupo(g, evitar="/senha")
@@ -488,6 +507,8 @@ def trilha_da_pagina(nav: list[dict], caminho: str, rid: str | None = None, titu
                 sub = "Parcial"
             elif caminho.endswith("/pdfs"):
                 sub = "PDF de cada pessoa"
+            elif caminho.endswith("/parametros"):
+                sub = "Parâmetros"
             elif caminho.endswith("/editar"):
                 sub = titulo_atual or "Editar"
             else:
@@ -598,14 +619,19 @@ def _kpi(k) -> dict | None:
         if isinstance(ln, (list, tuple)) and len(ln) >= 2:
             linhas.append({"rot": str(ln[0]), "valor": str(ln[1]),
                            "tom": _tom(ln[2] if len(ln) > 2 else "")})
-    return {"rot": str(k.get("rotulo", "")), "valor": str(k.get("valor", "—")),
-            "cor": _tom(k.get("cor")), "detalhe": str(k.get("detalhe") or ""), "linhas": linhas,
-            "estados": _mini(k.get("estados"))}
+    out = {"rot": str(k.get("rotulo", "")), "valor": str(k.get("valor", "—")),
+           "cor": _tom(k.get("cor")), "detalhe": str(k.get("detalhe") or ""), "linhas": linhas,
+           "estados": _mini(k.get("estados"))}
+    if isinstance(k.get("coluna"), str) and k["coluna"]:
+        out["coluna"] = k["coluna"]
+    return out
 
 
-def kpis_para_tela(kpis) -> list[dict]:
-    """Os cartões prontos do PC (`kpis` ou `kpis_padrao` da aba) já na forma da tela."""
-    return [k for k in map(_kpi, _lista(kpis)) if k and not cartao_vazio(k)]
+def kpis_para_tela(kpis, restritas: frozenset[str] = frozenset()) -> list[dict]:
+    """Os cartões prontos do PC (`kpis` ou `kpis_padrao` da aba) já na forma da tela.
+    T-0025 (§10.9.4): cartões com `coluna` em `restritas` saem antes do HTML."""
+    return [k for k in map(_kpi, _lista(kpis))
+            if k and not cartao_vazio(k) and not (restritas and k.get("coluna") in restritas)]
 
 
 # T-0020 (decisão do Alexandre, 25/11/2026): cartão sem dado não aparece e o resumo gerencial não repete
@@ -975,7 +1001,7 @@ def recortes_farol(rel: dict) -> list[str]:
     return sorted(rec) if isinstance(rec, dict) else []
 
 
-def farol_para_tela(rel: dict, uf: str | None = None, rid: str | None = None) -> dict:
+def farol_para_tela(rel: dict, uf: str | None = None, rid: str | None = None, perfil: str | None = None) -> dict:
     ufs = recortes_farol(rel)
     uf = (uf or "").upper()
     sem_dado = False
@@ -987,22 +1013,28 @@ def farol_para_tela(rel: dict, uf: str | None = None, rid: str | None = None) ->
         # cartão da BAP inteira que o estado não tem (ex.: fotos sem filial): "—" sem dica (o `cartao_vazio` o tira e o
         # AVISO_UF diz uma vez só que os outros são da BAP inteira)
         kpis = [next((r for r in rec if r.get("rotulo") == k.get("rotulo")), None)
-                or {"rotulo": k.get("rotulo", ""), "valor": "—", "cor": "neutro"}
+                or {"rotulo": k.get("rotulo", ""), "valor": "—", "cor": "neutro",
+                    **({"coluna": k["coluna"]} if isinstance(k.get("coluna"), str) else {})}
                 for k in todos]
         kpis += [r for r in rec if r.get("rotulo") not in {k.get("rotulo") for k in todos}]
     elif re.match(r"^[A-Z]{2}$", uf):
         sem_dado = True
         # estado sem recorte: "—" nos cartões, nunca o número da BAP inteira
-        kpis = [{"rotulo": k.get("rotulo", ""), "valor": "—", "cor": "neutro"}
+        kpis = [{"rotulo": k.get("rotulo", ""), "valor": "—", "cor": "neutro",
+                 **({"coluna": k["coluna"]} if isinstance(k.get("coluna"), str) else {})}
                 for k in _lista(rel.get("kpis")) if isinstance(k, dict)]
     else:
         uf, kpis = None, rel.get("kpis")
+    restritas: frozenset[str] = frozenset()
+    if rid and perfil:
+        from . import tabelas
+        restritas = tabelas.colunas_restritas_do_farol(rid, perfil)
     # T-0022: o estado traz o painel dele (Painel Executivo e Farol de Metas); sem painel, o da BAP inteira
     fonte = r_uf if isinstance(r_uf.get("painel"), dict) else rel
     ins_blocos, blocos = _blocos(fonte.get("painel"))
     # T-0071: vale para TODOS os faróis e painéis — agrupa Dia·Semana·Mês, remove repetidos e limita a no máximo 5 gráficos
     blocos = limitar_graficos_resumo(sem_graficos_repetidos(agrupar_periodos(blocos)))
-    cartoes = [k for k in map(_kpi, _lista(kpis)) if k and not cartao_vazio(k)]
+    cartoes = kpis_para_tela(kpis, restritas=restritas)
     insights = sem_repeticao(_insights(fonte.get("insights_painel")) or ins_blocos, cartoes)
     ditas = {i["texto"] for i in insights}                 # RD-0035: a frase fica só em "O que o painel diz"
     for b in blocos:

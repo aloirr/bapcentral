@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import VERSAO, acesso, cobranca, config, edicoes, exportar, intervalo, leitura, marca, pacotes, recados, render, tabelas, visitas
+from . import VERSAO, acesso, cobranca, config, dados_robo, edicoes, exportar, intervalo, leitura, marca, pacotes, recados, render, tabelas, visitas
 from .usuarios import PERFIS, Erro, ErroGravacao, Usuarios, MAX_ERROS, MSG_LISTA_MUDOU
 
 log = logging.getLogger("bap_web")
@@ -32,7 +32,7 @@ PAINEL_RID = render.PAINEL_RID        # T-0050: quem vê o Painel Executivo e ca
 FORM_MAX = 32 * 1024                               # §10.9.1: o Editar da Garantia leva 4 textos de até 600 caracteres
 FECHAR_MAX = 256 * 1024
 PODEM_PEDIR, SO_ADMIN = visitas.PODEM_PEDIR, visitas.SO_ADMIN      # uma constante só (visitas.py), a mesma da lateral
-ISENTAS_FUSO = ("/saude", "/static", "/api/pacote", "/api/cobranca", "/api/edicoes", "/api/envios", "/api/visitas")   # saúde e robô seguem; as telas param
+ISENTAS_FUSO = ("/saude", "/static", "/api/pacote", "/api/cobranca", "/api/edicoes", "/api/envios", "/api/visitas", "/api/robo")   # saúde e robô seguem; as telas param
 
 
 def hoje_local() -> date:
@@ -118,6 +118,7 @@ def criar_app() -> FastAPI:
     diario.limpar()                                   # §10.6.5: também quando o app sobe
     fila_envios = edicoes.Fila(cfg.dados, "envios", "ENVIOS_WEB", "envio_parcial_meta")   # T-0038: pedidos de envio da parcial
     fila = edicoes.Fila(cfg.dados)                    # T-0021: edições da web, só acréscimo
+    pedidos_rodada = dados_robo.PedidosRodada(cfg.dados)   # T-0043: pedido de rodada do robô pelo admin
     vis = visitas.Visitas(cfg.dados, cfg.visitas_token, recados.Leitor(cfg.recados_token))   # T-0045: visitas da Máxima no Render (ADR 0004); T-0066: lê o recado de retomada
     try:
         vis.retencao()
@@ -206,8 +207,9 @@ def criar_app() -> FastAPI:
         # ou, no Painel Executivo, "painel". Sem usuário (login, acesso negado): a mesma casca, sem lateral.
         if u:
             no_pacote = (info or {}).get("farois") or {}
-            # o item da lateral marcado: o farol, o painel ou, na conta, "usuarios" e "senha" (contrato §3)
+            # o item da lateral marcado: o farol, o painel ou, na conta, "usuarios", "dados_robo" e "senha" (contrato §3)
             ativo = ctx.get("rid") or {"/painel": "painel", "/usuarios": "usuarios", "/senha": "senha",
+                                       "/dados-robo": "dados_robo",
                                        "/visitas/atualizar": "visitas_atualizar"}.get(request.url.path)
             # o link "Atualizar" só para quem pode apertar (UX 8): calculado uma vez, para a lateral e para a tela
             pode_vis = u["perfil"] in PODEM_PEDIR and acesso.pode_ver(u, "vc_visitas")
@@ -223,13 +225,13 @@ def criar_app() -> FastAPI:
             ctx["trilha"] = []
         return modelos.TemplateResponse(request, nome, ctx, status_code=status)
 
-    async def formulario(request: Request) -> dict:
+    async def formulario(request: Request, max_bytes: int = FORM_MAX) -> dict:
         corpo = b""
         async for parte in request.stream():
             corpo += parte
-            if len(corpo) > FORM_MAX:
+            if len(corpo) > max_bytes:
                 break
-        multi = parse_qs(corpo[:FORM_MAX].decode("utf-8", "replace"), keep_blank_values=True)
+        multi = parse_qs(corpo[:max_bytes].decode("utf-8", "replace"), keep_blank_values=True)
         d = {k: v[0] for k, v in multi.items()}
         d["_multi"] = multi                          # T-0050: as caixas repetidas (`farol`)
         if not hmac.compare_digest(d.get("csrf", "").encode(), str(request.session.get("csrf", "x")).encode()):
@@ -683,19 +685,24 @@ def criar_app() -> FastAPI:
                    # T-0038 (decisão 4 A): a meta RH no site só no Exportar para o RH, admin e gerente
                    exportar_rh=(rid == "vc_meta" and perfil in PERFIS_RH
                                 and bool(((ind.entrada(rid) or {}).get("anexos") or {}).get("rh"))),
+                   # T-0025 Lote B (§10.9.5, ADR 0005): parâmetros das campanhas só para admin
+                   parametros=(rid == "vc_champions" and perfil == "admin"
+                               and isinstance(rel.get("parametros_edicao"), dict)),
                    **meta_ctx(request, rid, perfil))
-        topo = render.farol_para_tela(rel, (uf[:4] if aba == "resumo" else uf_ok) or None, rid)   # uma vez só
+        topo = render.farol_para_tela(rel, (uf[:4] if aba == "resumo" else uf_ok) or None, rid, perfil=perfil)   # uma vez só
         if aba == "resumo":
             return pagina(request, "farol.html", tela=topo, **ctx)
         t = por_chave[aba]
         if not t:                                       # a aba ficou fora desta atualização do PC
             return pagina(request, "farol.html", tela=None, **ctx)
+        # T-0025 (§10.9.4, RN-GER-015): corte único por perfil antes da grade, busca, ordenação, total e cartões
+        t = tabelas.filtrar_tabela_restrita(rid, t, perfil)
         consulta = consulta_de(request)
         solicitacao = bool(t.get("subabas"))
         subnomes, sub, juntas, fora_ligado = [], None, [], False
         if solicitacao:                                 # Solicitação BAP: sem estado, sem cartões do Resumo (D5)
             ufs, uf_ok = [], ""
-            topo = render.farol_para_tela(rel, None, rid)   # sem estado, os cartões de cima são os da BAP inteira (D5)
+            topo = render.farol_para_tela(rel, None, rid, perfil=perfil)   # sem estado, os cartões de cima são os da BAP inteira (D5)
             try:
                 sub = int(consulta.get("sub", ["0"])[0])
             except ValueError:
@@ -739,7 +746,7 @@ def criar_app() -> FastAPI:
             if tab["filtrado"] or fora_ligado or (uf_ok and rid != "vc_meta"):
                 kpis, aviso_kpis = [], tabelas.AVISO_CARTOES
             else:
-                kpis = render.kpis_para_tela(t["kpis_padrao"])
+                kpis = render.kpis_para_tela(t["kpis_padrao"], restritas=tabelas.colunas_restritas(rid, t["titulo"], perfil))
                 kpis_da_aba = True
         else:
             kpis = topo["kpis"]
@@ -982,6 +989,7 @@ def criar_app() -> FastAPI:
             raise PermissionError
         saida = []
         for c, t in abas:
+            t = tabelas.filtrar_tabela_restrita(rid, t, perfil)
             q = {} if todas else consulta
             if t.get("subabas"):                           # Solicitação BAP: a sub-aba escolhida (ou todas, no Excel completo)
                 n = len(t["subabas"])
@@ -1237,6 +1245,119 @@ def criar_app() -> FastAPI:
                           aviso="", **novo_ctx(rid, tab, t, aba, volta, f))
         cobranca.registrar_acesso(cfg.dados, u["login"], rid, aba or "-", "editar-novo")
         return volta_ed(volta)
+
+    # ------------------------------------------------------------ T-0025 Lote B: parâmetros das campanhas (§10.9.5, ADR 0005)
+    def _parametros_ctx(rel, secao_id: str, *, valor_json: str | None = None, msg: str = "", erro: str = ""):
+        p = (rel or {}).get("parametros_edicao")
+        if not isinstance(p, dict) or not p.get("secoes"):
+            return None
+        secoes = p["secoes"]
+        sec = next((s for s in secoes if s.get("secao") == secao_id), secoes[0])
+        sit = fila.situacao("vc_champions").get((edicoes.PARAMETROS_TABELA, sec["secao"]))
+        if valor_json is None:
+            valor_json = json.dumps(sec.get("valor"), ensure_ascii=False, indent=2)
+        return dict(rid="vc_champions", farol_nome=render.FAROIS["vc_champions"][0],
+                    p=p, secao=sec, valor_json=valor_json, sit_secao=sit, msg=msg, erro=erro, noindex=True)
+
+    @app.get("/farol/vc_champions/parametros", response_class=HTMLResponse)
+    async def parametros_get(request: Request, secao: str = "pontos"):
+        u = usuario(request, ("admin",))
+        exige_farol(u, "vc_champions")
+        ctx = _parametros_ctx(rel_do("vc_champions"), secao)
+        if not ctx:
+            return pagina(request, "erro.html", status=404, titulo_erro="Parâmetros indisponíveis",
+                          msg="O último pacote do PC não trouxe os parâmetros das campanhas.")
+        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_champions", "parametros", "ver")
+        flash = request.session.pop("parametros_msg", None) or ""
+        ctx["msg"] = flash
+        return pagina(request, "parametros.html", **ctx)
+
+    @app.post("/farol/vc_champions/parametros")
+    async def parametros_post(request: Request):
+        u = usuario(request, ("admin",))
+        exige_farol(u, "vc_champions")
+        f = await formulario(request, max_bytes=edicoes.PARAMETROS_MAX_CORPO)
+        secao_id = str(f.get("secao") or "").strip()
+        rel = rel_do("vc_champions")
+        ctx = _parametros_ctx(rel, secao_id, valor_json=str(f.get("valor_json") or ""))
+        if not ctx or ctx["secao"]["secao"] != secao_id:
+            return pagina(request, "erro.html", status=400, titulo_erro="Seção inválida",
+                          msg="Seção de parâmetros não encontrada no pacote vigente.")
+        bruto = str(f.get("valor_json") or "")
+        if len(bruto.encode("utf-8")) > edicoes.PARAMETROS_MAX_SECAO:
+            ctx["erro"] = f"Seção excede o limite de {edicoes.PARAMETROS_MAX_SECAO // 1024} KB."
+            return pagina(request, "parametros.html", status=400, **ctx)
+        try:
+            parsed = json.loads(bruto)
+        except ValueError:
+            ctx["erro"] = "JSON inválido: confira a sintaxe antes de salvar."
+            return pagina(request, "parametros.html", status=400, **ctx)
+        limpo, erro = edicoes.validar_secao_parametros(secao_id, parsed)
+        if erro:
+            ctx["erro"] = erro
+            return pagina(request, "parametros.html", status=400, **ctx)
+        valor_novo_txt = json.dumps(limpo, sort_keys=True, ensure_ascii=False)
+        valor_ant_txt = json.dumps(ctx["secao"].get("valor"), sort_keys=True, ensure_ascii=False)
+        if valor_novo_txt == valor_ant_txt:
+            ctx["msg"] = "Nada mudou nesta seção."
+            return pagina(request, "parametros.html", status=200, **ctx)
+        try:
+            fila.registrar(
+                usuario=u["login"], rid="vc_champions", tabela=edicoes.PARAMETROS_TABELA,
+                modulo="champions", chave=secao_id,
+                valores={"valor": valor_novo_txt, "competencia": ctx["p"]["competencia"]},
+                antes={"sha": ctx["secao"]["sha"], "valor": valor_ant_txt},
+                perfil=u["perfil"],
+            )
+        except OSError:
+            log.error("parametros: falha ao gravar a fila")
+            ctx["erro"] = edicoes.MSG_FALHA_FILA
+            return pagina(request, "parametros.html", status=503, **ctx)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "vc_champions", f"parametros-{secao_id}", "editar")
+        request.session["parametros_msg"] = f"Seção '{ctx['secao']['rotulo']}' enviada: aguardando o robô gravar no PC."
+        return RedirectResponse(f"/farol/vc_champions/parametros?secao={secao_id}", status_code=303)
+
+    # ------------------------------------------------------------ T-0043: Página Dados e robô
+    @app.get("/dados-robo", response_class=HTMLResponse)
+    async def dados_robo_get(request: Request):
+        u = usuario(request, dados_robo.PERFIS)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "dados_robo", "-", "ver")
+        flash = request.session.pop("dados_robo_msg", None) or {}
+        d = dados_robo.montar_tela(ind, vis, pedidos_rodada.atual(), VERSAO)
+        return pagina(request, "dados_robo.html", d=d, admin=u["perfil"] == "admin",
+                      msg=flash.get("msg", ""), erro=flash.get("erro", ""))
+
+    @app.post("/dados-robo/pedir")
+    async def dados_robo_pedir(request: Request):
+        u = usuario(request, ("admin",))
+        await formulario(request)
+        _reg, criado = pedidos_rodada.pedir(u["login"])
+        cobranca.registrar_acesso(cfg.dados, u["login"], "dados_robo", "pedir", "acao")
+        request.session["dados_robo_msg"] = {
+            "msg": "Rodada do robô solicitada: será atendida na próxima volta (até 30 min)." if criado
+            else "Já existe um pedido de rodada pendente aguardando o robô."
+        }
+        return RedirectResponse("/dados-robo", status_code=303)
+
+    @app.get("/api/robo/pedido")
+    async def api_robo_pedido(request: Request):
+        negado = sem_token(request)
+        if negado:
+            return negado
+        p = pedidos_rodada.atual()
+        return {"pendente": bool(p and p.get("status") == "pendente"), "pedido": p if p and p.get("status") == "pendente" else None}
+
+    @app.post("/api/robo/pedido/confirmar")
+    async def api_robo_pedido_confirmar(request: Request):
+        negado = sem_token(request)
+        if negado:
+            return negado
+        try:
+            corpo = json.loads((await request.body())[:4096])
+            pid = corpo.get("id") if isinstance(corpo, dict) else ""
+        except ValueError:
+            return JSONResponse({"erro": "JSON inválido"}, status_code=400)
+        return pedidos_rodada.confirmar(str(pid or ""))
 
     @app.get("/farol/{rid}/linhas", response_class=HTMLResponse)
     @app.get("/farol/{rid}", response_class=HTMLResponse)

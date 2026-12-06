@@ -44,13 +44,13 @@ def test_T0068_menu_lateral_unico_inicio_fixo_e_ordem_alfabetica_ptbr():
     # Demais grupos (inclusive Conta) em ordem alfabética pt-BR
     nomes_grupos = [g["nome"] for g in nav[1:]]
     assert nomes_grupos == sorted(nomes_grupos, key=render.chave_ptbr)
-    assert nomes_grupos == ["Analista Comercial", "Conta", "Pós-venda", "Pré-venda", "Vendas"]
+    assert nomes_grupos == ["Analista Comercial", "Conta", "Pós-venda", "Pré-venda", "Trade", "Vendas"]
     # Itens dentro de cada grupo em ordem alfabética pt-BR
     for g in nav[1:]:
         itens = [i["nome"] for i in g["itens"]]
         assert itens == sorted(itens, key=render.chave_ptbr), g["nome"]
     conta = next(g for g in nav if g["nome"] == "Conta")
-    assert [i["nome"] for i in conta["itens"]] == ["Trocar senha", "Usuários"]
+    assert [i["nome"] for i in conta["itens"]] == ["Dados e robô", "Trocar senha", "Usuários"]
 
 
 def test_T0068_menu_preserva_pagina_inicial_e_acesso_por_perfil():
@@ -216,5 +216,5 @@ def test_T0068_usuarios_fluxo_completo_post_preservado(admin):
 
 # ------------------------------------------------------------------ 7. Versão publicada no /saude
 def test_T0068_versao_web_no_saude(cli):
-    assert VERSAO == "0.24.0"
-    assert cli.get("/saude").json()["versao"] == "0.24.0"
+    assert VERSAO == "0.25.0"
+    assert cli.get("/saude").json()["versao"] == "0.25.0"
