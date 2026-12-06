@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_faixa.html" import faixa_simples %}
+{% block titulo %}Cadastros do Analista{% endblock %}
+{% block cabeca %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block faixa %}{{ faixa_simples("Cadastros do Analista", [
+  {"rot": "Modo", "valor": "Somente leitura", "cor": "info"},
+  {"rot": "Seções disponíveis", "valor": (d.disponiveis ~ " de " ~ d.total_secoes)}], trilha=trilha) }}{% endblock %}
+{% block corpo %}
+{# T-0041 (§10.17): Cadastros do Analista em leitura (6 abas sanitizadas sem PII). Regra 12: MENOS É MAIS e rodapé fixo. #}
+<p class="aviso info" role="status">Modo somente leitura (T-0041). A edição pela web destes arquivos de configuração (T-0042) aguarda autorização explícita por arquivo (Regra 7 / RN-GER-016).</p>
+
+<nav class="abas" aria-label="Cadastros do Analista">
+  {% for a in d.abas %}
+  <a href="/cadastros-analista?secao={{ a.secao }}" class="{{ 'ativa' if a.ativa }}">{{ a.rotulo }}</a>
+  {% endfor %}
+</nav>
+
+<section class="vz-cx" aria-label="Cadastro {{ d.atual.rotulo }}">
+  <h2>{{ d.atual.rotulo }}</h2>
+  <p class="vz-nota">{{ d.atual.descricao }}{% if d.atual.arquivo %} · Fonte: <code>{{ d.atual.arquivo }}</code>{% endif %}{% if d.atual.resumo %} · {{ d.atual.resumo }}{% endif %}</p>
+  {% if not d.atual.disponivel %}
+  <p class="aviso atencao">Esta seção ainda não chegou no último pacote do robô do PC.</p>
+  {% elif d.atual.linhas %}
+  <div class="tab-wrap">
+    <table class="tab-dados">
+      <thead>
+        <tr>{% for c in d.atual.colunas %}<th>{{ c }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for lin in d.atual.linhas %}
+        <tr>{% for cel in lin %}<td>{{ cel }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <pre style="white-space:pre-wrap;overflow:auto;padding:12px;background:var(--fundo);border:1px solid var(--borda);border-radius:6px">{{ d.atual.json_bonito }}</pre>
+  {% endif %}
+</section>
+
+<div class="bc3-rodape" role="toolbar" aria-label="Ações da página">
+  <a class="bc3-bt bc3-bt-verde" href="/cadastros-analista?secao={{ d.atual.secao }}">Atualizar</a>
+  <a class="bc3-bt" href="/painel">Voltar ao Painel</a>
+</div>
+{% endblock %}

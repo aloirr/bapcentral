@@ -102,9 +102,57 @@
 </section>
 {% endif %}
 
+{% if admin %}
+<section class="vz-cx" aria-label="Trocar loja de coleta">
+  <h2>Loja de coleta (T-0040)</h2>
+  <p class="vz-nota">Selecione a loja de coleta para a próxima rodada do robô no PC (com cópia de segurança diária antes de alterar a configuração local).</p>
+  {% if loja_pendente %}
+  <p class="aviso info" role="status">Troca para <strong>{{ loja_pendente.loja }}</strong> solicitada em {{ loja_pendente.quando_txt }} por {{ loja_pendente.login }} — aguardando o robô no PC.</p>
+  {% endif %}
+  <form id="f-loja-coleta" method="post" action="/dados-robo/loja-coleta" class="bc3-form-grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="loja_coleta"><strong>Nova loja de coleta</strong></label>
+    <select id="loja_coleta" name="loja" required>
+      {% for lj in lojas_coleta %}
+      <option value="{{ lj }}">{{ lj }}</option>
+      {% endfor %}
+    </select>
+    <label for="motivo_loja"><strong>Motivo (opcional, sem dado pessoal)</strong></label>
+    <input id="motivo_loja" name="motivo" type="text" maxlength="120" placeholder="Ex.: ajuste operacional da semana">
+  </form>
+  {% if loja_hist %}
+  <div class="tab-wrap" style="margin-top:12px">
+    <table class="tab-dados">
+      <thead>
+        <tr>
+          <th class="data">Pedido em (Manaus)</th>
+          <th>Loja</th>
+          <th>Solicitante</th>
+          <th>Situação</th>
+          <th>Observação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in loja_hist %}
+        <tr>
+          <td class="data">{{ it.quando_txt }}</td>
+          <td><strong>{{ it.loja }}</strong></td>
+          <td>{{ it.login }}</td>
+          <td><span class="selo {{ 'selo-ok' if it.status == 'aplicada' else ('selo-alerta' if it.status == 'erro' else 'selo-atencao') }}">{{ it.status }}</span></td>
+          <td>{{ it.erro or it.motivo or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
 <div class="bc3-rodape" role="toolbar" aria-label="Ações da página">
   <a class="bc3-bt bc3-bt-verde" href="/dados-robo">Atualizar</a>
   {% if admin %}
+  <button type="submit" form="f-loja-coleta" class="bc3-bt"{{ ' disabled' if loja_pendente }}>Solicitar troca de loja</button>
   <form method="post" action="/dados-robo/pedir" class="bc3-form-inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="bc3-bt"{{ ' disabled' if d.pedido and d.pedido.status == 'pendente' }}>Pedir rodada do robô</button>

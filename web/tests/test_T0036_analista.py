@@ -74,9 +74,9 @@ def test_RN_GER_017_menu_do_analista_tem_o_grupo_analista_comercial():
     assert nomes[0] == "Início" and "Analista Comercial" in nomes and "Conta" in nomes
     assert nomes[1:] == sorted(nomes[1:], key=render.chave_ptbr)
     ana = next(g for g in grupos if g["nome"] == "Analista Comercial")
-    assert [i["nome"] for i in ana["itens"]] == ["Divergências", "Markup", "Preço", "Saldo"]    # T-0068: ordem alfabética pt-BR
+    assert [i["nome"] for i in ana["itens"]] == ["Cadastros do Analista", "Divergências", "Markup", "Preço", "Saldo"]    # T-0068 / T-0041: ordem alfabética pt-BR
     assert render.FAROIS["an_divergencias"][0] == "Divergências de clientes Planner × Protheus"
-    assert set(i["href"] for i in ana["itens"]) == {f"/farol/{r}" for r in RIDS_NOVOS}
+    assert set(i["href"] for i in ana["itens"]) == {f"/farol/{r}" for r in RIDS_NOVOS} | {"/cadastros-analista"}
     # o grupo só aparece para quem tem farol dele
     for p in ("trade", "pre_venda", "vendas", "pos_venda"):
         assert "Analista Comercial" not in [g["nome"] for g in render.menu_lateral(p, no_pacote, None)]
@@ -181,11 +181,11 @@ def test_usuarios_mostra_rotulo_de_analista_e_trade(admin, usu):
 
 
 def test_RN_GER_001_meta_rh_fora_do_analista_e_do_trade(admin, usu):
-    # T-0038 (decisão 4 A): a única rota de meta RH é o Exportar para o RH (admin e gerente); Acomp. RH fica no PC
-    rotas = " ".join(getattr(r, "path", "") for r in admin.app.routes).lower().replace("/farol/vc_meta/rh.xlsx", "")
+    # T-0038 (Etapas 1 e 2, decisão 4 A): as únicas rotas de meta RH são Exportar para o RH (admin e gerente); Acomp. RH fica no PC
+    rotas = " ".join(getattr(r, "path", "") for r in admin.app.routes).lower().replace("/farol/vc_meta/rh.xlsx", "").replace("/painel/rh.xlsx", "")
     assert "rh" not in re.findall(r"[a-z]+", rotas) and "acomp" not in rotas
     for p in ("analista", "trade", "diretor"):
-        for url in ("/farol/vc_meta/exportar_rh", "/rh", "/acomp-rh"):
+        for url in ("/farol/vc_meta/exportar_rh", "/painel/rh.xlsx", "/rh", "/acomp-rh"):
             assert usu(p).get(url).status_code in (403, 404)
 
 
@@ -351,7 +351,7 @@ def test_T0036_correcao_herdada_junto_do_farol(admin, amb):
 
 # ------------------------------------------------------------------ versão
 def test_T0036_versao_nova_no_saude(cli):
-    assert VERSAO == "0.25.0" and cli.get("/saude").json()["versao"] == VERSAO
+    assert VERSAO == "0.26.0" and cli.get("/saude").json()["versao"] == VERSAO
 
 
 def test_T0036_tabela_fixture_confere_com_a_lista():

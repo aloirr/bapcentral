@@ -63,7 +63,7 @@ def test_T0071_css_faixa_grid_e_grade_5_graficos_sem_hex_fora_do_root():
     assert ".bc3-ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr))" in css
     assert ".bc3 .graficos{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))" in css
     assert ".bc3 .graficos>.graf:nth-last-child(2):nth-child(3n+1),.bc3 .graficos>.graf:last-child:nth-child(3n+2){grid-column:span 3}" in css
-    assert VERSAO == "0.25.0"
+    assert VERSAO == "0.26.0"
 
 
 # ------------------------------------------------------------------ 2. Teto rígido de 5 gráficos em TODOS os Resumos

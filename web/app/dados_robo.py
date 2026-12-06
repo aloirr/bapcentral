@@ -229,6 +229,159 @@ def montar_tela(ind: pacotes.Indice, vis, pedido_atual: dict | None, versao_web:
     }
 
 
+LOJAS_COLETA: tuple[str, ...] = ("MANAUS", "BOA VISTA", "BELÉM", "SANTARÉM", "SÃO LUÍS", "CUIABÁ")
+MAX_MOTIVO_LOJA = 120
+
+
+class FilaLojaColeta:
+    """T-0040 (§10.16): fila só de acréscimo de pedidos de troca de loja de coleta (só admin)."""
+
+    def __init__(self, dados: Path):
+        self.pasta = Path(dados) / "edicoes"
+        self.arq = self.pasta / "LOJA_COLETA_WEB.jsonl"
+        self.arq_estado = self.pasta / "LOJA_COLETA_ESTADO.json"
+        self._trava = threading.Lock()
+
+    def _epoca(self) -> str:
+        try:
+            d = json.loads(self.arq_estado.read_text(encoding="utf-8"))
+            if isinstance(d, dict) and d.get("epoca"):
+                return str(d["epoca"])
+        except (OSError, ValueError):
+            pass
+        ep = secrets.token_hex(8)
+        gravar_json(self.arq_estado, {"epoca": ep})
+        return ep
+
+    def _estado_itens(self) -> list[dict]:
+        """Reconstrói estado atual de cada seq a partir do JSONL só de acréscimo."""
+        if not self.arq.exists():
+            return []
+        por_seq: dict[int, dict] = {}
+        try:
+            linhas = self.arq.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return []
+        for ln in linhas:
+            ln = ln.strip()
+            if not ln:
+                continue
+            try:
+                obj = json.loads(ln)
+            except ValueError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            ev = obj.get("evento", "pedido")
+            seq = obj.get("seq")
+            if not isinstance(seq, int):
+                continue
+            if ev == "pedido":
+                por_seq[seq] = {
+                    "id": str(obj.get("id") or ""),
+                    "seq": seq,
+                    "login": str(obj.get("login") or ""),
+                    "quando": str(obj.get("quando") or ""),
+                    "quando_txt": fmt_manaus_br(obj.get("quando")),
+                    "loja": str(obj.get("loja") or ""),
+                    "motivo": str(obj.get("motivo") or ""),
+                    "status": "pendente",
+                    "erro": "",
+                    "confirmado_em": "",
+                    "confirmado_txt": "",
+                    "loja_anterior": "",
+                }
+            elif ev == "confirmacao" and seq in por_seq:
+                it = por_seq[seq]
+                it["status"] = str(obj.get("status") or it["status"])
+                it["erro"] = str(obj.get("motivo") or "")
+                it["confirmado_em"] = str(obj.get("quando") or "")
+                it["confirmado_txt"] = fmt_manaus_br(obj.get("quando"))
+                it["loja_anterior"] = str(obj.get("loja_anterior") or "")
+        return [por_seq[s] for s in sorted(por_seq)]
+
+    def _acrescentar(self, reg: dict) -> None:
+        self.pasta.mkdir(parents=True, exist_ok=True)
+        with self.arq.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(reg, ensure_ascii=False) + "\n")
+
+    def pedir(self, login: str, loja: str, motivo: str = "",
+              agora: datetime | None = None) -> tuple[dict | None, str]:
+        """Valida loja (lista branca) e motivo (sem PII), grava na fila só de acréscimo."""
+        loja_n = str(loja or "").strip().upper()
+        if loja_n not in LOJAS_COLETA:
+            return None, "Loja de coleta inválida."
+        mot_n = " ".join(str(motivo or "").split())[:MAX_MOTIVO_LOJA]
+        if mot_n and edicoes.tem_pessoal(mot_n):
+            return None, "Motivo não pode conter CPF, CNPJ, telefone ou e-mail."
+        with self._trava:
+            self._epoca()
+            itens = self._estado_itens()
+            if any(i["status"] == "pendente" for i in itens):
+                return None, "Já existe uma troca de loja pendente aguardando o robô."
+            seq = (itens[-1]["seq"] + 1) if itens else 1
+            quando = (agora or datetime.now(MANAUS)).astimezone(MANAUS).isoformat(timespec="seconds")
+            reg = {
+                "evento": "pedido",
+                "id": secrets.token_hex(8),
+                "seq": seq,
+                "login": str(login)[:40],
+                "quando": quando,
+                "loja": loja_n,
+                "motivo": mot_n,
+            }
+            self._acrescentar(reg)
+            return reg, ""
+
+    def ler(self, desde: int = 0, limite: int = 100) -> dict:
+        with self._trava:
+            ep = self._epoca()
+            todos = self._estado_itens()
+            fatia = [i for i in todos if i["seq"] > desde]
+            corte = fatia[:limite]
+            ate = corte[-1]["seq"] if corte else desde
+            return {"epoca": ep, "linhas": corte, "ate_seq": ate, "mais": len(fatia) > limite}
+
+    def confirmar(self, epoca: str | None, resultados: list | None,
+                  agora: datetime | None = None) -> dict:
+        if not isinstance(resultados, list):
+            raise edicoes.ErroEdicao(400, "resultados precisa ser lista")
+        with self._trava:
+            ep = self._epoca()
+            if str(epoca or "") != ep:
+                raise edicoes.ErroEdicao(409, "epoca diferente")
+            existentes = {i["seq"]: i for i in self._estado_itens()}
+            quando = (agora or datetime.now(MANAUS)).astimezone(MANAUS).isoformat(timespec="seconds")
+            n = 0
+            for r in resultados:
+                if not isinstance(r, dict):
+                    continue
+                seq = r.get("seq")
+                st = str(r.get("status") or "")
+                if seq not in existentes or st not in ("aplicada", "erro"):
+                    continue
+                mot = _sanitizar(r.get("motivo"), 160)
+                ant = _sanitizar(r.get("loja_anterior"), 40)
+                self._acrescentar({
+                    "evento": "confirmacao",
+                    "seq": seq,
+                    "status": st,
+                    "motivo": mot,
+                    "loja_anterior": ant,
+                    "quando": quando,
+                })
+                n += 1
+            return {"ok": True, "confirmados": n}
+
+    def historico(self, limite: int = 10) -> list[dict]:
+        with self._trava:
+            return list(reversed(self._estado_itens()))[:limite]
+
+    def pendente(self) -> dict | None:
+        with self._trava:
+            return next((i for i in reversed(self._estado_itens()) if i["status"] == "pendente"), None)
+
+
 class PedidosRodada:
     """T-0043 (decisão 5 A): pedido de rodada do robô pelo site (só admin, atendido na volta do robô)."""
 

@@ -156,16 +156,23 @@ RE_ROTULO = re.compile(r"^[A-Z0-9% ]{1,40}$")
 RE_SHA = re.compile(r"^[0-9a-f]{64}$")
 RE_PASTA_MAL = re.compile(r"[\\/\x00-\x1f\x7f]|\.\.")
 RE_NOME_ARQ = re.compile(r"^VISITA-(?P<pasta>.+)-(?P<d>\d{2})-(?P<m>\d{2})-(?P<a>\d{4})-\d{2}-\d{2}(?:-\d+)?\.xlsx$")
-# varredura (RN-VIS-007): a mesma rede do cron (contrato §3.6), repetida aqui antes de gravar. Padrão IDÊNTICO ao de
-# `visitas_nucleo._RX_CPF/_RX_CNPJ` (o teste de paridade confere). O ramo cru (11 ou 14 dígitos) não vale colado a
-# outro dígito nem a uma fração decimal: data e hora do Excel são número com ponto (`46352.46072916667`) e os dígitos
-# depois do ponto não são CPF.
-RE_PESSOAL = {
-    "email": re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"),
-    "cnpj": re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)(?<!\d[.,])\d{14}(?!\d)(?![.,]\d)"),
-    "cpf": re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)"),
-    "telefone": re.compile(r"\(?\d{2}\)?\s?9?\d{4}-\d{4}|\(\d{2}\)\s?\d{8,9}"),
-}
+# T-0049 (RN-VIS-007 / RN-GER-011): usa a fonte única de `relatorios_nucleo` quando
+# disponível no ambiente combinado, mantendo fallback idêntico quando `web/` roda isolado no Render.
+try:
+    import relatorios_nucleo as _rn_vis_pii
+    RE_PESSOAL = {
+        "email": getattr(_rn_vis_pii, "RX_VISITA_EMAIL", re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")),
+        "cnpj": getattr(_rn_vis_pii, "RX_VISITA_CNPJ", re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)(?<!\d[.,])\d{14}(?!\d)(?![.,]\d)")),
+        "cpf": getattr(_rn_vis_pii, "RX_VISITA_CPF", re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)")),
+        "telefone": getattr(_rn_vis_pii, "RX_VISITA_FONE", re.compile(r"\(?\d{2}\)?\s?9?\d{4}-\d{4}|\(\d{2}\)\s?\d{8,9}")),
+    }
+except Exception:
+    RE_PESSOAL = {
+        "email": re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"),
+        "cnpj": re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)(?<!\d[.,])\d{14}(?!\d)(?![.,]\d)"),
+        "cpf": re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)"),
+        "telefone": re.compile(r"\(?\d{2}\)?\s?9?\d{4}-\d{4}|\(\d{2}\)\s?\d{8,9}"),
+    }
 # colunas do Espelho que nunca saem do contêiner (contrato §3.6): o rótulo no Excel é motivo de recusa
 COLUNAS_PROIBIDAS = ("KM DIST", "BONIF", "OBSERVACAO")        # espelho de visitas_nucleo._FORA_DO_ESPELHO
 _RX_TEXTO_XML = re.compile(r"<(?:t(?:\s[^>]*)?|v)>([^<]*)</(?:t|v)>")      # texto e número das células

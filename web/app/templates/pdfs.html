@@ -12,11 +12,11 @@
 <p class="como">{% for parte in ([rotulo] + (envio_texto.split(" · ") if envio_texto else [])) %}{% if not loop.first %} · {% endif %}<span class="nb">{{ parte }}</span>{% endfor %}</p>
 {{ aviso_envio(envio_pendente) }}
 
-<div class="pdfs-grade">{% for i in itens %}<div class="pdf-cartao"><b>{{ i.rotulo }}</b><a href="/farol/vc_meta/pdfs/{{ i.id }}.pdf" title="{{ i.kb }} KB">Baixar PDF</a></div>{% endfor %}</div>
+<div class="pdfs-grade">{% for i in itens %}<div class="pdf-cartao"><b>{{ i.rotulo }}</b><a href="/farol/{{ rid }}/pdfs/{{ i.id }}.pdf" title="{{ i.kb }} KB">Baixar PDF</a></div>{% endfor %}</div>
 <div class="bc3-rodape bc3-acoes-meta" role="toolbar" aria-label="Ações da página">
   {% if pode_enviar %}{{ bt_enviar_parcial(envio_n, csrf, envio_pendente, rotulo) }}{% endif %}
-  <a class="bc3-bt{{ '' if (pode_enviar and not envio_pendente) else ' bc3-bt-verde' }}" href="/farol/vc_meta/pdfs.zip">Baixar todos (.zip)</a>
-  <a class="bc3-bt" href="/farol/vc_meta">Voltar ao farol</a>
+  <a class="bc3-bt{{ '' if (pode_enviar and not envio_pendente) else ' bc3-bt-verde' }}" href="/farol/{{ rid }}/pdfs.zip">Baixar todos (.zip)</a>
+  <a class="bc3-bt" href="/farol/{{ rid }}">Voltar ao farol</a>
 </div>
 {% endif %}
 {% endblock %}
