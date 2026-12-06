@@ -4435,8 +4435,15 @@ EDICAO_SO_WEB = {("pv_pedidos", "Pedidos"), ("pl_entregas", "Entregas"),
                  ("pl_ncc", "NCC pendentes"), ("pl_devolucoes", "Devoluções"),
                  ("pl_garantias", "Garantias"),
                  # (T-0025 v2) DDR (9 pares) e Expositores: so leitura no PC
-                 *((r, t) for r in ("farol_pv", "farol_vc", "farol_pl")
-                   for t in ("Hoje", "Pendentes de marcação", "Até hoje")),
+                 ("farol_pv", "Hoje"),
+                 ("farol_pv", "Pendentes de marcação"),
+                 ("farol_pv", "Até hoje"),
+                 ("farol_vc", "Hoje"),
+                 ("farol_vc", "Pendentes de marcação"),
+                 ("farol_vc", "Até hoje"),
+                 ("farol_pl", "Hoje"),
+                 ("farol_pl", "Pendentes de marcação"),
+                 ("farol_pl", "Até hoje"),
                  ("tm_expositores", "Expositores")}
 MSG_EDICAO_SO_WEB = "A edição agora é só pela BAP Central web."
 
