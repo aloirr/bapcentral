@@ -35,6 +35,10 @@ COLUNAS_PDF = [
     ("SALDO LIMITE", "moeda", 62), ("EM ATRASO", "moeda", 58),
     ("DIAS S/ COMPRA", "int", 58), ("SEGMENTO", "texto", 80),
     ("CURVA", "texto", 40), ("CONTATO (TELEFONE)", "texto", 120)]
+# T-0038 Etapa 2 (§10.15.6, P1 A): versao para o site sem ENDERECO, NUMERO e TELEFONE
+COLUNAS_PDF_WEB = [
+    c for c in COLUNAS_PDF
+    if c[0] not in ("ENDEREÇO", "NÚMERO", "CONTATO (TELEFONE)")]
 
 
 def semana_de(hoje=None) -> date:
@@ -178,10 +182,24 @@ def link_maps(r) -> str:
             + quote(end, safe=""))
 
 
-def _linha_pdf(r) -> list:
+def _linha_pdf(r, para_web: bool = False) -> list:
+    nome_cli = nu.texto(r.get("NOME_CLIENTE"))
+    fantasia = nu.texto(r.get("NOME_FANTASIA"))
+    if para_web:
+        nome_cli = rn.sem_documento(nome_cli)
+        fantasia = rn.sem_documento(fantasia)
+        return [r.get("ORDEM_DE_VISITA") or 0,
+                f"{nu.texto(r.get('COD_CLIENTE'))}-{nu.texto(r.get('LOJA')) or '01'}",
+                nome_cli, fantasia,
+                nu.texto(r.get("UF")), nu.texto(r.get("CIDADE")),
+                nu.texto(r.get("BAIRRO")), r.get("LIMITE_DISPONIVEL") or 0.0,
+                r.get("VALOR_EM_ATRASO") or 0.0,
+                r.get("DIAS_SEM_COMPRA") if isinstance(
+                    r.get("DIAS_SEM_COMPRA"), (int, float)) else None,
+                nu.texto(r.get("SEGMENTO")), nu.texto(r.get("CURVA_RECEITA"))]
     return [r.get("ORDEM_DE_VISITA") or 0,
             f"{nu.texto(r.get('COD_CLIENTE'))}-{nu.texto(r.get('LOJA')) or '01'}",
-            nu.texto(r.get("NOME_CLIENTE")), nu.texto(r.get("NOME_FANTASIA")),
+            nome_cli, fantasia,
             nu.texto(r.get("UF")), nu.texto(r.get("CIDADE")),
             nu.texto(r.get("BAIRRO")), nu.texto(r.get("ENDERECO")),
             nu.texto(r.get("NUMERO")), r.get("LIMITE_DISPONIVEL") or 0.0,
@@ -192,18 +210,21 @@ def _linha_pdf(r) -> list:
             nu.contato_do_cliente(r)]
 
 
-def rel_do_vendedor(linhas, nome, supervisor, segunda) -> dict:
+def rel_do_vendedor(linhas, nome, supervisor, segunda,
+                    para_web: bool = False) -> dict:
     """O relatorio (para o bap_visual.exportar_pdf): os cartoes da semana
-    e uma tabela por dia, na ordem da visita."""
+    e uma tabela por dia, na ordem da visita. Com para_web=True (T-0038
+    Etapa 2): sem ENDERECO, NUMERO, TELEFONE nem Google Maps."""
     por_dia = defaultdict(list)
     for r in linhas:
         d = r["DATA"].date() if isinstance(r["DATA"], datetime) else r["DATA"]
         por_dia[d].append(r)
-    cols = [rn.col(n, t, l) for n, t, l in COLUNAS_PDF]
+    col_spec = COLUNAS_PDF_WEB if para_web else COLUNAS_PDF
+    cols = [rn.col(n, t, l) for n, t, l in col_spec]
     # larguras fixas (as colunas uma embaixo da outra em todos os dias),
     # cabendo na folha A4 deitada (762 pt uteis)
-    fator = 760.0 / sum(l for _n, _t, l in COLUNAS_PDF)
-    for c, (_n, _t, l) in zip(cols, COLUNAS_PDF):
+    fator = 760.0 / sum(l for _n, _t, l in col_spec)
+    for c, (_n, _t, l) in zip(cols, col_spec):
         c["pdf_larg"] = l * fator
     tabelas, avisos = [], []
     for d in dias_da_semana(segunda):
@@ -215,7 +236,8 @@ def rel_do_vendedor(linhas, nome, supervisor, segunda) -> dict:
         t = rn.tabela(
             f"{DIAS[d.weekday()]}, {d:%d/%m/%Y} · {len(ls)} visita(s) · "
             + " · ".join(f"{c} {n}" for c, n in sorted(cid.items())),
-            [dict(c) for c in cols], [_linha_pdf(r) for r in ls])
+            [dict(c) for c in cols],
+            [_linha_pdf(r, para_web=para_web) for r in ls])
         t["pdf"] = {"corpo": 6.3, "cab": 6.3, "pad": 2.5}
         tabelas.append(t)
     clientes = {r["CHAVE_CLIENTE"] for r in linhas}
@@ -254,15 +276,25 @@ PDF_PESO = [0, 0.4, 3.0, 2.0, 0, 1.1, 1.3, 2.6, 0.2, 0.3, 0.3, 0, 1.2, 0,
 PDF_DIREITA = {0, 9, 10, 11}
 PDF_CENTRO = {4, 13, 15}
 
+# T-0038 Etapa 2 (§10.15.6, P1 A): sem ENDERECO, N°, CONTATO (TELEFONE) e MAPS
+PDF_CAB_WEB = ["SEQ", "CÓDIGO", "RAZÃO SOCIAL", "NOME FANTASIA", "UF", "CIDADE",
+               "BAIRRO", "SALDO LIMITE", "EM ATRASO", "DIAS S/ COMPRA",
+               "SEGMENTO", "CURVA"]
+PDF_PESO_WEB = [0, 0.5, 3.4, 2.4, 0, 1.3, 1.5, 0.4, 0.4, 0, 1.4, 0]
+PDF_DIREITA_WEB = {0, 7, 8, 9}
+PDF_CENTRO_WEB = {4, 11}
 
-def pdf_da_rota(linhas, nome, supervisor, segunda, caminho) -> Path:
+
+def pdf_da_rota(linhas, nome, supervisor, segunda, caminho,
+                para_web: bool = False) -> Path:
     """O PDF da rota da semana de UM vendedor. Sem o reportlab, cai no
-    exportar_pdf de sempre (que grava .html)."""
+    exportar_pdf de sempre (que grava .html). Com para_web=True (T-0038
+    Etapa 2): remove ENDERECO, N°, CONTATO (TELEFONE) e links Google Maps."""
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     if not bv.pdf_disponivel():
         return Path(bv.exportar_pdf(rel_do_vendedor(
-            linhas, nome, supervisor, segunda), caminho))
+            linhas, nome, supervisor, segunda, para_web=para_web), caminho))
     from reportlab.lib import colors                    # noqa: PLC0415
     from reportlab.lib.pagesizes import A4, landscape   # noqa: PLC0415
     from reportlab.lib.styles import ParagraphStyle     # noqa: PLC0415
@@ -354,24 +386,36 @@ def pdf_da_rota(linhas, nome, supervisor, segunda, caminho) -> Path:
         ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
     hist = [topo, Spacer(1, 10)]
 
+    cab_pdf = PDF_CAB_WEB if para_web else PDF_CAB
+    peso_pdf = PDF_PESO_WEB if para_web else PDF_PESO
+    dir_pdf = PDF_DIREITA_WEB if para_web else PDF_DIREITA
+    ctr_pdf = PDF_CENTRO_WEB if para_web else PDF_CENTRO
+
     # ---- as larguras: o cabecalho cabe numa linha, o resto pelo peso
     tam_cab, pad = 5.6, 2.6
     minimo = [stringWidth(c, "Helvetica-Bold", tam_cab) + 2 * pad + 1
-              for c in PDF_CAB]
+              for c in cab_pdf]
     # as colunas curtas nunca quebram: cabem o cabecalho E o maior valor
     for r in linhas:
-        v = _linha_pdf(r)
-        txt = {0: str(v[0]), 1: str(v[1]), 4: str(v[4]), 8: str(v[8])[:8],
-               9: bv.moeda(v[9]) if v[9] else "—",
-               10: bv.moeda(v[10]) if v[10] else "—",
-               11: "" if v[11] is None else str(int(v[11])), 13: str(v[13]),
-               15: "IR ›"}
+        v = _linha_pdf(r, para_web=para_web)
+        if para_web:
+            txt = {0: str(v[0]), 1: str(v[1]), 4: str(v[4]),
+                   7: bv.moeda(v[7]) if v[7] else "—",
+                   8: bv.moeda(v[8]) if v[8] else "—",
+                   9: "" if v[9] is None else str(int(v[9])),
+                   11: str(v[11])}
+        else:
+            txt = {0: str(v[0]), 1: str(v[1]), 4: str(v[4]), 8: str(v[8])[:8],
+                   9: bv.moeda(v[9]) if v[9] else "—",
+                   10: bv.moeda(v[10]) if v[10] else "—",
+                   11: "" if v[11] is None else str(int(v[11])),
+                   13: str(v[13]), 15: "IR ›"}
         for j, t_ in txt.items():
             minimo[j] = max(minimo[j], stringWidth(
                 t_, "Helvetica-Bold", 6.4) + 2 * pad + 1)
     sobra = max(0.0, larg - sum(minimo))
-    peso = sum(PDF_PESO) or 1
-    col_w = [m + sobra * w / peso for m, w in zip(minimo, PDF_PESO)]
+    peso = sum(peso_pdf) or 1
+    col_w = [m + sobra * w / peso for m, w in zip(minimo, peso_pdf)]
 
     def fmt_moeda(v, vermelho=False):
         v = float(v or 0)
@@ -386,10 +430,11 @@ def pdf_da_rota(linhas, nome, supervisor, segunda, caminho) -> Path:
                                              alignment=2))
 
     def p_(v, j):
-        al = 2 if j in PDF_DIREITA else (1 if j in PDF_CENTRO else 0)
+        al = 2 if j in dir_pdf else (1 if j in ctr_pdf else 0)
         return Paragraph(html.escape(str(v if v not in (None, "") else "")),
                          ParagraphStyle(f"t{al}", parent=est["cel"],
                                         alignment=al))
+
     def maps_(r):
         # (27/10) o vendedor toca no IR e o Maps abre a rota ate o cliente
         url = link_maps(r)
@@ -434,22 +479,31 @@ def pdf_da_rota(linhas, nome, supervisor, segunda, caminho) -> Path:
         # a LINHA DO DIA e o CABECALHO sao as duas primeiras linhas da
         # tabela: a tabela passa de pagina repetindo as duas, sem deixar
         # meia folha em branco
-        dados = [[linha_dia] + [""] * (len(PDF_CAB) - 1),
+        dados = [[linha_dia] + [""] * (len(cab_pdf) - 1),
                  [Paragraph(c, ParagraphStyle(
                      f"h{j}", fontName="Helvetica-Bold", fontSize=tam_cab,
                      leading=tam_cab + 1.4, textColor=SUA,
-                     alignment=2 if j in PDF_DIREITA else (
-                         1 if j in PDF_CENTRO else 0)))
-                  for j, c in enumerate(PDF_CAB)]]
+                     alignment=2 if j in dir_pdf else (
+                         1 if j in ctr_pdf else 0)))
+                  for j, c in enumerate(cab_pdf)]]
         for r in ls:
-            v = _linha_pdf(r)
-            dias_ = v[11]
-            dados.append([
-                p_(v[0], 0), p_(v[1], 1), p_(v[2], 2), p_(v[3], 3),
-                p_(v[4], 4), p_(v[5], 5), p_(v[6], 6), end_(r, v[7]),
-                p_(v[8], 8), fmt_moeda(v[9]), fmt_moeda(v[10], True),
-                p_("" if dias_ is None else int(dias_), 11), p_(v[12], 12),
-                p_(v[13], 13), p_(v[14], 14), maps_(r)])
+            v = _linha_pdf(r, para_web=para_web)
+            if para_web:
+                dias_ = v[9]
+                dados.append([
+                    p_(v[0], 0), p_(v[1], 1), p_(v[2], 2), p_(v[3], 3),
+                    p_(v[4], 4), p_(v[5], 5), p_(v[6], 6), fmt_moeda(v[7]),
+                    fmt_moeda(v[8], True),
+                    p_("" if dias_ is None else int(dias_), 9), p_(v[10], 10),
+                    p_(v[11], 11)])
+            else:
+                dias_ = v[11]
+                dados.append([
+                    p_(v[0], 0), p_(v[1], 1), p_(v[2], 2), p_(v[3], 3),
+                    p_(v[4], 4), p_(v[5], 5), p_(v[6], 6), end_(r, v[7]),
+                    p_(v[8], 8), fmt_moeda(v[9]), fmt_moeda(v[10], True),
+                    p_("" if dias_ is None else int(dias_), 11), p_(v[12], 12),
+                    p_(v[13], 13), p_(v[14], 14), maps_(r)])
         t = Table(dados, colWidths=col_w, repeatRows=2)
         estilo = [
             ("SPAN", (0, 0), (-1, 0)),
@@ -543,7 +597,8 @@ def corpo(pessoa, linhas_de, nomes, segunda) -> tuple:
     return h, t
 
 
-def gerar_pdfs(raiz, cods, segunda: date, rota=None, pasta=None) -> list:
+def gerar_pdfs(raiz, cods, segunda: date, rota=None, pasta=None,
+               para_web: bool = False) -> list:
     """So os PDFs (Ver PDF no Farol Roteirizacao): um por vendedor."""
     raiz = Path(raiz)
     rota = rota or rota_da_semana(raiz, segunda)
@@ -559,14 +614,16 @@ def gerar_pdfs(raiz, cods, segunda: date, rota=None, pasta=None) -> list:
             rota["linhas"][cod], nomes.get(cod, cod),
             nu.nome_supervisor(rota["cfg"], cod), segunda,
             pasta / f"ROTA_{segunda:%Y%m%d}_{cod}_"
-                    f"{ep._slug(nomes.get(cod, cod))}.pdf"))
+                    f"{ep._slug(nomes.get(cod, cod))}.pdf",
+            para_web=para_web))
     return saida
 
 
 def preparar(raiz, pessoas, segunda: date, rota=None, pasta=None,
-             log=None) -> list:
+             log=None, para_web: bool = False) -> list:
     """Um PDF por vendedor (feito uma vez so) e o e-mail de cada pessoa:
-    [{pessoa, assunto, html, texto, anexos, eml}]."""
+    [{pessoa, assunto, html, texto, anexos, eml}]. Com para_web=True
+    (T-0038 Etapa 2): PDFs sem ENDERECO, N°, TELEFONE e links Google Maps."""
     raiz = Path(raiz)
     rota = rota or rota_da_semana(raiz, segunda)
     cfg, linhas_de = rota["cfg"], rota["linhas"]
@@ -585,7 +642,8 @@ def preparar(raiz, pessoas, segunda: date, rota=None, pasta=None,
                 linhas_de[cod], nomes.get(cod, cod),
                 nu.nome_supervisor(cfg, cod), segunda,
                 pasta / f"ROTA_{segunda:%Y%m%d}_{cod}_"
-                        f"{ep._slug(nomes.get(cod, cod))}.pdf")
+                        f"{ep._slug(nomes.get(cod, cod))}.pdf",
+                para_web=para_web)
         return pdfs[cod]
     itens = []
     for p in pessoas:
@@ -605,3 +663,22 @@ def preparar(raiz, pessoas, segunda: date, rota=None, pasta=None,
             "eml": str(pasta / f"EMAIL_{p['cargo']}_{ep._slug(p['nome'])}"
                                f".eml")})
     return itens
+
+
+def preparar_para_web(raiz, pessoas=None, segunda: date | None = None,
+                      rota=None, pasta=None, log=None) -> list:
+    """T-0038 Etapa 2 (§10.15.6, P1 A): gera os PDFs da rota da semana
+    sanitizados para o site (sem TELEFONE, ENDERECO, N° e links Google Maps)."""
+    raiz = Path(raiz)
+    segunda = segunda or semana_de()
+    rota = rota or rota_da_semana(raiz, segunda)
+    if pessoas is None:
+        cfg = rota["cfg"]
+        nomes = {nu.texto(p.get("cod_protheus")): nu.texto(p.get("nome"))
+                 for p in cfg.get("pessoas") or []}
+        pessoas = [
+            {"cargo": "VENDEDOR", "cod": cod, "nome": nomes.get(cod, cod),
+             "vendedores": [cod], "email": ""}
+            for cod in sorted(rota["linhas"]) if rota["linhas"].get(cod)]
+    return preparar(raiz, pessoas, segunda, rota=rota, pasta=pasta,
+                    log=log, para_web=True)
