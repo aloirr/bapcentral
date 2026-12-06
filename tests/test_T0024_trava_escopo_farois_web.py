@@ -48,7 +48,8 @@ def test_RN_GER_006_trava_lista_permitida_lote2_T0023_T0036_e_fretes_T0037():
     assert FAROIS_OBRIGATORIOS == ({"pl_inadimplencia", "pv_pedidos",
                                     "pl_entregas", "vc_visitas", "vc_meta"}
                                    | set(FAROIS_LOTE2) | set(FAROIS_T0023)
-                                   | set(FAROIS_T0036) | set(FAROIS_T0037))
+                                   | set(FAROIS_T0036) | set(FAROIS_T0037)
+                                   | set(FAROIS_T0025))
     assert FAROIS_T0023 == {
         "pl_garantias": ("sem_estado",),
         "pl_devolucoes": ("tabela", "Devoluções", "FILIAL", "filial"),
@@ -59,14 +60,14 @@ def test_RN_GER_006_trava_lista_permitida_lote2_T0023_T0036_e_fretes_T0037():
     # T-0037: + o pl_fretes, obrigatório, pela UF do cliente (RN-GER-006)
     assert FAROIS_T0037 == {
         "pl_fretes": ("tabela", "Notas com frete", "UF", "uf")}
-    # T-0025: + os 5 faróis como opcionais até o robô entrar no main
+    # T-0025: + os 5 faróis obrigatórios após robô no main
     assert FAROIS_T0025 == {
         "farol_pv": ("sem_estado",),
         "farol_vc": ("sem_estado",),
         "farol_pl": ("sem_estado",),
         "vc_champions": ("sem_estado",),
         "tm_expositores": ("tabela", "Expositores", "UF", "uf")}
-    assert FAROIS_PERMITIDOS == FAROIS_OBRIGATORIOS | set(FAROIS_T0025)
+    assert FAROIS_PERMITIDOS == FAROIS_OBRIGATORIOS
     assert FORA not in FAROIS_PERMITIDOS
 
 
