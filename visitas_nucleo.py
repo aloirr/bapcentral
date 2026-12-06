@@ -1619,12 +1619,32 @@ _FORMATO_CABECALHO = {
     "% VISITAS REALIZADAS NA SEQUENCIA PREVISTA": "numero",
 }
 
-_RX_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
-_RX_CNPJ = re.compile(
-    r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)(?<!\d[.,])\d{14}(?!\d)(?![.,]\d)")
-_RX_CPF = re.compile(
-    r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)")
-_RX_FONE = re.compile(r"\(?\d{2}\)?\s?9?\d{4}-\d{4}|\(\d{2}\)\s?\d{8,9}")
+# T-0049: delega a rede de deteccao de dado pessoal (RN-GER-011 / RN-VIS-007)
+# para a fonte unica em relatorios_nucleo.py, mantendo fallback identico para
+# execucao isolada no cron de visitas sem dependencias extras.
+try:
+    import relatorios_nucleo as _rn_pii               # noqa: PLC0415
+    _RX_EMAIL = getattr(_rn_pii, "RX_VISITA_EMAIL",
+                        re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"))
+    _RX_CNPJ = getattr(
+        _rn_pii, "RX_VISITA_CNPJ",
+        re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)(?<!\d[.,])\d{14}(?!\d)(?![.,]\d)"))
+    _RX_CPF = getattr(
+        _rn_pii, "RX_VISITA_CPF",
+        re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)"))
+    _RX_FONE = getattr(
+        _rn_pii, "RX_VISITA_FONE",
+        re.compile(r"\(?\d{2}\)?\s?9?\d{4}-\d{4}|\(\d{2}\)\s?\d{8,9}"))
+    _ACHAR_REDE_RN = getattr(_rn_pii, "achar_dado_pessoal_rede", None)
+except Exception:                                     # noqa: BLE001
+    _RX_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+    _RX_CNPJ = re.compile(
+        r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)(?<!\d[.,])\d{14}(?!\d)(?![.,]\d)")
+    _RX_CPF = re.compile(
+        r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)")
+    _RX_FONE = re.compile(r"\(?\d{2}\)?\s?9?\d{4}-\d{4}|\(\d{2}\)\s?\d{8,9}")
+    _ACHAR_REDE_RN = None
+
 _RX_FORMATO = {
     "ord": re.compile(r"^\d{1,6}$"),
     "codigo": _RX_CODIGO_CLIENTE,
@@ -1650,6 +1670,8 @@ TIPOS_ACHADO = tuple(t for t, _ in _REDE) + ("formato",)
 
 
 def _na_rede(s: str, tipos=None) -> str | None:
+    if _ACHAR_REDE_RN is not None:
+        return _ACHAR_REDE_RN(s, tipos)
     for tipo, rx in _REDE:
         if (tipos is None or tipo in tipos) and rx.search(s):
             return tipo
