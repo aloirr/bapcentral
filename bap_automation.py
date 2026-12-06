@@ -10652,6 +10652,397 @@ def pdfs_pessoas_web(raiz, hoje=None, log=None):
         return None
 
 
+def rh_export_executivo_web(raiz, hoje=None, log=None):
+    """(T-0038 Etapa 2, §10.15.6) O Excel do Exportar para o RH do Painel
+    Executivo (`rn.exportar_rh_executivo` + `bv._exportar_excel_rv`):
+    {"rotulo", "xlsx" (base64)} ou None. Sem dado pessoal no log; nunca levanta."""
+    log = log or (lambda m: None)
+    try:
+        import tempfile                                 # noqa: PLC0415
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        import bap_visual as _bv                        # noqa: PLC0415
+        hoje = hoje or _agora_manaus().date()
+        hoje = hoje.date() if isinstance(hoje, datetime) else hoje
+        rel = _rn.exportar_rh_executivo(_rn.Contexto(
+            Path(raiz), hoje, None,
+            params_farol_web(RID_META_WEB, hoje.year, hoje.month)))
+        rel["area"] = _rn.VEN
+        with tempfile.TemporaryDirectory() as tmp:
+            arq = _bv._exportar_excel_rv(rel, Path(tmp) / "rh_executivo.xlsx")
+            b64 = base64.b64encode(Path(arq).read_bytes()).decode("ascii")
+        rot = (f"Executivo {_rn.rotulo_mes(rel.get('competencia') or '')}"
+               f" · resultado até {rel.get('resultado_ate') or ''}").strip()
+        return {"rotulo": rot[:80], "xlsx": b64}
+    except Exception as erro:                           # noqa: BLE001
+        log(f"Excel do RH Executivo web: fora do pacote ({type(erro).__name__}).")
+        return None
+
+
+def rh_exports_todos_web(raiz, hoje=None, log=None) -> dict:
+    """(T-0038 Etapa 2) Coleta rh_export para vc_meta e vc_painel (isolados)."""
+    out = _anexo_meta_web(rh_export_web, raiz, hoje, log)
+    ex = rh_export_executivo_web(raiz, hoje, log)
+    if ex:
+        out["vc_painel"] = ex
+    return out
+
+
+def _montar_bloco_pdfs_web(rotulo: str, prontos: list, rn_, log) -> dict | None:
+    """Empacota lista de {pessoa, anexo} em {"rotulo", "itens": [...]} validando
+    %PDF e sanitizando rotulos contra PII (RN-GER-011)."""
+    itens = []
+    for n, it in enumerate(prontos[:MAX_PDFS_PESSOAS], 1):
+        p = it.get("pessoa") or {}
+        arq = Path(it.get("anexo") or "")
+        if not arq.is_file():
+            continue
+        dados = arq.read_bytes()
+        if not dados.startswith(b"%PDF"):
+            continue
+        cargo = str(p.get("cargo") or "VENDEDOR").capitalize()
+        nome = rn_._curto_pessoa(rn_.sem_documento(str(p.get("nome") or "")))
+        cod = str(p.get("cod") or "").strip()
+        rot_it = f"{cargo} · {nome}"
+        if str(p.get("cargo") or "").upper() == "VENDEDOR" and cod:
+            rot_it += f" · cód. {rn_._cod6(cod)}"
+        rot_it = rn_.texto_sem_contato(rot_it)[:80]
+        itens.append({
+            "id": f"p{n:02d}",
+            "rotulo": rot_it or f"Item {n:02d}",
+            "pdf": base64.b64encode(dados).decode("ascii"),
+        })
+    if not itens:
+        return None
+    rot_limpo = rn_.texto_sem_contato(str(rotulo or ""))[:80]
+    return {"rotulo": rot_limpo or "PDFs por pessoa", "itens": itens}
+
+
+def pdfs_inadimplencia_web(raiz, hoje=None, log=None):
+    """(T-0038 Etapa 2, §10.15.6) PDFs de inadimplencia sanitizados para a web
+    (sem coluna TELEFONE, RN-GER-011 / RN-GER-017). Nunca envia PDF sem modo web;
+    nunca levanta."""
+    log = log or (lambda m: None)
+    try:
+        import tempfile                                 # noqa: PLC0415
+        import email_inadimplencia as _ei               # noqa: PLC0415
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        if not hasattr(_ei, "preparar_para_web"):
+            log("PDFs inadimplencia web: modulo sem preparar_para_web; fora.")
+            return None
+        hoje = hoje or _agora_manaus().date()
+        hoje = hoje.date() if isinstance(hoje, datetime) else hoje
+        with tempfile.TemporaryDirectory() as tmp:
+            prontos = _ei.preparar_para_web(Path(raiz), pasta=Path(tmp))
+            return _montar_bloco_pdfs_web(
+                f"Inadimplência · posição {hoje:%d/%m/%Y}", prontos, _rn, log)
+    except Exception as erro:                           # noqa: BLE001
+        log(f"PDFs inadimplencia web: fora do pacote ({type(erro).__name__}).")
+        return None
+
+
+def pdfs_rota_web(raiz, hoje=None, log=None):
+    """(T-0038 Etapa 2, §10.15.6) PDFs da rota da semana sanitizados para a web
+    (sem TELEFONE, ENDERECO, NUMERO e Google Maps). Nunca levanta."""
+    log = log or (lambda m: None)
+    try:
+        import tempfile                                 # noqa: PLC0415
+        import email_rota as _er                        # noqa: PLC0415
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        if not hasattr(_er, "preparar_para_web"):
+            log("PDFs rota web: modulo sem preparar_para_web; fora.")
+            return None
+        hoje = hoje or _agora_manaus().date()
+        hoje = hoje.date() if isinstance(hoje, datetime) else hoje
+        seg = _er.semana_de(hoje)
+        with tempfile.TemporaryDirectory() as tmp:
+            prontos = _er.preparar_para_web(Path(raiz), segunda=seg,
+                                            pasta=Path(tmp))
+            return _montar_bloco_pdfs_web(
+                f"Rota da semana · {_er.rotulo_semana(seg)}", prontos, _rn, log)
+    except Exception as erro:                           # noqa: BLE001
+        log(f"PDFs rota web: fora do pacote ({type(erro).__name__}).")
+        return None
+
+
+def pdfs_pessoas_todos_web(raiz, hoje=None, log=None) -> dict:
+    """(T-0038 Etapa 2) Coleta pdfs_pessoas de vc_meta, pl_inadimplencia e
+    vc_planner, cada um isolado no proprio try."""
+    out = _anexo_meta_web(pdfs_pessoas_web, raiz, hoje, log)
+    inad = pdfs_inadimplencia_web(raiz, hoje, log)
+    if inad:
+        out["pl_inadimplencia"] = inad
+    rota = pdfs_rota_web(raiz, hoje, log)
+    if rota:
+        out["vc_planner"] = rota
+    return out
+
+
+# (T-0040, §10.16) Fila de troca de loja de coleta pela web (so admin):
+# GET /api/robo/loja-coleta, POST /api/robo/loja-coleta/confirmar.
+LOJAS_COLETA_WEB = ("MANAUS", "BOA VISTA", "BELÉM", "SANTARÉM",
+                    "SÃO LUÍS", "CUIABÁ")
+ROTA_LOJA_COLETA_WEB = "/api/robo/loja-coleta"
+PASTA_LOJA_COLETA_WEB = Path(SUBPASTA_SISTEMA) / "_LOJA_COLETA_WEB"
+ARQ_ESTADO_LOJA_COLETA_WEB = "ESTADO_LOJA_COLETA_WEB.json"
+ARQ_LOJA_COLETA_CONFIG = Path(SUBPASTA_SISTEMA) / "loja_coleta_config.json"
+
+
+def aplicar_loja_coleta_web(raiz, reg: dict, agora=None) -> tuple:
+    """(T-0040, §10.16) Valida a loja (lista branca), faz copia diaria byte a
+    byte antes da 1a alteracao em RELATORIOS/_EDICOES_WEB/ANTES/... e grava
+    atomicamente `SISTEMA BAP/loja_coleta_config.json`.
+    Devolve (status, motivo, extra). Falha de disco = pendente sem gravar."""
+    import relatorios_nucleo as _rn                     # noqa: PLC0415
+    ref = _com_fuso_manaus(agora)
+    loja = str((reg or {}).get("loja") or "").strip().upper()
+    if loja not in LOJAS_COLETA_WEB:
+        return "erro", "loja de coleta inválida", {}
+    motivo = " ".join(str((reg or {}).get("motivo") or "").split())[:120]
+    if re.search(r"[\x00-\x1f\x7f]", motivo):
+        return "erro", "motivo inválido", {}
+    if motivo and _rn.texto_sem_contato(motivo) != motivo:
+        return "erro", "motivo com dado pessoal", {}
+    arq = Path(raiz) / ARQ_LOJA_COLETA_CONFIG
+    loja_ant = ""
+    try:
+        if arq.is_file():
+            cur = json.loads(arq.read_text(encoding="utf-8"))
+            if isinstance(cur, dict):
+                loja_ant = str(cur.get("loja") or "")
+    except (OSError, ValueError):
+        loja_ant = ""
+    try:
+        if arq.is_file():
+            _copia_antes_web(raiz, arq, hoje=ref.date())
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        novo_cfg = {
+            "loja": loja,
+            "alterado_em": ref.isoformat(timespec="seconds"),
+            "alterado_por": f"web:{str((reg or {}).get('login') or '')[:40]}",
+            "pedido_id": str((reg or {}).get("id") or "")[:32],
+            "motivo": motivo,
+        }
+        tmp = arq.with_name(f".tmp_{arq.name}")
+        tmp.write_text(json.dumps(novo_cfg, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        os.replace(tmp, arq)
+    except OSError:
+        return "pendente", "falha de disco", {}
+    return "aplicada", "", {
+        "loja_anterior": loja_ant,
+        "antes": {"loja": loja_ant},
+        "depois": {"loja": loja},
+    }
+
+
+def sincronizar_loja_coleta_web(raiz, base: str, token: str, sessao=None,
+                                log=print) -> dict:
+    """(T-0040, §10.16) Puxa /api/robo/loja-coleta, aplica no PC com backup
+    diario e idempotencia pelo id (APLICADAS_WEB), e confirma na API.
+    Log so com contagens (zero PII). Nunca levanta."""
+    try:
+        sessao = sessao or __import__("requests")
+        feitos = aplicadas_web(raiz)
+
+        def ja(reg, _epoca):
+            return feitos.get(str(reg.get("id") or ""))
+
+        def aplicar(reg, extra):
+            st, mot, ex = aplicar_loja_coleta_web(raiz, reg)
+            extra.update(ex)
+            return st, mot
+
+        def registrar(reg, status, motivo, epoca, extra):
+            reg_log = {
+                "seq": reg.get("seq"),
+                "id": reg.get("id"),
+                "usuario": reg.get("login"),
+                "rid": "dados_robo",
+                "tabela": "loja_coleta",
+                "chave": "loja_coleta",
+                "valores": {"loja": reg.get("loja")},
+                "antes": extra.get("antes") if isinstance(extra, dict) else {},
+            }
+            _registrar_aplicada_web(raiz, reg_log, status, motivo, epoca, extra)
+            feitos[str(reg.get("id") or "")] = (status, motivo)
+
+        return puxar_fila_web(
+            raiz, ROTA_LOJA_COLETA_WEB,
+            Path(raiz) / PASTA_LOJA_COLETA_WEB / ARQ_ESTADO_LOJA_COLETA_WEB,
+            aplicar=aplicar, ja_feitos=ja, registrar=registrar,
+            base=base, token=token, sessao=sessao, log=log,
+            rotulo="Loja coleta web", mudo_404=True)
+    except Exception as erro:                           # noqa: BLE001
+        log(f"Loja coleta web: nao terminei ({type(erro).__name__}).")
+        return {"aplicadas": 0, "erros": 1, "pendentes": 0,
+                "confirmado": False}
+
+
+# (T-0041, §10.17) Cadastros do Analista na web (SOMENTE LEITURA, 6 secoes).
+# Escrita pela web (T-0042) permanece desativada ate autorizacao explicita.
+RID_CADASTROS_WEB = "cadastros_analista"
+MAX_CADASTROS_WEB_BYTES = 524_288
+_CHAVES_PII_CADASTROS = (
+    "TELEFONE", "FONE", "CELULAR", "WHATSAPP", "EMAIL", "E-MAIL",
+    "CPF", "CNPJ", "SENHA", "TOKEN", "SECRET", "CHAVE",
+)
+_CHAVES_PLANNER_SEGURAS = (
+    "versao", "mes", "feriados", "parametros",
+    "rota_cidade", "rota_cidade_fora",
+)
+_CHAVES_META_SEGURAS = (
+    "modo", "competencia", "faixas", "piso_cliente", "piso_so_com_faturamento",
+    "piso_vendedor", "piso_zona", "meta_geral", "meta_mes_de_casa",
+    "pct_visita", "meta_visita_por_du", "meta_visita_interior",
+    "pct_positivacao", "meta_cadastro", "categorias", "rv",
+    "por_uf", "por_zona", "metas_gerais",
+)
+
+
+def _sanitizar_cadastro_web(val, rn_):
+    """Remove chaves de contato/segredo e mascara qualquer PII (RN-GER-011)."""
+    if isinstance(val, dict):
+        out = {}
+        for k, v in val.items():
+            ku = str(k).upper()
+            if any(p in ku for p in _CHAVES_PII_CADASTROS):
+                continue
+            out[str(k)] = _sanitizar_cadastro_web(v, rn_)
+        return out
+    if isinstance(val, list):
+        return [_sanitizar_cadastro_web(x, rn_) for x in val]
+    if isinstance(val, str):
+        return rn_.texto_sem_contato(val)
+    return val
+
+
+def _sha16_cadastro_web(val) -> str:
+    import hashlib                                      # noqa: PLC0415
+    bruto = json.dumps(val, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(bruto).hexdigest()[:16]
+
+
+def cadastros_analista_web(raiz, hoje=None, log=None):
+    """(T-0041, §10.17) Le as 6 configs locais do Analista em modo SOMENTE
+    LEITURA, filtra apenas parametros operacionais sem PII (RN-GER-011) e sem
+    folha/RH individual, e devolve o farol auxiliar `cadastros_analista` ou
+    None se nenhuma config existir. Nunca levanta."""
+    log = log or (lambda m: None)
+    try:
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        base = Path(raiz)
+        secoes = []
+
+        def _ler_json_seguro(nome: str):
+            arq = base / nome
+            if not arq.is_file():
+                return None
+            return json.loads(arq.read_text(encoding="utf-8"))
+
+        # 1. Planner (sem pessoas, sem areas nem rota_fixa por cliente)
+        d = _ler_json_seguro("planner_config.json")
+        if isinstance(d, dict):
+            val = {k: d[k] for k in _CHAVES_PLANNER_SEGURAS if k in d}
+            val["total_zonas"] = len(d.get("zonas") or [])
+            val["total_areas"] = len(d.get("areas") or {})
+            val["total_rotas_fixas"] = len(d.get("rota_fixa") or {})
+            val = _sanitizar_cadastro_web(val, _rn)
+            secoes.append({
+                "secao": "planner", "rotulo": "Planner",
+                "arquivo": "planner_config.json",
+                "sha": _sha16_cadastro_web(val),
+                "valor": val,
+                "resumo": (f"Mês {val.get('mes') or '—'} · "
+                           f"{len(val.get('feriados') or [])} feriado(s) · "
+                           f"{val['total_zonas']} zona(s)"),
+            })
+
+        # 2. Metas e RV (so parametros gerais, sem e-mails nem folha/RH)
+        d = _ler_json_seguro("meta_config.json")
+        if isinstance(d, dict):
+            val = {k: d[k] for k in _CHAVES_META_SEGURAS if k in d}
+            val = _sanitizar_cadastro_web(val, _rn)
+            secoes.append({
+                "secao": "metas_rv", "rotulo": "Metas e RV",
+                "arquivo": "meta_config.json",
+                "sha": _sha16_cadastro_web(val),
+                "valor": val,
+                "resumo": (f"Competência {val.get('competencia') or '—'} · "
+                           f"modo {val.get('modo') or '—'}"),
+            })
+
+        # 3. Kits (oportunidade_config.json)
+        d = _ler_json_seguro("oportunidade_config.json")
+        if isinstance(d, dict):
+            val = _sanitizar_cadastro_web(d, _rn)
+            n_kits = len(val.get("kit") or {}) if isinstance(val.get("kit"), dict) else 0
+            secoes.append({
+                "secao": "kits", "rotulo": "Kits",
+                "arquivo": "oportunidade_config.json",
+                "sha": _sha16_cadastro_web(val),
+                "valor": val,
+                "resumo": f"{n_kits} grupo(s) de kit configurado(s)",
+            })
+
+        # 4. Meta de saldo
+        d = _ler_json_seguro("meta_saldo_config.json")
+        if isinstance(d, dict):
+            val = _sanitizar_cadastro_web(d, _rn)
+            secoes.append({
+                "secao": "meta_saldo", "rotulo": "Meta de saldo",
+                "arquivo": "meta_saldo_config.json",
+                "sha": _sha16_cadastro_web(val),
+                "valor": val,
+                "resumo": f"{len(val)} competência(s) cadastrada(s)",
+            })
+
+        # 5. Transportadoras
+        d = _ler_json_seguro("transportadoras_config.json")
+        if isinstance(d, dict):
+            val = _sanitizar_cadastro_web(d, _rn)
+            n_tr = len(val.get("transportadoras") or []) if isinstance(val.get("transportadoras"), list) else 0
+            secoes.append({
+                "secao": "transportadoras", "rotulo": "Transportadoras",
+                "arquivo": "transportadoras_config.json",
+                "sha": _sha16_cadastro_web(val),
+                "valor": val,
+                "resumo": f"{n_tr} transportadora(s) configurada(s)",
+            })
+
+        # 6. Rotina DDR (feriados e rotina operacional, sem contatos da equipe)
+        d = _ler_json_seguro("farol_ddr_config.json")
+        if isinstance(d, dict):
+            val = {
+                "feriados": d.get("feriados") or [],
+                "rotina": d.get("rotina") or [],
+                "total_equipe": len(d.get("equipe") or []),
+            }
+            val = _sanitizar_cadastro_web(val, _rn)
+            secoes.append({
+                "secao": "rotina_ddr", "rotulo": "Rotina DDR",
+                "arquivo": "farol_ddr_config.json",
+                "sha": _sha16_cadastro_web(val),
+                "valor": val,
+                "resumo": (f"{len(val['rotina'])} atividade(s) · "
+                           f"{len(val['feriados'])} feriado(s)"),
+            })
+
+        if not secoes:
+            return None
+        bloco = {
+            "titulo": "Cadastros do Analista",
+            "alterado_em": _agora_manaus().isoformat(timespec="seconds"),
+            "secoes": secoes,
+        }
+        if len(json.dumps(bloco, ensure_ascii=False).encode("utf-8")) > MAX_CADASTROS_WEB_BYTES:
+            log("Cadastros do Analista web: acima do teto de 512 KB; fora do pacote.")
+            return None
+        return bloco
+    except Exception as erro:                           # noqa: BLE001
+        log(f"Cadastros do Analista web: fora do pacote ({type(erro).__name__}).")
+        return None
+
+
 # (T-0038) Fila de pedidos de envio da parcial (site -> PC): GET /api/envios,
 # POST /api/envios/confirmar, no padrao das edicoes. Cada pedido novo
 # "envio_parcial_meta" monta os PDFs e manda pelo Outlook (email_parcial).
@@ -10976,7 +11367,7 @@ def pacote_formato1_web(pacote: dict) -> dict:
     cartoes e do topo vai. Devolve outro dicionario; o de entrada nao muda."""
     novo = dict(pacote)
     rels = {k: v for k, v in (pacote.get("relatorios") or {}).items()
-            if not _eh_auxiliar_painel_web(k)}
+            if not _eh_auxiliar_painel_web(k) and k != RID_CADASTROS_WEB}
     painel = rels.get("vc_painel")
     if isinstance(painel, dict):
         painel = dict(painel)
@@ -11229,7 +11620,7 @@ def montar_pacote_web(resultados: dict, ano: int, mes: int,
                       cobranca=None, parciais=None, csvs=None,
                       cortar: bool = True, rh_exports=None,
                       pdfs_pessoas=None, envios=None,
-                      robo=None) -> dict:
+                      robo=None, cadastros_analista=None) -> dict:
     """Funcao pura: recebe {"vc_painel": r} ja montado e leva so as abas
     resultado e produtividade, limpas para JSON. `cobranca` ({rid: bloco},
     T-0017 entrega 2): o bloco de cobranca_whatsapp.pacote_web do
@@ -11255,6 +11646,8 @@ def montar_pacote_web(resultados: dict, ano: int, mes: int,
             if pn:
                 val["paineis"] = pn
             _anexar_supervisor_e_mes_anterior_web(val, resultados or {}, ano, mes)
+            if isinstance(rh_exports, dict) and rh_exports.get("vc_painel"):
+                val["rh_export"] = rh_exports["vc_painel"]  # T-0038 Etapa 2
             limpos["vc_painel"] = val
             _anexar_auxiliares_painel_web(limpos, rel, resultados or {})
     for rid in FAROIS_WEB:                  # (T-0017) cada farol isolado
@@ -11290,6 +11683,8 @@ def montar_pacote_web(resultados: dict, ano: int, mes: int,
                 if par_ed:
                     val["parametros_edicao"] = par_ed
             limpos[rid] = val
+    if isinstance(cadastros_analista, dict) and cadastros_analista.get("secoes") is not None:
+        limpos[RID_CADASTROS_WEB] = _para_json(cadastros_analista)  # T-0041
     pacote = {"versao_contrato": versao, "gerado_em": agora.isoformat(),
               "ano": int(ano), "mes": int(mes), "relatorios": limpos}
     if isinstance(robo, dict):
@@ -13052,6 +13447,9 @@ def passo_pacote_web(simular_pacote: bool = False) -> dict:
                 sincronizar_envios_web(       # (T-0038) pedidos de envio
                     PASTA_LOCAL, _base, _tk,
                     log=lambda m: log.info("%s", str(m).replace(_tk, "***")))
+                sincronizar_loja_coleta_web(  # (T-0040) troca loja de coleta
+                    PASTA_LOCAL, _base, _tk,
+                    log=lambda m: log.info("%s", str(m).replace(_tk, "***")))
                 sincronizar_visitas_web(      # (T-0045) o que a nuvem baixou
                     PASTA_LOCAL, _base, _tk,
                     log=lambda m: log.info("%s", str(m).replace(_tk, "***")))
@@ -13070,11 +13468,13 @@ def passo_pacote_web(simular_pacote: bool = False) -> dict:
                                   log.warning("%s", m)),
             csvs=csvs_importar_web(PASTA_LOCAL, hoje.date(), log=lambda m:
                                    log.warning("%s", m)),
-            rh_exports=_anexo_meta_web(rh_export_web, PASTA_LOCAL, hoje.date(),
-                                       log=lambda m: log.warning("%s", m)),
-            pdfs_pessoas=_anexo_meta_web(pdfs_pessoas_web, PASTA_LOCAL, hoje.date(),
-                                           log=lambda m: log.warning("%s", m)),
+            rh_exports=rh_exports_todos_web(PASTA_LOCAL, hoje.date(),
+                                            log=lambda m: log.warning("%s", m)),
+            pdfs_pessoas=pdfs_pessoas_todos_web(PASTA_LOCAL, hoje.date(),
+                                                log=lambda m: log.warning("%s", m)),
             envios=_envio_parcial_web(PASTA_LOCAL),
+            cadastros_analista=cadastros_analista_web(
+                PASTA_LOCAL, hoje.date(), log=lambda m: log.warning("%s", m)),
             cortar=False)           # T-0035: corta no envio (por farol ou global)
         if simular_pacote:
             pasta = Path(tempfile.gettempdir()) / "BAP_PACOTE_WEB"
