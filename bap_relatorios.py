@@ -2480,7 +2480,9 @@ class VistaTabela:
             ent = ttk.Entry(barra, textvariable=self.busca, width=22)
             ent.pack(side="left")
             ent.bind("<KeyRelease>", lambda e: self.aplicar())
-        if (t.get("edicao") or {}).get("novo"):
+        if ((t.get("edicao") or {}).get("novo")
+                and ((janela.rel or {}).get("id"), t.get("titulo"))
+                not in EDICAO_SO_WEB):
             ttk.Button(barra, text="Novo", style="Verde.TButton",
                        command=self.novo).pack(side="left", padx=(16, 0))
         if self._tem_garantia(t, janela.rel):
@@ -2901,6 +2903,10 @@ class VistaTabela:
 
     def novo(self):
         """Uma linha nova (so nas tabelas que deixam acrescentar)."""
+        if ((self.janela.rel or {}).get("id"),
+                self.t.get("titulo")) in EDICAO_SO_WEB:
+            messagebox.showinfo("Novo", MSG_EDICAO_SO_WEB, parent=self.janela)
+            return
         ed = self.t["edicao"]
         self._n_novo = getattr(self, "_n_novo", 0) + 1
         linha = [None] * len(self.t["colunas"]) + [f"NOVO-{self._n_novo}"]
@@ -3623,6 +3629,10 @@ class DialogoChampions(tk.Toplevel):
 
     # ------------------------------------------------------------ salvar
     def salvar(self):
+        # (T-0025 v2, ADR 0005, RN-GER-016) so leitura no PC: a edicao e pela BAP Central web
+        messagebox.showinfo("Parâmetros das campanhas", MSG_EDICAO_SO_WEB,
+                            parent=self)
+        return
         bc = self.bc
         cfg = dict(self.cfg)
         for rot, chave, un, var in self.campos:
@@ -4423,7 +4433,18 @@ EDICAO_SO_WEB = {("pv_pedidos", "Pedidos"), ("pl_entregas", "Entregas"),
                  ("pl_fretes", "Notas com frete"),
                  # (T-0023) NCC, Devolucoes e Garantias: so leitura no PC
                  ("pl_ncc", "NCC pendentes"), ("pl_devolucoes", "Devoluções"),
-                 ("pl_garantias", "Garantias")}
+                 ("pl_garantias", "Garantias"),
+                 # (T-0025 v2) DDR (9 pares) e Expositores: so leitura no PC
+                 ("farol_pv", "Hoje"),
+                 ("farol_pv", "Pendentes de marcação"),
+                 ("farol_pv", "Até hoje"),
+                 ("farol_vc", "Hoje"),
+                 ("farol_vc", "Pendentes de marcação"),
+                 ("farol_vc", "Até hoje"),
+                 ("farol_pl", "Hoje"),
+                 ("farol_pl", "Pendentes de marcação"),
+                 ("farol_pl", "Até hoje"),
+                 ("tm_expositores", "Expositores")}
 MSG_EDICAO_SO_WEB = "A edição agora é só pela BAP Central web."
 
 
