@@ -123,8 +123,11 @@ def bairros(raiz) -> dict:
 
 
 def montar_pessoa(farol: dict, pessoa: dict, posicao: str,
-                  bairros_cli: dict | None = None) -> dict:
-    """O relatorio (para o PDF) so com os clientes da pessoa."""
+                  bairros_cli: dict | None = None,
+                  para_web: bool = False) -> dict:
+    """O relatorio (para o PDF) so com os clientes da pessoa.
+    Com para_web=True (T-0038 Etapa 2, RN-GER-011/RN-GER-017): remove a
+    coluna TELEFONE e sanitiza documento nos nomes de clientes."""
     tc = {t["titulo"]: t for t in farol["tabelas"]}
     c, t = tc["Por cliente"], tc["Títulos"]
     ic = {x["nome"]: i for i, x in enumerate(c["colunas"])}
@@ -144,10 +147,14 @@ def montar_pessoa(farol: dict, pessoa: dict, posicao: str,
 
     def _bairro(cli):
         return bairros_cli.get(_chave(cli), "")
+
+    def _nome(v):
+        return rn.sem_documento(v) if para_web else v
+
     nome_c = ("CLIENTE", "NOME", "BAIRRO", "CIDADE", "UF") + (
         ("VENDEDOR",) if ver_vend else ()) + (
         "TÍTULOS VENCIDOS", "EM ATRASO", "MAIOR ATRASO", "FAIXA",
-        "A VENCER", "ÚLTIMA COMPRA", "TELEFONE")   # (30/10) sem PEDIDO EM ABERTO
+        "A VENCER", "ÚLTIMA COMPRA") + (() if para_web else ("TELEFONE",))
     larg = {"NOME": 190, "BAIRRO": 120, "CIDADE": 110, "VENDEDOR": 150,
             "TELEFONE": 105}
     tipo = {x["nome"]: x["tipo"] for x in c["colunas"]}
@@ -155,7 +162,8 @@ def montar_pessoa(farol: dict, pessoa: dict, posicao: str,
                   tipo.get(n_, "texto"), larg.get(n_)) for n_ in nome_c]
     lin_c = []
     for l in clis:
-        x = [_bairro(l[ic["CLIENTE"]]) if n_ == "BAIRRO" else l[ic[n_]]
+        x = [_bairro(l[ic["CLIENTE"]]) if n_ == "BAIRRO" else (
+            _nome(l[ic[n_]]) if n_ == "NOME" else l[ic[n_]])
              for n_ in nome_c]
         if ver_vend:
             j_ = nome_c.index("VENDEDOR")
@@ -165,13 +173,15 @@ def montar_pessoa(farol: dict, pessoa: dict, posicao: str,
     tons_c = ["alerta" if (l[ic["MAIOR ATRASO"]] or 0) > 30 else "atencao"
               for l in clis]
     nome_t = ("CLIENTE", "NOME", "BAIRRO", "FILIAL", "NF", "PARC.", "EMISSÃO",
-              "VENCIMENTO", "DIAS ATRASO", "CONDIÇÃO", "SALDO", "TELEFONE")
+              "VENCIMENTO", "DIAS ATRASO", "CONDIÇÃO", "SALDO") + (
+        () if para_web else ("TELEFONE",))
     tipo_t = {x["nome"]: x["tipo"] for x in t["colunas"]}
     cols_t = [col(n_, tipo_t.get(n_, "texto"),
                   {"NOME": 190, "BAIRRO": 120, "CONDIÇÃO": 120,
                    "TELEFONE": 105}.get(n_))
               for n_ in nome_t]
-    lin_t = [[_bairro(l[it["CLIENTE"]]) if n_ == "BAIRRO" else l[it[n_]]
+    lin_t = [[_bairro(l[it["CLIENTE"]]) if n_ == "BAIRRO" else (
+              _nome(l[it[n_]]) if n_ == "NOME" else l[it[n_]])
               for n_ in nome_t] for l in tits]
     tons_t = ["alerta" if (l[it["DIAS ATRASO"]] or 0) > 30 else "atencao"
               for l in tits]
@@ -187,7 +197,7 @@ def montar_pessoa(farol: dict, pessoa: dict, posicao: str,
     nome_a = ("CLIENTE", "NOME", "BAIRRO", "CIDADE") + (
         ("VENDEDOR",) if ver_vend else ()) + (
         "NF", "PARC.", "VENCIMENTO", "VENCE EM", "CONDIÇÃO", "SALDO",
-        "JÁ INADIMPLENTE", "TELEFONE")
+        "JÁ INADIMPLENTE") + (() if para_web else ("TELEFONE",))
     tipo_a = dict(tipo_t, **{"VENCE EM": "texto",
                              "JÁ INADIMPLENTE": "texto"})
     cols_a = [col(n_, tipo_a.get(n_, "texto"),
@@ -207,6 +217,8 @@ def montar_pessoa(farol: dict, pessoa: dict, posicao: str,
                 x.append(_vence_em(l[it["DIAS ATRASO"]]))
             elif n_ == "BAIRRO":
                 x.append(_bairro(l[it["CLIENTE"]]))
+            elif n_ == "NOME":
+                x.append(_nome(l[it["NOME"]]))
             elif n_ == "JÁ INADIMPLENTE":
                 x.append("SIM" if l[it["CLIENTE"]] in inad_cli else "")
             elif n_ == "VENDEDOR":
@@ -262,13 +274,15 @@ def montar_pessoa(farol: dict, pessoa: dict, posicao: str,
     tot_c[nome_c.index("EM ATRASO")] = atraso
     tot_c[nome_c.index("A VENCER")] = sum(l[ic["A VENCER"]] or 0
                                           for l in clis)
+    tot_t = None
+    if lin_t:
+        tot_t = ["TOTAL"] + [""] * (len(nome_t) - 1)
+        tot_t[nome_t.index("SALDO")] = sum(l[nome_t.index("SALDO")] for l in lin_t)
     rel["tabelas"] = [
         rn.tabela("Clientes inadimplentes", cols_c, lin_c, tons_c,
                   total=tot_c if lin_c else None),
         rn.tabela("Títulos vencidos", cols_t, lin_t, tons_t,
-                  total=(["TOTAL"] + [""] * (nome_t.index("SALDO") - 1)
-                         + [sum(l[nome_t.index("SALDO")] for l in lin_t), ""])
-                  if lin_t else None),
+                  total=tot_t),
         rn.tabela(f"A vencer em até {DIAS_A_VENCER} dias", cols_a, lin_a,
                   tons_a, total=tot_a if lin_a else None)]
     if not clis:
@@ -281,7 +295,7 @@ def montar_pessoa(farol: dict, pessoa: dict, posicao: str,
                       "a_vencer_clientes": len({l[it["CLIENTE"]]
                                                 for l in avenc}),
                       "a_vencer_linhas": [
-                          (l[it["NOME"]], l[it["CIDADE"]],
+                          (_nome(l[it["NOME"]]), l[it["CIDADE"]],
                            _bairro(l[it["CLIENTE"]]),
                            (rn._curto_pessoa(l[it["VENDEDOR"]])
                             if l[it["VENDEDOR"]] and not str(
@@ -290,17 +304,18 @@ def montar_pessoa(farol: dict, pessoa: dict, posicao: str,
                            l[it["NF"]], l[it["PARC."]],
                            l[it["VENCIMENTO"]],
                            _vence_em(l[it["DIAS ATRASO"]]),
-                           l[it["SALDO"]], l[it["TELEFONE"]],
+                           l[it["SALDO"]],
+                           "" if para_web else l[it["TELEFONE"]],
                            l[it["CLIENTE"]] in inad_cli)
                           for l in avenc],
-                      "top": [(l[ic["NOME"]], l[ic["CIDADE"]],
+                      "top": [(_nome(l[ic["NOME"]]), l[ic["CIDADE"]],
                                l[ic["EM ATRASO"]], l[ic["MAIOR ATRASO"]],
                                rn._curto_pessoa(l[ic["VENDEDOR"]])
                                if ver_vend and not str(
                                    l[ic["VENDEDOR"]]).startswith("(")
                                else l[ic["VENDEDOR"]],
                                _bairro(l[ic["CLIENTE"]]),
-                               l[ic["TELEFONE"]])
+                               "" if para_web else l[ic["TELEFONE"]])
                               for l in clis[:TOP_NO_EMAIL]]}
     return rel
 
@@ -436,10 +451,10 @@ def corpo_texto(rel, pessoa, posicao) -> str:
 
 
 def preparar(raiz, pessoas=None, pasta=None, log=None,
-             so_com_cliente=True) -> list[dict]:
+             so_com_cliente=True, para_web: bool = False) -> list[dict]:
     """Um PDF por pessoa e o e-mail. Quem nao tem cliente inadimplente nem
     titulo a vencer nos proximos DIAS_A_VENCER dias nao recebe
-    (so_com_cliente)."""
+    (so_com_cliente). Com para_web=True (T-0038 Etapa 2): PDFs sem TELEFONE."""
     raiz = Path(raiz)
     farol = rn.montar("pl_inadimplencia", raiz)
     ctx = rn.Contexto(raiz)
@@ -452,7 +467,7 @@ def preparar(raiz, pessoas=None, pasta=None, log=None,
     for p in pessoas or destinatarios(raiz):
         if log:
             log(f"Montando a inadimplência de {p['nome']}...")
-        rel = montar_pessoa(farol, p, posicao, bai)
+        rel = montar_pessoa(farol, p, posicao, bai, para_web=para_web)
         if so_com_cliente and not rel["_resumo"]["clientes"] \
                 and not rel["_resumo"]["a_vencer_titulos"]:
             continue
@@ -464,3 +479,11 @@ def preparar(raiz, pessoas=None, pasta=None, log=None,
                       "texto": corpo_texto(rel, p, posicao),
                       "anexo": Path(anexo), "resumo": rel["_resumo"]})
     return itens
+
+
+def preparar_para_web(raiz, pessoas=None, pasta=None, log=None,
+                      so_com_cliente=True) -> list[dict]:
+    """T-0038 Etapa 2 (§10.15.6): gera PDFs de inadimplência sanitizados
+    para o site (sem coluna TELEFONE, RN-GER-011 / RN-GER-017)."""
+    return preparar(raiz, pessoas=pessoas, pasta=pasta, log=log,
+                    so_com_cliente=so_com_cliente, para_web=True)

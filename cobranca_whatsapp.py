@@ -93,13 +93,12 @@ def fone_bonito(n: str) -> str:
 
 
 # ------------------------------------------------------------- a fila
-_DOC_INICIAL = re.compile(r"^\s*(?=(?:[.\-/\s]*\d){6})[\d.\-/\s]+")
-
-
 def nome_sem_documento(nome) -> str:
-    """Nome sem CPF/CNPJ (nem pedaco com 6+ digitos, ponto, traco ou barra)
-    no comeco. MEI: '12.345.678 FULANO' -> 'FULANO' (RN-POS-004)."""
-    return _DOC_INICIAL.sub("", texto(nome)).strip()
+    """Nome sem CPF/CNPJ (RN-GER-011 via relatorios_nucleo.sem_documento)
+    nem prefixo numerico de 6+ digitos no comeco (RN-POS-001 / RN-POS-004)."""
+    import relatorios_nucleo as rn                    # noqa: PLC0415
+    limpo = rn.sem_documento(texto(nome))
+    return re.sub(r"^\s*\d{6,}\s+", "", limpo).strip()
 
 
 def nome_saudacao(nome) -> str:
