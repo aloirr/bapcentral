@@ -6625,7 +6625,10 @@ FAROIS_WEB = ("pl_inadimplencia", "pv_pedidos", "pl_entregas", "vc_visitas",
               *RIDS_ANALISTA_WEB,
               # (T-0023 v2, 10.10) Garantias, Devolucoes e NCC, com as colunas
               # fechadas do contrato 10.10.2
-              "pl_garantias", "pl_devolucoes", "pl_ncc")
+              "pl_garantias", "pl_devolucoes", "pl_ncc",
+              # (T-0025 v2, 10.10) Farol DDR (3 areas), Campanhas BAP e Expositores
+              "farol_pv", "farol_vc", "farol_pl", "vc_champions",
+              "tm_expositores")
 # (T-0024) farois cujas tabelas vao com as colunas que o PC monta (sem a lista
 # fechada do contrato 10.7.3): so se corta o que nunca vai e se limpa o nome
 RIDS_LIVRES_WEB = ("pv_indicadores", "vc_base", "vc_planner", "pl_giro",
@@ -6660,7 +6663,9 @@ _TABELA_RECORTE_WEB = {"pl_inadimplencia": "Títulos", "pv_pedidos": "Pedidos",
                        # (T-0036, 10.11.1) so onde o kpis_de reproduz os cartoes
                        "vc_saldo": "Pedido a pedido",
                        "vc_markup": "Por pedido",
-                       "pl_fretes": "Notas com frete"}
+                       "pl_fretes": "Notas com frete",
+                       # (T-0025 v2, 10.10.1) Expositores pela UF do cliente
+                       "tm_expositores": "Expositores"}
 # (T-0036) farois cujo recorte por estado so vai se o kpis_de de todas as
 # linhas da tabela de origem der os cartoes da BAP inteira (10.11.1)
 RIDS_RECORTE_CONFERIDO_WEB = ("vc_saldo", "vc_markup")
@@ -6678,8 +6683,10 @@ _COLUNAS_PESSOA_TABELA_WEB = ("cliente", "cnpj", "cpf", "razão", "razao",
                               "fantasia", "nome", "telefone", "e-mail",
                               "email", "contato")
 # (T-0017, entrega 5) a Prospeccao agora vai ao site; fica no PC so o aviso
-# da pasta das fotos (a coluna FOTO nunca vai)
-_AVISO_SO_PC_WEB = ("foto da fachada", "(coluna foto)")
+# da pasta das fotos (a coluna FOTO nunca vai). (T-0025, 10.9.5/10.10.4):
+# Exportar campanha e "Parâmetros alterados em" ficam fora dos avisos publicos
+_AVISO_SO_PC_WEB = ("foto da fachada", "(coluna foto)",
+                    "exportar campanha", "parâmetros alterados em")
 
 
 # (T-0037, RN-GER-009) o manual da marca tira do site o #62BB47 e o #B3261E;
@@ -6813,7 +6820,15 @@ _FONTE_BAIXADO_WEB = {
     "pl_garantias": _MOVIMENTOS_WEB,
     "pl_ncc": (Path(BKP_BAPTOOLS), "Relatorio_NCC_Pendentes*.xlsx"),
     # Fretes (T-0037): notas VND dos mesmos Movimentos
-    "pl_fretes": _MOVIMENTOS_WEB}
+    "pl_fretes": _MOVIMENTOS_WEB,
+    # (T-0025 v2) DDR le FAROL_DDR_BAP_*.xlsx; Campanhas le Movimentos;
+    # Expositores le ACOMPANHAMENTO_EXPOSITORES.xlsx
+    "farol_pv": (Path(SUBPASTA_RELATORIOS), "FAROL_DDR_BAP_*.xlsx"),
+    "farol_vc": (Path(SUBPASTA_RELATORIOS), "FAROL_DDR_BAP_*.xlsx"),
+    "farol_pl": (Path(SUBPASTA_RELATORIOS), "FAROL_DDR_BAP_*.xlsx"),
+    "vc_champions": _MOVIMENTOS_WEB,
+    "tm_expositores": (Path(SUBPASTA_RELATORIOS),
+                       "ACOMPANHAMENTO_EXPOSITORES.xlsx")}
 
 
 def _baixado_em_da_base(rid: str, raiz=None, arquivo=None):
@@ -8438,12 +8453,15 @@ MAX_CSVS_WEB = 60                  # quantidade de CSVs do Protheus
 MAX_CSV_BYTES_WEB = 200_000        # por CSV (UTF-8)
 MAX_CSVS_TOTAL = 1_500_000         # soma dos CSVs (UTF-8)
 MAX_CORRECAO_BYTES = 2_000_000     # (T-0036, 10.11.4) JSON do anexo `correcao`
+MAX_PARAMETROS_BYTES = 262_144     # (T-0025, 10.9.5) bloco `parametros_edicao` (256 KB)
 AVISO_PARCIAIS_FORA = ("As parciais em imagem ficaram fora desta "
                        "atualização (pacote grande). Veja no PC.")
 AVISO_CSVS_FORA = ("Os CSVs do Protheus ficaram fora desta atualização "
                    "(pacote grande). Veja no PC.")
 AVISO_CORRECAO_FORA = ("O Excel de correção ficou fora desta atualização "
                        "(arquivo grande). Gere no PC.")
+AVISO_PARAMETROS_FORA = ("Os parâmetros das campanhas ficaram fora desta "
+                         "atualização (bloco grande). Edite no PC.")
 AVISO_MARKUP_ATIVOS = ("A aba Todos os produtos ficou só com os produtos com "
                        "estoque ou venda, para caber no pacote. Veja o resto "
                        "no PC.")
@@ -8476,15 +8494,17 @@ _FRACOES_ENTREGAS_WEB = (0.75, 0.5, 0.25)
 RIDS_TABELAS_WEB = ("pv_pedidos", "pl_entregas", "vc_visitas",
                     "pl_fretes") \
     + RIDS_LIVRES_WEB + RIDS_ANALISTA_WEB \
-    + ("pl_garantias", "pl_devolucoes", "pl_ncc")
-# (T-0023 v2, 10.10.1) o NCC nao tem painel no PC: os `graficos` viram blocos
-# `barras` do painel, na ordem do PC (o robo monta, a web nao calcula)
-_GRAFICOS_NO_PAINEL_WEB = ("pl_ncc",)
+    + ("pl_garantias", "pl_devolucoes", "pl_ncc",
+       "farol_pv", "farol_vc", "farol_pl", "vc_champions", "tm_expositores")
+# (T-0023 v2 / T-0025 v2, 10.10.1) NCC e Campanhas nao tem painel no PC:
+# os `graficos` viram blocos `barras` do painel, na ordem do PC
+_GRAFICOS_NO_PAINEL_WEB = ("pl_ncc", "vc_champions")
 # colunas que nunca vao (sem acento, maiusculas), em qualquer tabela/junta/sub-aba
 _COLUNAS_FORA_WEB = frozenset({
     "TELEFONE", "CELULAR", "WHATSAPP", "CNPJ", "CPF", "E-MAIL", "EMAIL",
     "CONTATO", "FOTO", "ENDERECO"})
 # a aba da web -> o titulo da tabela do PC (ordem do contrato 10.7.1)
+_ABAS_DDR_WEB = ("Hoje", "Pendentes de marcação", "Até hoje")
 _ABAS_TABELAS_WEB = {
     "pv_pedidos": ("Pedidos", "Solicitação BAP"),
     "pl_entregas": ("Entregas",),
@@ -8510,7 +8530,16 @@ _ABAS_TABELAS_WEB = {
     "pl_devolucoes": ("Devoluções", "Por motivo", "Por vendedor (12 meses)",
                       "Por cliente (12 meses)", "Por produto (12 meses)"),
     "pl_ncc": ("NCC pendentes", "Por cliente", "Por filial", "Por vendedor",
-               "Por supervisor")}
+               "Por supervisor"),
+    # (T-0025 v2, 10.10.1) na ordem do PC
+    "farol_pv": _ABAS_DDR_WEB,
+    "farol_vc": _ABAS_DDR_WEB,
+    "farol_pl": _ABAS_DDR_WEB,
+    "vc_champions": ("Vendedores", "Supervisores", "Aux. Técnico",
+                     "Confrontos", "Pts por semana", "Campanha relâmpago",
+                     "Regras"),
+    "tm_expositores": ("Expositores", "Por estado", "Por status",
+                       "Cadastro de expositores")}
 TITULO_SOLICITACAO_WEB = "Solicitação BAP"
 # tabelas que o PC carrega com 12 meses e a web recebe so do mes (D2 A)
 # (titulo generico, como "Por UF", entra por par (rid, titulo): T-0037 P1 A)
@@ -8547,7 +8576,9 @@ _UF_LINHAS_WEB = {
     # (T-0023 v2, P3 A) a FILIAL da nota, como o faturamento. Garantias nao
     # tem; o "Por cliente" da NCC nao tem FILIAL: vai sem estado
     ("pl_devolucoes", "Devoluções"): ("FILIAL", "filial"),
-    ("pl_ncc", "NCC pendentes"): ("FILIAL", "filial")}
+    ("pl_ncc", "NCC pendentes"): ("FILIAL", "filial"),
+    # (T-0025 v2, 10.10.1) Expositores pela UF do cliente
+    ("tm_expositores", "Expositores"): ("UF", "uf")}
 
 
 def _c(nome, tipo, oculta=False, selo=None):
@@ -8954,10 +8985,101 @@ _COLUNAS_TABELAS_WEB["pl_fretes"] = {
     "Por transportadora": (_c("MÊS", "texto", True),
                            _c("TRANSPORTADORA", "texto"))
     + _RESUMO_FRETES_WEB}
+_COLUNAS_DDR_HOJE_WEB = (
+    _c("HORÁRIO", "texto"), _c("ATIVIDADE", "texto"),
+    _c("PRIORIDADE", "texto"), _c("PONTOS", "int"),
+    _c("STATUS", "texto"), _c("MOTIVO", "texto"),
+    _c("FERRAMENTA BAP", "texto"))
+_COLUNAS_DDR_WEB = {
+    "Hoje": _COLUNAS_DDR_HOJE_WEB,
+    "Pendentes de marcação": (_c("DATA", "data"), _c("DIA", "texto"))
+    + _COLUNAS_DDR_HOJE_WEB,
+    "Até hoje": (
+        _c("DATA", "data"), _c("DIA", "texto"), _c("HORÁRIO", "texto"),
+        _c("ATIVIDADE", "texto"), _c("PRIORIDADE", "texto"),
+        _c("PONTOS", "int"), _c("STATUS", "texto"),
+        _c("MOTIVO", "texto"), _c("PONTOS GANHOS", "num"),
+        _c("FERRAMENTA BAP", "texto"))}
+_COLUNAS_TABELAS_WEB.update({
+    "farol_pv": _COLUNAS_DDR_WEB,
+    "farol_vc": _COLUNAS_DDR_WEB,
+    "farol_pl": _COLUNAS_DDR_WEB,
+    "vc_champions": {
+        "Vendedores": (
+            _c("POS.", "int"), _c("VENDEDOR", "texto"),
+            _c("SUPERVISOR", "texto"), _c("FAT. BRUTO", "moeda"),
+            _c("DEVOLUÇÕES", "moeda"), _c("FAT. LÍQUIDO", "moeda"),
+            _c("DESAFIO", "moeda"), _c("% DESAFIO", "pct"),
+            _c("SITUAÇÃO", "texto", selo="texto"), _c("PTS FATUR.", "int"),
+            _c("PEÇAS (UN.)", "int"), _c("PTS PEÇAS", "int"),
+            _c("CLI. NOVOS", "int"), _c("PTS CLI. NOVO", "int"),
+            _c("VITÓRIAS", "int"), _c("PTS BÔNUS", "int"),
+            _c("PTS", "int"), _c("PTS VÁLIDOS", "int"),
+            _c("PTS RELÂMPAGO", "int"), _c("TOTAL A PAGAR", "int")),
+        "Supervisores": (
+            _c("POS.", "int"), _c("SUPERVISOR", "texto"),
+            _c("VENDEDORES", "int"), _c("FAT. BRUTO", "moeda"),
+            _c("DEVOLUÇÕES", "moeda"), _c("FAT. LÍQUIDO", "moeda"),
+            _c("DESAFIO", "moeda"), _c("% DESAFIO", "pct"),
+            _c("SITUAÇÃO", "texto", selo="texto"), _c("PTS FATUR.", "int"),
+            _c("SKU NOVOS", "int"), _c("PTS SKU NOVO", "int"),
+            _c("POSITIVADOS", "int"), _c("PTS POSIT.", "int"),
+            _c("VITÓRIAS", "int"), _c("PTS BÔNUS", "int"),
+            _c("PTS", "int"), _c("PTS VÁLIDOS", "int"),
+            _c("PTS RELÂMPAGO", "int"), _c("TOTAL A PAGAR", "int")),
+        "Aux. Técnico": (
+            _c("POS.", "int"), _c("AUX. TÉCNICO", "texto"),
+            _c("APOIA (SUPERVISOR)", "texto"), _c("FAT. BRUTO", "moeda"),
+            _c("DEVOLUÇÕES", "moeda"), _c("FAT. LÍQUIDO", "moeda"),
+            _c("DESAFIO", "moeda"), _c("% DESAFIO", "pct"),
+            _c("SITUAÇÃO", "texto", selo="texto"), _c("PTS FATUR.", "int"),
+            _c("SLA FATUR. %", "pct"), _c("PTS SLA FATUR.", "int"),
+            _c("SLA ENTREGA %", "pct"), _c("PTS SLA ENTREGA", "int"),
+            _c("PTS", "int"), _c("PTS VÁLIDOS", "int")),
+        "Confrontos": (
+            _c("SEMANA", "texto"), _c("TIPO", "texto"),
+            _c("JOGADOR A", "texto"), _c("PTS A", "int"),
+            _c("JOGADOR B", "texto"), _c("PTS B", "int"),
+            _c("RESULTADO", "texto")),
+        "Campanha relâmpago": (
+            _c("DIA", "data"), _c("CAMPANHA", "texto"),
+            _c("TIPO", "texto"), _c("NOME", "texto"),
+            _c("SUPERVISOR", "texto"), _c("PEDIDOS NO DIA", "moeda"),
+            _c("BLOCOS", "int"), _c("PTS PEDIDOS", "int"),
+            _c("VENDEU NO DIA", "texto"), _c("BAP NO DIA", "moeda"),
+            _c("META BAP", "moeda"), _c("DESAFIO", "texto", selo="texto"),
+            _c("PTS DESAFIO", "int"), _c("PTS", "int")),
+        "Regras": (
+            _c("GRUPO", "texto"), _c("REGRA", "texto"),
+            _c("PTS", "int"))},
+    "tm_expositores": {
+        "Expositores": (
+            _c("STATUS", "texto"), _c("MÊS", "texto", True),
+            _c("SOLICITAÇÃO", "dia"), _c("ASSINATURA", "dia"),
+            _c("DIAS", "int"), _c("CÓD. CLIENTE", "texto"),
+            _c("CLIENTE", "texto"), _c("DESCRIÇÃO DO EXPOSITOR", "texto"),
+            _c("CATEGORIA", "texto"), _c("QTD", "int"),
+            _c("CIDADE", "texto"), _c("UF", "texto"),
+            _c("OBSERVAÇÕES", "texto"), _c("ATUALIZADO", "dia")),
+        "Por estado": (
+            _c("UF", "texto"), _c("EXPOSITORES", "int"),
+            _c("ENTREGUES", "int"), _c("CONTRATO ASSINADO", "int"),
+            _c("SOLICITADOS", "int"), _c("CANCELADOS", "int"),
+            _c("DEVOLVIDOS", "int"), _c("CLIENTES", "int"),
+            _c("CIDADES", "int")),
+        "Por status": (
+            _c("STATUS", "texto"), _c("REGISTROS", "int"),
+            _c("EXPOSITORES", "int")),
+        "Cadastro de expositores": (
+            _c("EXPOSITOR", "texto"), _c("CATEGORIA FOCO", "texto"),
+            _c("FILIAIS", "texto"), _c("CADASTRADOS", "int"),
+            _c("EM USO", "int"), _c("SALDO", "int"))}})
 # "Aderência dia a dia": as colunas dos dias mudam com o mes (padrao de nome)
 _ADERENCIA_WEB = ("Aderência dia a dia",
                   r"^\d{2}/\d{2} (SEG|TER|QUA|QUI|SEX|SÁB|DOM)$",
                   r"^% ADERÊNCIA ACUM\. ATÉ \d{2}/\d{2}$")
+# (T-0025 v2, 10.10.2) "Pts por semana": 1 a 6 colunas SEM. dd/mm
+_PTS_SEMANA_WEB = ("Pts por semana", r"^SEM\. \d{2}/\d{2}$")
 # a junta: titulo da tabela de cima -> [(titulo do quadro no PC, titulo da
 # tabela, liga [col_junta, col_tabela, sep])]
 _JUNTAS_WEB = {
@@ -8999,7 +9121,9 @@ _COLUNAS_LIMPAS_WEB = {
     ("pl_devolucoes", "Por cliente (12 meses)"): {
         "CLIENTE": "cliente_sem_documento"},
     ("pl_ncc", "NCC pendentes"): {"NOME": "sem_documento"},
-    ("pl_ncc", "Por cliente"): {"NOME": "sem_documento"}}
+    ("pl_ncc", "Por cliente"): {"NOME": "sem_documento"},
+    # (T-0025 v2, 10.10.3) Expositores: CLIENTE sai sem documento
+    ("tm_expositores", "Expositores"): {"CLIENTE": "sem_documento"}}
 # texto livre (D6 A): telefone, e-mail e CPF/CNPJ viram "[removido]"
 _COLUNAS_TEXTO_LIVRE_WEB = frozenset({
     "JUSTIFICATIVA", "OBSERVAÇÃO", "RESULTADO", "LINHAS DE INTERESSE",
@@ -9047,7 +9171,6 @@ def _esperado_web(rid: str, titulo: str, nomes: list):
     """As colunas esperadas (nome, tipo, oculta, selo) da tabela depois do
     corte, ou levanta _TabelaTortaWeb."""
     if rid == "vc_visitas" and titulo == _ADERENCIA_WEB[0]:
-        import re                                       # noqa: PLC0415
         meio = nomes[2:-1]
         if (len(nomes) < 4 or nomes[:2] != ["SUPERVISOR", "VENDEDOR"]
                 or not all(re.match(_ADERENCIA_WEB[1], n) for n in meio)
@@ -9055,6 +9178,16 @@ def _esperado_web(rid: str, titulo: str, nomes: list):
             raise _TabelaTortaWeb("colunas")
         return ((_c("SUPERVISOR", "texto"), _c("VENDEDOR", "texto"))
                 + tuple(_c(n, "pct", selo="faixa_opc") for n in nomes[2:]))
+    if rid == "vc_champions" and titulo == _PTS_SEMANA_WEB[0]:
+        meio = nomes[2:-1]
+        if (not (1 <= len(meio) <= 6)
+                or nomes[:2] != ["TIPO", "JOGADOR"]
+                or nomes[-1] != "SOMA DAS SEMANAS"
+                or not all(re.match(_PTS_SEMANA_WEB[1], n) for n in meio)):
+            raise _TabelaTortaWeb("colunas")
+        return ((_c("TIPO", "texto"), _c("JOGADOR", "texto"))
+                + tuple(_c(n, "int") for n in meio)
+                + (_c("SOMA DAS SEMANAS", "int"),))
     esperado = _COLUNAS_TABELAS_WEB.get(rid, {}).get(titulo)
     if esperado is None:
         raise _TabelaTortaWeb("titulo")
@@ -9201,6 +9334,14 @@ def _conferir_tabela_web(t: dict) -> None:
 _ARQ_POS_VENDA_WEB = "RELATORIOS/ACOMPANHAMENTO_POS_VENDA.xlsx"
 _ED_ENTREGAS_WEB = {"modulo": "pos_venda", "arquivo": _ARQ_POS_VENDA_WEB,
                     "aba": "ENTREGAS", "acao": "Editar"}
+# (T-0025 v2, 10.9.3) Farol DDR: o arquivo muda com o mes e a aba com o rid
+_DDR_ABA_WEB = {
+    "farol_pv": "Juliana Almeida",
+    "farol_vc": "Mayara Santos",
+    "farol_pl": "Estefanie Pacheco",
+}
+_RE_ARQ_DDR_WEB = re.compile(r"^RELATORIOS/FAROL_DDR_BAP_(\d{4}-\d{2})\.xlsx$")
+_ED_DDR_WEB = {"modulo": "farol", "arquivo": "", "aba": "", "acao": "Editar"}
 EDICOES_WEB = {
     ("pv_pedidos", "Pedidos"): {
         "modulo": "autorizacoes", "arquivo": "RELATORIOS/_AUTORIZACOES",
@@ -9219,7 +9360,18 @@ EDICOES_WEB = {
         "aba": "DEVOLUCOES", "acao": "Editar", "pref": "devolucoes"},
     ("pl_garantias", "Garantias"): {
         "modulo": "garantias", "arquivo": "RELATORIOS/_GARANTIAS",
-        "aba": "", "acao": "Editar", "novo": True}}
+        "aba": "", "acao": "Editar", "novo": True},
+    # (T-0025 v2, 10.9.3) Farol DDR (9 pares), Expositores e Parametros
+    **{(r, t): _ED_DDR_WEB
+       for r in ("farol_pv", "farol_vc", "farol_pl")
+       for t in ("Hoje", "Pendentes de marcação", "Até hoje")},
+    ("tm_expositores", "Expositores"): {
+        "modulo": "expositores",
+        "arquivo": "RELATORIOS/ACOMPANHAMENTO_EXPOSITORES.xlsx",
+        "aba": "EXPOSITORES", "acao": "Editar", "novo": True},
+    ("vc_champions", "Parâmetros das campanhas"): {
+        "modulo": "champions", "arquivo": "champions_config.json",
+        "aba": "", "acao": "Parâmetros"}}
 # (T-0054, RN-POS-011, contrato 10.9.7) quem edita, por lugar: igual a
 # edicoes.EDITA_LUGAR da web. Lugar fora da tabela = so o admin (RN-GER-012)
 EDITA_LUGAR_WEB = {
@@ -9238,6 +9390,13 @@ CAMPOS_EDICAO_WEB = {
                   "prevista_manual": "data", "entregue_em": "data",
                   "responsavel": "livre", "frete_real": "valor"},
     "ncc": {"status": "lista", "dt_mov": "data_livre"},
+    "farol": {"status": "lista", "motivo": "lista"},
+    "expositores": {
+        "status": "lista", "data": "data_livre",
+        "data_assinatura": "data_livre", "cliente": "livre",
+        "descricao": "livre", "categoria": "lista", "qtd": "lista",
+        "cidade": "livre", "uf": "lista", "observacoes": "longo"},
+    "champions": {"valor": "json", "competencia": "livre"},
 }
 # (RD-0134) os campos da Garantia vem do nucleo (CAMPOS_EDICAO_GARANTIA): so
 # se traduz o tipo do nucleo para o da conferencia do robo
@@ -9302,7 +9461,14 @@ def edicao_web(rid: str, titulo: str, ed_pc, linhas: list, pc: list,
         ed_pc = _rn._edicao_autorizacao(*[nomes_pc.index(n) for n in precisa])
     if not isinstance(ed_pc, dict) or not isinstance(ed_pc.get("chave"), int):
         return None
-    if ((ed_pc.get("modulo") or "pos_venda") != lugar["modulo"]
+    comp_ddr = None
+    if lugar["modulo"] == "farol":
+        m_ddr = _RE_ARQ_DDR_WEB.match(str(ed_pc.get("arquivo") or ""))
+        if ((ed_pc.get("modulo") or "") != "farol" or not m_ddr
+                or (ed_pc.get("aba") or "") != _DDR_ABA_WEB.get(rid)):
+            raise ValueError("edicao do PC diferente de EDICOES_WEB")
+        comp_ddr = m_ddr.group(1)
+    elif ((ed_pc.get("modulo") or "pos_venda") != lugar["modulo"]
             or ed_pc.get("arquivo") != lugar["arquivo"]
             or (ed_pc.get("aba") or "") != lugar["aba"]):
         raise ValueError("edicao do PC diferente de EDICOES_WEB")
@@ -9311,6 +9477,8 @@ def edicao_web(rid: str, titulo: str, ed_pc, linhas: list, pc: list,
     for ln in linhas:
         ch = str(ln[i_ch] if len(ln) > i_ch and ln[i_ch] is not None
                  else "").strip()
+        if comp_ddr and ch:
+            ch = f"{comp_ddr}|{ch}"
         chaves.append(ch if _RE_CHAVE_EDICAO_WEB.match(ch) else "")
     permitidos = campos_do_lugar_web(rid, titulo)
     campos = []
@@ -9322,10 +9490,21 @@ def edicao_web(rid: str, titulo: str, ed_pc, linhas: list, pc: list,
                 else None)
         tipo = ("data" if c.get("data") else "numero" if c.get("numero")
                 else "texto" if c.get("livre") else "lista")
+        ops_brutas = _ops_web(c.get("opcoes"))
+        if lugar["modulo"] == "expositores" and tipo == "texto" and ops_brutas:
+            limpador = (_rn.cliente_sem_documento if c["campo"] == "cliente"
+                        else _rn.texto_sem_contato)
+            vistos_op, limpas_op = set(), []
+            for o in ops_brutas:
+                ol = limpador(o)
+                if ol and ol not in vistos_op:
+                    vistos_op.add(ol)
+                    limpas_op.append(ol)
+            ops_brutas = limpas_op
         item = {"campo": c["campo"], "rotulo": str(c.get("rotulo") or
                                                     c["campo"])[:60],
                 "coluna": nome if nome in nomes_web else None,
-                "tipo": tipo, "opcoes": _ops_web(c.get("opcoes"))}
+                "tipo": tipo, "opcoes": ops_brutas}
         if permitidos[c["campo"]] == "data_livre" and tipo == "data":
             item["opcoes"] = []            # sem opcoes = data livre (10.9.1)
         if c.get("mantem_caixa"):
@@ -9816,6 +9995,11 @@ def _limitar_anexos_web(rid: str, farol: dict) -> tuple:
         novo = novo if novo is not None else dict(farol)
         novo.pop("correcao", None)
         avisos.append(AVISO_CORRECAO_FORA)
+    par = farol.get("parametros_edicao")
+    if isinstance(par, dict) and _tamanho_pacote_web(par) > MAX_PARAMETROS_BYTES:
+        novo = novo if novo is not None else dict(farol)
+        novo.pop("parametros_edicao", None)
+        avisos.append(AVISO_PARAMETROS_FORA)
     if novo is None:
         return farol, []
     for _a in avisos:
@@ -10820,11 +11004,232 @@ def pacote_formato1_web(pacote: dict) -> dict:
     return novo
 
 
+# ---------------------------------------------------------------------------
+# (T-0025 v2, 10.9.5, ADR 0005) Parametros das campanhas (champions_config.json)
+_SECOES_CHAMPIONS_WEB = (
+    ("pontos", "Pontos e trava"),
+    ("aux", "Aux. Técnico"),
+    ("jogos", "Confrontos"),
+    ("fora", "Fora do jogo"),
+    ("relampago", "Campanha relâmpago"),
+    ("equipe_mes", "Equipe do mês"),
+)
+_CHAVES_PONTOS_CHAMPIONS_WEB = (
+    "pontos_por_mil", "bonus_confronto", "acel_vendedor", "acel_supervisor",
+    "acel_aux", "trava_pct", "sla_faturamento_dias",
+    "sla_faturamento_meta_pct", "sla_entrega_meta_pct", "categoria_pecas",
+)
+_MAX_SECAO_CHAMPIONS_BYTES = 32_768
+_MAX_ITENS_SECAO_CHAMPIONS = 300
+_MAX_TEXTO_SECAO_CHAMPIONS = 80
+MOTIVO_PARAMETROS_MUDOU_WEB = (
+    "os parâmetros mudaram depois que a tela abriu; abra de novo")
+
+
+def _sha_secao_champions_web(valor) -> str:
+    """16 digitos hex do SHA-256 do JSON canonico da secao (10.9.5)."""
+    import hashlib                                      # noqa: PLC0415
+    bruto = json.dumps(valor, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(bruto).hexdigest()[:16]
+
+
+def _extrair_secao_champions_web(cfg: dict, secao: str, competencia: str):
+    """Extrai o valor de uma das 6 secoes de `bap_champions.ler(raiz)`."""
+    if secao == "pontos":
+        return {k: cfg[k] for k in _CHAVES_PONTOS_CHAMPIONS_WEB if k in cfg}
+    if secao == "aux":
+        return list(cfg.get("aux") or [])
+    if secao == "jogos":
+        return list(cfg.get("jogos") or [])
+    if secao == "fora":
+        return list(cfg.get("fora_do_jogo") or [])
+    if secao == "relampago":
+        return list(cfg.get("relampago") or [])
+    if secao == "equipe_mes":
+        return list((cfg.get("equipes_mes") or {}).get(competencia) or [])
+    raise ValueError(f"secao desconhecida: {secao}")
+
+
+def parametros_edicao_web(raiz, rel: dict, ano: int | None = None,
+                          mes: int | None = None) -> dict | None:
+    """(T-0025 v2, 10.9.5) Bloco `parametros_edicao` do `vc_champions`,
+    lido via `bap_champions.ler(raiz)`. Devolve None se a leitura falhar."""
+    try:
+        bc = _importar_do_pc("bap_champions", raiz)
+        cfg = bc.ler(raiz)
+    except Exception:                                   # noqa: BLE001
+        return None
+    if not isinstance(cfg, dict):
+        return None
+    info = (rel or {}).get("_champions") or {}
+    comp = str(info.get("competencia") or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}", comp):
+        if ano and mes:
+            comp = f"{int(ano):04d}-{int(mes):02d}"
+        else:
+            comp = _agora_manaus().strftime("%Y-%m")
+    vend = [[str(c), str(n)] for c, n in (info.get("vendedores") or [])]
+    sups = [[str(c), str(n)] for c, n in (info.get("supervisores") or [])]
+    vistos_j, jogadores = set(), []
+    for c, n in vend + sups:
+        if c not in vistos_j:
+            vistos_j.add(c)
+            jogadores.append([c, n])
+    semanas_raw = list(info.get("semanas") or [])
+    if semanas_raw:
+        ult = semanas_raw[-1]
+        if isinstance(ult, str):
+            try:
+                ult = date.fromisoformat(ult[:10])
+            except ValueError:
+                ult = None
+        if isinstance(ult, date):
+            semanas_raw = [
+                (s.isoformat() if hasattr(s, "isoformat") else str(s)[:10])
+                for s in semanas_raw
+            ] + [(ult + timedelta(days=7 * i)).isoformat()
+                 for i in range(1, 5)]
+        else:
+            semanas_raw = [str(s)[:10] for s in semanas_raw]
+    opcoes_por = {
+        "pontos": {},
+        "aux": {"supervisores": sups},
+        "jogos": {"jogadores": jogadores, "semanas": semanas_raw},
+        "fora": {"jogadores": jogadores},
+        "relampago": {},
+        "equipe_mes": {"jogadores": jogadores, "supervisores": sups},
+    }
+    secoes = []
+    for sid, rot in _SECOES_CHAMPIONS_WEB:
+        val = _extrair_secao_champions_web(cfg, sid, comp)
+        secoes.append({
+            "secao": sid,
+            "rotulo": rot,
+            "valor": val,
+            "sha": _sha_secao_champions_web(val),
+            "opcoes": opcoes_por[sid],
+        })
+    return {
+        "modulo": "champions",
+        "rotulo": "Parâmetros das campanhas",
+        "competencia": comp,
+        "alterado_em": str(cfg.get("alterado_em") or ""),
+        "alterado_por": str(cfg.get("alterado_por") or ""),
+        "secoes": secoes,
+    }
+
+
+# ---------------------------------------------------------------------------
+# (T-0043) Telemetria das fontes e ultima rodada do robo (bloco aditivo `robo`)
+_FONTES_TELEMETRIA_WEB = (
+    ("movimentos", "Movimentos Protheus (faturamento e pedidos)", (
+        ("RELATORIOS/_MOVIMENTOS_WEB", "MOVIMENTOS_*.csv"),
+        ("RELATORIOS", "Movimentos_*.xlsx"),
+    )),
+    ("titulos", "Títulos em aberto (Inadimplência)", (
+        ("RELATORIOS", "*Titulos*Aberto*.xlsx"),
+        ("RELATORIOS", "*Títulos*Aberto*.xlsx"),
+    )),
+    ("ncc", "NCC pendentes", (
+        ("RELATORIOS", "*NCC*.xlsx"),
+        ("RELATORIOS/_NCC", "*.jsonl"),
+    )),
+    ("clientes", "Relatório de Clientes Protheus", (
+        ("RELATORIOS", "*Clientes*.xlsx"),
+    )),
+    ("visitas", "Visitas Máxima", (
+        ("RELATORIOS", "*Visita*.xlsx"),
+        ("RELATORIOS", "*Checkin*.xlsx"),
+    )),
+    ("ddr", "Farol DDR (planilha do mês)", (
+        ("RELATORIOS", "FAROL_DDR_BAP_*.xlsx"),
+    )),
+    ("expositores", "Acompanhamento de Expositores", (
+        ("RELATORIOS", "ACOMPANHAMENTO_EXPOSITORES.xlsx"),
+    )),
+    ("pos_venda", "Acompanhamento Pós-Venda", (
+        ("RELATORIOS", "ACOMPANHAMENTO_POS_VENDA.xlsx"),
+    )),
+    ("champions", "Parâmetros das campanhas", (
+        (".", "champions_config.json"),
+    )),
+)
+
+
+def coletar_telemetria_fontes_web(raiz, resultados: dict | None = None,
+                                  agora=None,
+                                  duracao_s: float | None = None) -> dict:
+    """(T-0043) Monta o bloco aditivo `robo` (hora de cada fonte em Manaus,
+    status semaforo e erros sem dados pessoais) para a pagina 'Dados e robô'."""
+    ref = _com_fuso_manaus(agora)
+    tz = ref.tzinfo
+    base = Path(raiz)
+    fontes = []
+    tem_atraso = False
+    for fid, nome, padroes in _FONTES_TELEMETRIA_WEB:
+        mais_novo = None
+        for sub, glob_pat in padroes:
+            pasta = base / sub
+            if not pasta.is_dir():
+                continue
+            try:
+                for arq in pasta.glob(glob_pat):
+                    if not arq.is_file():
+                        continue
+                    mt = arq.stat().st_mtime
+                    if mais_novo is None or mt > mais_novo:
+                        mais_novo = mt
+            except OSError:
+                continue
+        if mais_novo is None:
+            fontes.append({
+                "id": fid, "nome": nome, "atualizado_em": "",
+                "registros": None, "status": "ausente", "erro": "",
+            })
+        else:
+            dt = datetime.fromtimestamp(mais_novo, tz)
+            atrasada = (ref - dt).total_seconds() > 24 * 3600
+            if atrasada:
+                tem_atraso = True
+            fontes.append({
+                "id": fid, "nome": nome, "atualizado_em": dt.isoformat(),
+                "registros": None,
+                "status": "atrasada" if atrasada else "ok",
+                "erro": "",
+            })
+    erros = []
+    ok_farois = 0
+    for rid, rel in (resultados or {}).items():
+        if isinstance(rel, dict) and rel.get("erro_montagem"):
+            erros.append({
+                "origem": str(rid)[:40],
+                "mensagem": f"Falha ao montar farol ({str(rel['erro_montagem'])[:80]})",
+            })
+        elif isinstance(rel, dict):
+            ok_farois += 1
+    if erros and ok_farois == 0:
+        status_geral = "erro"
+    elif erros or tem_atraso:
+        status_geral = "parcial"
+    else:
+        status_geral = "ok"
+    bloco = {
+        "status": status_geral,
+        "rodada_em": ref.isoformat(),
+        "fontes": fontes,
+        "erros": erros[:50],
+    }
+    if duracao_s is not None and isinstance(duracao_s, (int, float)) and duracao_s >= 0:
+        bloco["duracao_s"] = round(float(duracao_s), 1)
+    return bloco
+
+
 def montar_pacote_web(resultados: dict, ano: int, mes: int,
                       agora=None, raiz=None, arquivos_base=None,
                       cobranca=None, parciais=None, csvs=None,
                       cortar: bool = True, rh_exports=None,
-                      pdfs_pessoas=None, envios=None) -> dict:
+                      pdfs_pessoas=None, envios=None,
+                      robo=None) -> dict:
     """Funcao pura: recebe {"vc_painel": r} ja montado e leva so as abas
     resultado e produtividade, limpas para JSON. `cobranca` ({rid: bloco},
     T-0017 entrega 2): o bloco de cobranca_whatsapp.pacote_web do
@@ -10880,9 +11285,22 @@ def montar_pacote_web(resultados: dict, ano: int, mes: int,
                 cor = _correcao_divergencias_web(rel)
                 if cor:
                     val["correcao"] = cor
+            if rid == "vc_champions" and raiz is not None:  # T-0025 Lote B
+                par_ed = parametros_edicao_web(raiz, rel, ano=ano, mes=mes)
+                if par_ed:
+                    val["parametros_edicao"] = par_ed
             limpos[rid] = val
     pacote = {"versao_contrato": versao, "gerado_em": agora.isoformat(),
               "ano": int(ano), "mes": int(mes), "relatorios": limpos}
+    if isinstance(robo, dict):
+        pacote["robo"] = _para_json(robo)
+    elif raiz is not None:
+        try:
+            pacote["robo"] = coletar_telemetria_fontes_web(
+                raiz, resultados=resultados, agora=agora)
+        except Exception as erro:                       # noqa: BLE001
+            log.warning("Pacote web: telemetria robo fora (%s).",
+                        type(erro).__name__)
     # (T-0035) o envio por farol corta farol a farol: chama com cortar=False
     return _cortar_pacote_web(pacote) if cortar else pacote
 
@@ -11272,6 +11690,8 @@ def enviar_pacote_por_farol(pacote: dict, url=None, token=None, log=print,
         corpo["farois"] = dict(aceitos)
         if manter:
             corpo["manter"] = list(manter)
+        if isinstance(pacote.get("robo"), dict):        # T-0043
+            corpo["robo"] = pacote["robo"]
         r = None
         for tentativa in range(1, 4):
             try:
@@ -11691,16 +12111,143 @@ def _gravar_garantia_pc(raiz, edicoes: dict) -> int:
     return n
 
 
+_RE_CHAVE_DDR_WEB = re.compile(r"^(\d{4}-\d{2})\|([^|]{1,60})\|(\d+)$")
+_RE_CHAVE_EXPOSITOR_WEB = re.compile(r"^EXP\d{4,}$")
+_SECOES_CHAMPIONS_IDS = frozenset(s for s, _ in _SECOES_CHAMPIONS_WEB)
+
+
+def _copia_antes_web(raiz, arq_alvo, hoje=None):
+    """(T-0025 v2, 10.9.3) Copia byte a byte do arquivo antes da 1a gravacao
+    do dia em RELATORIOS/_EDICOES_WEB/ANTES/<AAAA-MM-DD>_<arquivo>.
+    Se ja existe no dia, nao refaz. Se falhar, levanta OSError (nao grava)."""
+    arq = Path(arq_alvo)
+    if not arq.is_file():
+        return None
+    dia = (hoje or _agora_manaus().date()).isoformat()
+    pasta = _pasta_edicoes_web(raiz) / "ANTES"
+    destino = pasta / f"{dia}_{arq.name}"
+    if destino.exists():
+        return destino
+    pasta.mkdir(parents=True, exist_ok=True)
+    tmp = destino.with_name(f".tmp_{destino.name}")
+    shutil.copyfile(arq, tmp)
+    os.replace(tmp, destino)
+    return destino
+
+
+def _validar_texto_secao_champions(v, rn_) -> str:
+    if not isinstance(v, str):
+        return MOTIVO_VALOR_WEB
+    if re.search(r"[\x00-\x1f\x7f]", v) or len(v) > _MAX_TEXTO_SECAO_CHAMPIONS:
+        return motivo_texto_web(_MAX_TEXTO_SECAO_CHAMPIONS)
+    if rn_.REMOVIDO in v:
+        return MOTIVO_REMOVIDO_WEB
+    if rn_.texto_sem_contato(v) != v:
+        return motivo_texto_web(_MAX_TEXTO_SECAO_CHAMPIONS)
+    return ""
+
+
+def _validar_forma_secao_champions_web(secao: str, valor, rn_) -> str:
+    """Confere chaves, tipos e tetos (§10.9.5) de uma secao do champions."""
+    def num(x) -> bool:
+        return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x
+
+    if secao == "pontos":
+        if not isinstance(valor, dict) or set(valor) != set(_CHAVES_PONTOS_CHAMPIONS_WEB):
+            return MOTIVO_LUGAR_WEB
+        for k_dict, sub_keys in (
+            ("pontos_por_mil", {"VENDEDOR", "SUPERVISOR", "AUX. TÉCNICO"}),
+            ("acel_vendedor", {"sku_pecas", "cliente_novo"}),
+            ("acel_supervisor", {"sku_novo", "positivado"}),
+            ("acel_aux", {"sla_entrega", "sla_faturamento"}),
+        ):
+            sub = valor.get(k_dict)
+            if not isinstance(sub, dict) or set(sub) != sub_keys:
+                return MOTIVO_VALOR_WEB
+            if not all(num(v) for v in sub.values()):
+                return MOTIVO_VALOR_WEB
+        for k_num in ("bonus_confronto", "trava_pct", "sla_faturamento_dias",
+                      "sla_faturamento_meta_pct", "sla_entrega_meta_pct"):
+            if not num(valor.get(k_num)):
+                return MOTIVO_VALOR_WEB
+        return _validar_texto_secao_champions(valor.get("categoria_pecas"), rn_)
+
+    if not isinstance(valor, list) or len(valor) > _MAX_ITENS_SECAO_CHAMPIONS:
+        return MOTIVO_VALOR_WEB
+
+    if secao == "aux":
+        for item in valor:
+            if not isinstance(item, dict) or not (set(item) <= {"nome", "supervisor"}):
+                return MOTIVO_VALOR_WEB
+            for k in ("nome", "supervisor"):
+                err = _validar_texto_secao_champions(item.get(k, ""), rn_)
+                if err:
+                    return err
+        return ""
+    if secao == "jogos":
+        for item in valor:
+            if not isinstance(item, dict) or not (set(item) <= {"semana", "tipo", "a", "b"}):
+                return MOTIVO_VALOR_WEB
+            for k in ("semana", "tipo", "a", "b"):
+                err = _validar_texto_secao_champions(item.get(k, ""), rn_)
+                if err:
+                    return err
+        return ""
+    if secao == "fora":
+        for item in valor:
+            err = _validar_texto_secao_champions(item, rn_)
+            if err:
+                return err
+        return ""
+    if secao == "relampago":
+        ch_rel = {"nome", "dias", "bloco", "pts_vendedor", "pts_supervisor",
+                  "meta_bap_dia", "bonus_vendedor", "bonus_supervisor"}
+        for item in valor:
+            if not isinstance(item, dict) or not (set(item) <= ch_rel):
+                return MOTIVO_VALOR_WEB
+            err = _validar_texto_secao_champions(item.get("nome", ""), rn_)
+            if err:
+                return err
+            dias = item.get("dias")
+            if not isinstance(dias, list) or len(dias) > _MAX_ITENS_SECAO_CHAMPIONS:
+                return MOTIVO_VALOR_WEB
+            for d in dias:
+                err = _validar_texto_secao_champions(d, rn_)
+                if err:
+                    return err
+            for k in ("bloco", "pts_vendedor", "pts_supervisor",
+                      "meta_bap_dia", "bonus_vendedor", "bonus_supervisor"):
+                if k in item and not num(item[k]):
+                    return MOTIVO_VALOR_WEB
+        return ""
+    if secao == "equipe_mes":
+        ch_eq = {"regiao", "supervisor", "cod", "vendedor", "meta"}
+        for item in valor:
+            if not isinstance(item, dict) or not (set(item) <= ch_eq):
+                return MOTIVO_VALOR_WEB
+            for k in ("regiao", "supervisor", "cod", "vendedor"):
+                err = _validar_texto_secao_champions(item.get(k, ""), rn_)
+                if err:
+                    return err
+            if "meta" in item and not num(item["meta"]):
+                return MOTIVO_VALOR_WEB
+        return ""
+    return MOTIVO_LUGAR_WEB
+
+
 def opcoes_edicao_web(raiz) -> dict:
     """As listas fechadas do PC para conferir a edicao: {campo: set}. As da
-    (T-0023 v2) NCC, da Devolucao e da Garantia levam o prefixo do lugar
-    ("ncc.status", "devolucoes.etapa", "garantias.status"...), porque o mesmo
-    nome de campo tem outra lista em outro lugar."""
+    (T-0023 v2) NCC, da Devolucao, da Garantia e (T-0025 v2) DDR e Expositores
+    levam o prefixo do lugar ("ncc.status", "devolucoes.etapa", "farol.status",
+    "expositores.status"...), porque o mesmo nome de campo tem outra lista em
+    outro lugar."""
     rn_ = _importar_do_pc("relatorios_nucleo", raiz)
     pv = _importar_do_pc("pos_venda", raiz)
     tr = _importar_do_pc("transportadoras", raiz)
     nc = _importar_do_pc("ncc_controle", raiz)
     gm = _importar_do_pc("garantias", raiz)
+    fd = _importar_do_pc("farol_ddr", raiz)
+    ex = _importar_do_pc("expositores", raiz)
     return {"por": set(rn_.QUEM_AUTORIZA), "etapa": set(pv.ETAPAS_ENTREGA),
             "transportadora": set(tr.nomes(tr.carregar(Path(raiz)))),
             "ncc.status": set(rn_.NCC_SUGESTOES) | set(nc.STATUS_NOVOS),
@@ -11708,7 +12255,13 @@ def opcoes_edicao_web(raiz) -> dict:
             "devolucoes.motivo": set(pv.MOTIVOS_DEVOLUCAO),
             "devolucoes.credito": set(pv.FORMAS_CREDITO),
             "garantias.status": set(gm.STATUS),
-            "garantias.resultado": set(gm.RESULTADOS)}
+            "garantias.resultado": set(gm.RESULTADOS),
+            "farol.status": set(fd.STATUS),
+            "farol.motivo": set(fd.MOTIVOS),
+            "expositores.status": set(ex.STATUS),
+            "expositores.categoria": set(ex.CATEGORIAS),
+            "expositores.uf": set(ex.UFS),
+            "expositores.qtd": {str(i) for i in range(1, 21)}}
 
 
 def _opcoes_do_campo_web(lugar: dict, campo: str, opcoes: dict):
@@ -11776,6 +12329,35 @@ def validar_edicao_web(reg: dict, opcoes: dict) -> str:
         return MOTIVO_CHAVE_WEB
     if lugar["modulo"] == "ncc" and chave.count("|") != 3:
         return MOTIVO_CHAVE_WEB
+    if lugar["modulo"] == "farol":
+        m_ddr = _RE_CHAVE_DDR_WEB.match(chave)
+        if (not m_ddr or int(m_ddr.group(3)) < 5
+                or m_ddr.group(2) != _DDR_ABA_WEB.get(reg.get("rid"))):
+            return MOTIVO_CHAVE_WEB
+    if lugar["modulo"] == "expositores" and not novo:
+        if not _RE_CHAVE_EXPOSITOR_WEB.match(chave):
+            return MOTIVO_CHAVE_WEB
+    if lugar["modulo"] == "champions":
+        if chave not in _SECOES_CHAMPIONS_IDS:
+            return MOTIVO_CHAVE_WEB
+        valores = reg.get("valores")
+        if (not isinstance(valores, dict) or "valor" not in valores
+                or not (set(valores) <= {"valor", "competencia"})):
+            return MOTIVO_LUGAR_WEB
+        bruto = valores.get("valor")
+        if (not isinstance(bruto, str)
+                or len(bruto.encode("utf-8")) > _MAX_SECAO_CHAMPIONS_BYTES):
+            return MOTIVO_VALOR_WEB
+        comp = valores.get("competencia")
+        if comp is not None and not (
+                isinstance(comp, str) and re.fullmatch(r"\d{4}-\d{2}", comp)):
+            return MOTIVO_VALOR_WEB
+        try:
+            parsed = json.loads(bruto)
+        except ValueError:
+            return MOTIVO_VALOR_WEB
+        import relatorios_nucleo as _rn                 # noqa: PLC0415
+        return _validar_forma_secao_champions_web(chave, parsed, _rn)
     valores = reg.get("valores")
     campos = campos_do_lugar_web(reg.get("rid"), reg.get("tabela"))
     if not (isinstance(valores, dict) and valores
@@ -11887,12 +12469,57 @@ def aplicar_edicao_web(raiz, reg: dict, opcoes: dict,
     if motivo:
         return "erro", motivo
     lugar = EDICOES_WEB[(reg["rid"], reg["tabela"])]
+    hoje = opcoes.get("_hoje") or _agora_manaus().date()
     valores = valores_normalizados_web(reg)
     edicoes = {reg["chave"]: valores}
+    arquivo, aba = lugar["arquivo"], lugar["aba"]
     try:
-        if lugar["modulo"] == "garantias":
+        if lugar["modulo"] == "champions":
+            # (T-0025 v2, 10.9.5) 7 passos de gravacao de champions_config.json
+            bc = _importar_do_pc("bap_champions", raiz)
+            rn_ = _importar_do_pc("relatorios_nucleo", raiz)
+            cfg = bc.ler(raiz)
+            secao = reg["chave"]
+            comp = (valores.get("competencia")
+                    or (reg.get("antes") or {}).get("competencia")
+                    or hoje.strftime("%Y-%m"))
+            sha_atual = _sha_secao_champions_web(
+                _extrair_secao_champions_web(cfg, secao, comp))
+            sha_antes = str((reg.get("antes") or {}).get("sha") or "")
+            if sha_atual != sha_antes:
+                return "erro", MOTIVO_PARAMETROS_MUDOU_WEB
+            novo_val = json.loads(valores["valor"])
+            if secao == "pontos":
+                for k in _CHAVES_PONTOS_CHAMPIONS_WEB:
+                    cfg[k] = novo_val[k]
+            elif secao == "fora":
+                cfg["fora_do_jogo"] = novo_val
+            elif secao == "equipe_mes":
+                eq = dict(cfg.get("equipes_mes") or {})
+                eq[comp] = novo_val
+                cfg["equipes_mes"] = eq
+            else:
+                cfg[secao] = novo_val
+            erros_val = bc.validar(cfg)
+            if erros_val:
+                return "erro", rn_.texto_sem_contato(str(erros_val[0]))[:180]
+            _copia_antes_web(raiz, bc.caminho(raiz), hoje=hoje)
+            por = f"web:{reg.get('usuario') or 'admin'}"
+            bc.gravar(raiz, cfg, por=por)
+            return "aplicada", ""
+        if lugar["modulo"] == "farol":
+            m_ddr = _RE_CHAVE_DDR_WEB.match(reg["chave"])
+            comp, aba, linha = m_ddr.group(1), m_ddr.group(2), m_ddr.group(3)
+            arquivo = f"RELATORIOS/FAROL_DDR_BAP_{comp}.xlsx"
+            arq_ddr = Path(raiz) / arquivo
+            if not arq_ddr.is_file():
+                return "erro", MOTIVO_LINHA_WEB
+            _copia_antes_web(raiz, arq_ddr, hoje=hoje)
+            edicoes = {f"{aba}|{linha}": valores}
+        elif lugar["modulo"] == "expositores":
+            _copia_antes_web(raiz, Path(raiz) / arquivo, hoje=hoje)
+        elif lugar["modulo"] == "garantias":
             gm = _importar_do_pc("garantias", raiz)
-            hoje = opcoes.get("_hoje") or _agora_manaus().date()
             try:
                 fer = _importar_do_pc("bap_dados", raiz).feriados(raiz)
             except Exception:                           # noqa: BLE001
@@ -11904,8 +12531,7 @@ def aplicar_edicao_web(raiz, reg: dict, opcoes: dict,
             edicoes = {plano["atual"]: plano["campos"]}
             if _saida is not None:
                 _saida["chave_pc"] = plano["ticket"]
-        gravar(raiz, lugar["modulo"], lugar["arquivo"], lugar["aba"],
-               edicoes)
+        gravar(raiz, lugar["modulo"], arquivo, aba, edicoes)
     except PermissionError:
         return "pendente", "arquivo aberto no Excel"
     except ValueError:
