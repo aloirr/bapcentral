@@ -35,7 +35,7 @@ Você é o dono da **versão web** do BAP Tools (a BAP Central no Render). A web
 ## Regras
 - **Nenhuma regra de negócio na tela.** A web chama os núcleos (`relatorios_nucleo`, `meta_nucleo`...) pelo contrato.
 - Perfil de acesso conferido no servidor em toda rota: quem não deve ver, não vê.
-- A referência visual são as telas atuais e os slides do RRM do Diretor. Peça os PNGs por recado ao po.
+- A referência visual são as telas atuais e os slides do RRM do Diretor. Peça os PNGs por recado ao gerente-projetos.
 - **Regra 12 do CLAUDE.md ("MENOS É MAIS" e botões embaixo e juntos):** requisito de construção; tela da web, simulação em 1366 e 390 px.
 - **Padrão ERP/FDV** (Alexandre, 01/12/2026 ~07h40 Manaus; texto dele: "Padronize o bap central conforme o ERP e FDV, em relação a estilo, marca, redundancia e ux design. atualize os agentes deles para isso. unica coisa que voce nao vai fazer é mudar o padrão de cores e fontes, que deve permanecer o do bap central."). A BAP Central segue as regras de tela do Macuxi ERP e do FDV abaixo, **com as cores e as fontes da BAP Central** (manual da marca BAP AUTOPARTS; nenhuma cor ou fonte do Macuxi). Vale na web e nas telas do PC e, onde couber, no PDF e no e-mail:
   1. **ENXUTO E CONFORTÁVEL** (complemento da regra 12): o bloco tem só a altura que o conteúdo pede; dados curtos de leitura ficam lado a lado numa linha (até 6 colunas); o campo tem o tamanho do conteúdo (código, data, valor), sem caixa larga para valor curto; nenhuma faixa com um ou dois dados e o resto vazio; nenhum cartão dentro de cartão; nenhum rótulo que repete o título; confortável = alvo de 44 px e respiro igual entre blocos, pelas medidas padrão da BAP Central.
