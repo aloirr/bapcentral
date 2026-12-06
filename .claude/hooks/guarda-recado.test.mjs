@@ -386,9 +386,9 @@ test('T-0009: formaPermitidaDoPo aceita só as formas da lista, encadeadas por &
   ]) assert.equal(formaPermitidaDoPo(cmd).ok, false, cmd);
 });
 
-test('T-0009: podeGravarPeloAlexandre — só o po da sessão principal', () => {
-  assert.equal(podeGravarPeloAlexandre({ agente: 'po', origem: 'variável BAP_AGENTE' }), true);
-  assert.equal(podeGravarPeloAlexandre({ agente: 'po', origem: 'variável BAP_AGENTE', agentType: 'po' }), true);
+test('T-0009 (descontinuado em 06/12/2026): podeGravarPeloAlexandre retorna false para todos (papel po removido)', () => {
+  assert.equal(podeGravarPeloAlexandre({ agente: 'po', origem: 'variável BAP_AGENTE' }), false);
+  assert.equal(podeGravarPeloAlexandre({ agente: 'po', origem: 'variável BAP_AGENTE', agentType: 'po' }), false);
   assert.equal(podeGravarPeloAlexandre({ agente: 'po', origem: 'variável BAP_AGENTE', subagente: true }), false);
   assert.equal(podeGravarPeloAlexandre({ agente: 'po', origem: 'variável BAP_AGENTE', agentType: 'gerente-projetos' }), false);
   assert.equal(podeGravarPeloAlexandre({ agente: 'po', origem: 'subagente (agent_type)', subagente: true }), false);
@@ -499,37 +499,7 @@ test('hook T-0009: os 8 casos das rodadas anteriores continuam barrando (exit 2)
   naoTocouOCodigo(repo);
 });
 
-test('hook T-0009: casos legítimos do po passam (exit 0) e de verdade gravam e commitam no clone', () => {
-  const repo = criarRepo();
-  const clone = criarClone();
-  const casos = [
-    ['pull', `git -C ${clone} pull -q --rebase`, false],
-    ['fetch e status', `git -C ${clone} fetch -q && git -C ${clone} status`, false],
-    ['cat > recado + add + commit', RECADO(clone, ` && git -C ${clone} add recados/gerente-projetos && ${COMMIT_PO(clone)}`), true],
-    ['printf > recado + add + commit', `printf '%s\\n' '---' 'id: R-20261120-120500-alexandre' 'de: alexandre' 'para: [po]' '---' 'ok' > ${clone}/recados/po/R-20261120-120500-alexandre.md && git -C ${clone} add ${clone}/recados/po && ${COMMIT_PO(clone, 'recado 2')}`, true],
-    ['cat >> lidos + add + commit', `cat >> ${clone}/lidos/gerente-projetos.txt <<'FIM' && git -C ${clone} add -- lidos/gerente-projetos.txt && ${COMMIT_PO(clone, 'lido')}\nR-20261120-120000-alexandre\nFIM`, true],
-    ['cadeia completa até o push', RECADO(clone, CADEIA(clone), 'R-20261120-120600-alexandre'), false],
-    ['pull + recado + push', `git -C ${clone} pull -q --rebase && ${RECADO(clone, CADEIA(clone), 'R-20261120-120700-alexandre')}`, false],
-  ];
-  let passaram = 0;
-  for (const [nome, comando, rodar] of casos) {
-    for (const o of [PO, { entrada: { agent_type: 'po' }, env: PO.env }, { entrada: { cwd: clone }, env: PO.env }]) {
-      const r = bash(repo, comando, o);
-      assert.equal(r.codigo, 0, `${nome}\n${r.erro}`);
-    }
-    if (rodar) execFileSync('bash', ['-c', comando], { cwd: repo, stdio: 'ignore' });
-    passaram++;
-  }
-  assert.equal(passaram, casos.length);
-  assert.match(readFileSync(join(clone, 'recados', 'gerente-projetos', `${ID_GP}.md`), 'utf8'), /de: alexandre/);
-  assert.match(readFileSync(join(clone, 'lidos', 'gerente-projetos.txt'), 'utf8'), /R-20261120-120000-alexandre/);
-  assert.equal(git(clone, 'log', '--format=%an', '-3').trim(), 'alexandre\nalexandre\nalexandre');
-  naoTocouOCodigo(repo);
-  // depois de gravado, o recado é arquivo comum (nlink 1): reescrever no mesmo nome ainda passa a conferência do disco
-  assert.deepEqual(conferirCloneDoPo({ clone, alvos: [{ op: '>', alvo: join(clone, 'recados', 'gerente-projetos', `${ID_GP}.md`) }], raiz: repo, env: {} }), []);
-});
-
-test('hook T-0009: outros agentes, sessão sem BAP_AGENTE, subagente po e clone falso continuam barrados', () => {
+test('hook T-0009 (descontinuado em 06/12/2026): papel po não tem mais exceção para gravar de: alexandre no clone', () => {
   const repo = criarRepo();
   const clone = criarClone();
   const falso = criarClone('https://github.com/aloirr/bapcentral.git');
@@ -539,7 +509,7 @@ test('hook T-0009: outros agentes, sessão sem BAP_AGENTE, subagente po e clone 
   const cmd = RECADO(clone, CADEIA(clone));
   const nuvem = { CLAUDE_CODE_REMOTE: 'true' };
   const casos = [
-    ['po no clone (controle)', cmd, PO, 0],
+    ['po no clone (descontinuado — bloqueado)', cmd, PO, 2],
     ['po no repositório de código', RECADO(repo.replace(/\/$/, '') + '/.coord').replace('/.coord/recados/', '/.coord/recados/'), PO, 2],
     ['po em pasta dentro do código', RECADO(dentro), PO, 2],
     ['po em clone com outro remote', RECADO(falso, CADEIA(falso)), PO, 2],
@@ -556,6 +526,7 @@ test('hook T-0009: outros agentes, sessão sem BAP_AGENTE, subagente po e clone 
     const r = bash(repo, comando, o);
     assert.equal(r.codigo, esperado, `${nome}\n${r.erro}`);
   }
+  naoTocouOCodigo(repo);
 });
 
 // ───────── T-0009, parecer no 7af30d8: o .git e a configuração do clone dos recados ─────────
@@ -682,13 +653,13 @@ lidos/*.txt text eol=lf merge=union
 # Anexos citados nos recados do dono do produto (imagens, HTML...): o git detecta binário sozinho.
 `;
 
-test('hook T-0009: clone NORMAL (git clone de um bare local, remote trocado) passa na lista permitida e grava (exit 0)', () => {
+test('hook T-0009 (descontinuado em 06/12/2026): clone normal continua validado por conferirCloneDoPo, mas papel po é bloqueado ao gravar de: alexandre', () => {
   const repo = criarRepo();
   const mae = realpathSync(mkdtempSync(join(tmpdir(), 'guarda-normal-')));
   temporarios.push(mae);
   const origem = join(mae, 'origem');
-  for (const p of ['recados/gerente-projetos', 'recados/po', 'lidos']) { mkdirSync(join(origem, p), { recursive: true }); writeFileSync(join(origem, p, '.gitkeep'), ''); }
-  writeFileSync(join(origem, '.gitattributes'), GITATTRIBUTES_REAL); // 🔴 do parecer no 775520e: o merge=union barrava tudo
+  for (const p of ['recados/gerente-projetos', 'lidos']) { mkdirSync(join(origem, p), { recursive: true }); writeFileSync(join(origem, p, '.gitkeep'), ''); }
+  writeFileSync(join(origem, '.gitattributes'), GITATTRIBUTES_REAL);
   git(origem, 'init', '-q', '-b', 'main');
   git(origem, 'add', '-A');
   git(origem, '-c', 'user.name=Teste', '-c', 'user.email=teste@exemplo.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'inicial');
@@ -700,20 +671,9 @@ test('hook T-0009: clone NORMAL (git clone de um bare local, remote trocado) pas
   git(clone, 'remote', 'set-url', 'origin', 'https://github.com/aloirr/bapcentral-recados.git');
   assert.deepEqual(motivosDaConfigGit(git(clone, 'config', '--list', '--show-scope', '--includes')), []);
   assert.deepEqual(conferirCloneDoPo({ clone, raiz: repo }), []);
-  const casos = [
-    ['cat > recado + add + commit', FORMA(clone, 'R-20261120-210000-alexandre'), true],
-    ['cat >> lidos + add + commit', `cat >> ${clone}/lidos/gerente-projetos.txt <<'FIM' && git -C ${clone} add -- lidos/gerente-projetos.txt && ${COMMIT_PO(clone, 'lido')}\nR-20261120-210000-alexandre\nFIM`, true],
-    ['status', `git -C ${clone} status`, false],
-  ];
-  let passaram = 0;
-  for (const [nome, comando, rodar] of casos) {
-    const r = bash(repo, comando, PO);
-    assert.equal(r.codigo, 0, `${nome}\n${r.erro}`);
-    if (rodar) execFileSync('bash', ['-c', comando], { cwd: repo, stdio: 'ignore' });
-    passaram++;
-  }
-  assert.equal(passaram, casos.length);
-  assert.equal(git(clone, 'log', '--format=%an', '-2').trim(), 'alexandre\nalexandre');
+  // Papel po descontinuado: tentativa de gravar "de: alexandre" é bloqueada (exit 2)
+  const r = bash(repo, FORMA(clone, 'R-20261120-210000-alexandre'), PO);
+  assert.equal(r.codigo, 2, `deveria bloquear po descontinuado\n${r.erro}`);
   naoTocouOCodigo(repo);
 });
 
@@ -746,26 +706,14 @@ test('hook T-0009 (parecer no 775520e): atributo só no índice, HEAD fora do ma
   assert.deepEqual(formaPermitidaDoPo(FORMA('/x/bapcentral-recados')).caminhos, ['recados/gerente-projetos/R-20261120-200000-alexandre.md', 'recados']);
 });
 
-test('hook T-0009 (🔴 do 775520e): com o .gitattributes real (merge=union), os casos legítimos passam (exit 0) e gravam', () => {
+test('hook T-0009 (descontinuado em 06/12/2026): com .gitattributes real, conferirCloneDoPo valida mas po continua barrado para de: alexandre', () => {
   const repo = criarRepo();
   const clone = criarClone();
   writeFileSync(join(clone, '.gitattributes'), GITATTRIBUTES_REAL);
   git(clone, 'add', '.gitattributes');
   git(clone, 'commit', '-q', '-m', 'gitattributes');
-  const casos = [
-    ['cat > recado + add + commit', FORMA(clone, 'R-20261120-220000-alexandre'), true],
-    ['printf > recado + add + commit', `printf '%s\\n' '---' 'de: alexandre' '---' 'ok' > ${clone}/recados/po/R-20261120-220100-alexandre.md && git -C ${clone} add ${clone}/recados/po && ${COMMIT_PO(clone, 'recado 2')}`, true],
-    ['cat >> lidos + add + commit', `cat >> ${clone}/lidos/gerente-projetos.txt <<'FIM' && git -C ${clone} add -- lidos/gerente-projetos.txt && ${COMMIT_PO(clone, 'lido')}\nR-20261120-220000-alexandre\nFIM`, true],
-    ['status', `git -C ${clone} status`, false],
-  ];
-  let passaram = 0;
-  for (const [nome, comando, rodar] of casos) {
-    const r = bash(repo, comando, PO);
-    assert.equal(r.codigo, 0, `${nome}\n${r.erro}`);
-    if (rodar) execFileSync('bash', ['-c', comando], { cwd: repo, stdio: 'ignore' });
-    passaram++;
-  }
-  assert.equal(passaram, casos.length);
-  assert.equal(git(clone, 'log', '--format=%an %G?', '-3').trim(), 'alexandre N\nalexandre N\nalexandre N');
+  assert.deepEqual(conferirCloneDoPo({ clone, caminhos: ['recados'], raiz: repo, env: {} }), []);
+  const r = bash(repo, FORMA(clone, 'R-20261120-220000-alexandre'), PO);
+  assert.equal(r.codigo, 2, `deveria bloquear po descontinuado\n${r.erro}`);
   naoTocouOCodigo(repo);
 });

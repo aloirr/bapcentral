@@ -24,7 +24,7 @@ description: Protocolo de recados e donos do time BAP Tools — como ler a caixa
 
 - O corpo com 3 partes separadas por `|` vira as seções Contexto / O que preciso / Pronto quando.
 - Texto longo: escreva num arquivo temporário **fora do repositório** (ex.: `/tmp/recado.md`) e use `--arquivo`.
-- Sem `BAP_RECADOS_TOKEN` no ambiente, o envio falha com o aviso: avise o Alexandre (pelo po) e não tente outro caminho.
+- Sem `BAP_RECADOS_TOKEN` no ambiente, o envio falha com o aviso: avise o Alexandre (pelo gerente-projetos) e não tente outro caminho.
 
 **Boas práticas:**
 - um assunto por recado;
