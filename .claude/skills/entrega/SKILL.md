@@ -9,7 +9,7 @@ disable-model-invocation: true
 3. `node scripts/coord.mjs verificar --por-dono` sem violação.
 4. Parecer do `revisor-codigo` no head SHA e relatório do `testes`.
 5. Atualize o quadro, `docs/backlog.md` e `docs/status/AAAA-MM-DD.md`.
-6. Recado `entrega` ao `po` (cc `alexandre`) com:
+6. Recado `entrega` ao `alexandre` com:
    - o roteiro de demonstração em 5 a 8 passos;
    - as premissas;
    - o que o Alexandre precisa autorizar ("instale" no PC, merge de governança).

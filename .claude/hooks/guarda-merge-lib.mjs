@@ -1334,8 +1334,8 @@ export function mensagemMergeMcp(erros) {
 //     tem nlink > 1.
 // Qualquer outra coisa tira a exceção, e o guardião segue a regra de sempre (que barra "de: alexandre").
 
-/** O único agente que grava recado de: alexandre (no clone dos recados). */
-export const AGENTE_QUE_GRAVA_PELO_ALEXANDRE = 'po';
+/** Papel "po" descontinuado em 06/12/2026: nenhum agente grava recado em nome do alexandre. */
+export const AGENTE_QUE_GRAVA_PELO_ALEXANDRE = null;
 
 /**
  * Remote do repositório de recados, com o servidor amarrado: github.com (https ou ssh) ou o proxy git local da
@@ -1345,13 +1345,10 @@ export const RE_REMOTE_DOS_RECADOS = /^(https:\/\/([^@/\s]+@)?github\.com\/|git@
 export const ehRemoteDosRecados = (url) => RE_REMOTE_DOS_RECADOS.test(String(url || '').trim());
 
 /**
- * A sessão pode gravar recado de: alexandre? Só o po da sessão principal: BAP_AGENTE=po, nenhum agent_id e nenhum
- * agent_type de outro agente (um subagente "po" do gerente não vale). Função pura.
+ * Papel "po" descontinuado (06/12/2026): nenhum agente pode gravar recado de: alexandre.
  */
-export function podeGravarPeloAlexandre({ agente, origem = '', subagente = false, agentType = '' }) {
-  const tipo = String(agentType || '').trim();
-  return agente === AGENTE_QUE_GRAVA_PELO_ALEXANDRE && origem === 'variável BAP_AGENTE' && !subagente
-    && (tipo === '' || tipo === AGENTE_QUE_GRAVA_PELO_ALEXANDRE);
+export function podeGravarPeloAlexandre() {
+  return false;
 }
 
 const RE_PALAVRA_LIVRE = /[A-Za-z0-9._/:=@%+,-]/;

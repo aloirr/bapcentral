@@ -1,7 +1,7 @@
 # BAP Central (BAP Tools) — guia do repositório para o Claude Code
 
 > Repositório `aloirr/bapcentral` (20/11/2026). A BAP Central reúne os relatórios, o BAP Tools e, no roadmap, a versão web no Render, alimentada pela sincronização diária feita no PC pelas assistentes.
-> **Catálogo fica fora daqui.** Tudo de catálogo, base unificada, base de produto, catálogo gráfico e catálogo digital mora no `aloirr/bapajudacatalogo`. Aqui fica só a cópia da base unificada que o BAP Tools lê (`BAP Ajuda 2.0/BASE_BAP_UNIFICADA_PRODUTOS_BAP.xlsx`, congelada). Pedido de mudança no catálogo vira recado do po ao Alexandre, para o time do catálogo.
+> **Catálogo fica fora daqui.** Tudo de catálogo, base unificada, base de produto, catálogo gráfico e catálogo digital mora no `aloirr/bapajudacatalogo`. Aqui fica só a cópia da base unificada que o BAP Tools lê (`BAP Ajuda 2.0/BASE_BAP_UNIFICADA_PRODUTOS_BAP.xlsx`, congelada). Pedido de mudança no catálogo vira recado ao Alexandre, para o time do catálogo.
 
 Programas da área comercial da **BAP AUTOPARTS** (Grupo PMZ, Manaus):
 - o robô que baixa os dados do ERP;
@@ -13,8 +13,7 @@ Python 3.12; as telas atuais são Tkinter (Windows). Tudo em **português do Bra
 
 ## Quem é você nesta sessão
 - A variável **`BAP_AGENTE`** do ambiente do claude.ai/code diz o papel. O hook `SessionStart` (`.claude/hooks/papel-da-sessao.mjs`) imprime as instruções do agente no início da sessão.
-  - Ambiente **BapCentral-PO** → `po`: conversa com o Alexandre.
-  - Ambiente **BapCentral-GP** → `gerente-projetos`: comanda o time.
+  - Ambiente **BapCentral-GP** → `gerente-projetos`: comanda o time e conversa com o Alexandre.
 - Sem a variável, a sessão é **restrita**: os guardiões não deixam alterar nada.
 - Os outros agentes rodam como **subagentes** chamados pelo gerente-projetos (ferramenta Agent).
 
@@ -24,7 +23,7 @@ Python 3.12; as telas atuais são Tkinter (Windows). Tudo em **português do Bra
   - o diário do Maestro Sistemas;
   - `processo_bap_out2026.md`, `rotinas_time_comercial_out2026.md` e `INSTALACAO_ROTA_1710.md` (o **item 0 manda na rota**);
   - o histórico do BAP Tools.
-- Decisões: `docs/decisoes/` (ADR). Status: `docs/status/`. Especificações do PO: `docs/produto/specs/`.
+- Decisões: `docs/decisoes/` (ADR). Status: `docs/status/`. Especificações: `docs/produto/specs/`.
 
 ## Estrutura (igual à pasta de produção `Regionais - Leandro`)
 - Raiz: programas `.py`/`.bat` e configurações `.json`.
@@ -89,4 +88,4 @@ Python 3.12; as telas atuais são Tkinter (Windows). Tudo em **português do Bra
 - Parecer do `revisor-codigo` sem 🔴 nem 🟡 em aberto, no head SHA do PR.
 - Parecer do `corretor-redundancias` sem achado em aberto (toda tarefa) e, quando couber, do `designer-ux` (tela, PDF, e-mail) e do `design-de-marca` (identidade visual), no head SHA do PR.
 - `node scripts/coord.mjs verificar --base origin/main` sem violação.
-- Quadro, backlog e docs atualizados. Recado `entrega` ao `po` (cc `alexandre`) com "como testar em 5 passos".
+- Quadro, backlog e docs atualizados. Recado `entrega` ao `alexandre` com "como testar em 5 passos".
