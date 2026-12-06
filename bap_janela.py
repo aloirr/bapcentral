@@ -65,18 +65,23 @@ ARQUIVO_RESUMO = PASTA / "ultimo_resumo.json"
 PASTA_LOGS = PASTA / "SISTEMA BAP" / "logs"
 PASTA_IMPORTAR = PASTA / "SISTEMA BAP" / "Arquivos para Importar"
 
-# ------------------------------- aparencia -----------------------------------
-FUNDO = "#0E1614"
-CARTAO = "#16211E"
-LINHA = "#2C3B36"
-TEXTO = "#E4EBE8"
-TEXTO_FRACO = "#A6B5AF"
-ACENTO = "#4FBFAF"
-OK = "#6FC08C"
-ALERTA = "#E0A94A"
-ERRO = "#E58179"
+try:
+    import bap_visual as bv
+except Exception:                                       # noqa: BLE001
+    bv = None
 
-FONTE = "Segoe UI"
+# ------------------------------- aparencia (tokens BAP, T-0068) --------------
+FUNDO = bv.FUNDO if bv else "#F3F4F2"
+CARTAO = bv.CARTAO if bv else "#FFFFFF"
+LINHA = bv.CINZA_LINHA if bv else "#E3E8E4"
+TEXTO = bv.TEXTO if bv else "#1E2722"
+TEXTO_FRACO = bv.SUAVE if bv else "#5E6B63"
+ACENTO = bv.VERDE if bv else "#59BA61"
+OK = bv.VERDE_ESCURO if bv else "#2F7D32"
+ALERTA = bv.AMARELO if bv else "#B7791F"
+ERRO = bv.VERMELHO if bv else "#B42318"
+
+FONTE = (bv.FONTES[0] if bv else "Segoe UI")
 
 # Quanto esperar, depois de derrubar a execucao anterior, para o Windows soltar
 # os arquivos que ela tinha abertos.
@@ -475,7 +480,7 @@ class JanelaBAP:
         tk.Label(cartao, text="DETALHES", bg=CARTAO, fg=TEXTO_FRACO,
                  font=(FONTE, 8, "bold")).pack(anchor="w", padx=16, pady=(10, 3))
         self.log = scrolledtext.ScrolledText(
-            cartao, bg="#0A100E", fg=TEXTO_FRACO, insertbackground=TEXTO,
+            cartao, bg=FUNDO, fg=TEXTO, insertbackground=TEXTO,
             font=("Consolas", 9), relief="flat", height=6, wrap="none")
         self.log.pack(fill="both", expand=True, padx=16, pady=(0, 10))
         self.log.tag_config("erro", foreground=ERRO)
@@ -484,21 +489,34 @@ class JanelaBAP:
         self.log.configure(state="disabled")
 
     def _montar_rodape(self) -> None:
+        if bv is not None:
+            bv.aplicar_tema(self.raiz)
+            rodape = bv.barra_rodape(self.raiz, fundo=FUNDO, pad_x=18)
+            rodape.esquerda("Abrir solicitação", self._abrir_solicitacao, principal=True)
+            rodape.esquerda("Alterações de preço", self._abrir_precos)
+            rodape.esquerda("Card do trade", self._abrir_card)
+            rodape.esquerda("Estoque x preço", self._abrir_estoque_bap)
+            rodape.esquerda("Arquivos para importar", lambda: self._abrir(PASTA_IMPORTAR))
+            rodape.esquerda("Logs", lambda: self._abrir(PASTA_LOGS))
+            self.botao_fechar = rodape.direita("Fechar", self._fechar)
+            return
+
         rodape = tk.Frame(self.raiz, bg=FUNDO)
         rodape.pack(side="bottom", fill="x", padx=18, pady=(6, 14))
 
         def botao(texto, comando, principal=False):
             b = tk.Button(rodape, text=texto, command=comando,
                           bg=ACENTO if principal else CARTAO,
-                          fg=FUNDO if principal else TEXTO,
-                          activebackground=ACENTO, activeforeground=FUNDO,
+                          fg="white" if principal else TEXTO,
+                          activebackground=OK if principal else FUNDO,
+                          activeforeground="white" if principal else TEXTO,
                           relief="flat", font=(FONTE, 9, "bold" if principal else "normal"),
                           padx=14, pady=7, cursor="hand2",
                           highlightbackground=LINHA, highlightthickness=1)
             b.pack(side="left", padx=(0, 8))
             return b
 
-        botao("Abrir solicitação", self._abrir_solicitacao)
+        botao("Abrir solicitação", self._abrir_solicitacao, principal=True)
         botao("Alterações de preço", self._abrir_precos)
         botao("Card do trade", self._abrir_card)
         botao("Estoque x preço", self._abrir_estoque_bap)

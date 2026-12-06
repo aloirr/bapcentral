@@ -2272,14 +2272,10 @@ class DialogoTrocaColeta(tk.Toplevel):
                             font=bv.fonte(9), anchor="w", justify="left",
                             wraplength=720)
         self.msg.pack(fill="x", pady=(8, 0))
-        bts = tk.Frame(self, background=bv.FUNDO)
-        bts.pack(fill="x", padx=18, pady=(0, 14))
-        self.bt = ttk.Button(bts, text="Gerar nova solicitação",
-                             style="Verde.TButton", command=self.gerar)
-        self.bt.pack(side="right")
+        rod = bv.barra_rodape(self, pad_x=18)
+        self.bt = rod.esquerda("Gerar nova solicitação", self.gerar, principal=True)
         self.bt.configure(state="disabled")
-        ttk.Button(bts, text="Cancelar", command=self.destroy).pack(
-            side="right", padx=8)
+        rod.direita("Cancelar", self.destroy)
         self.bind("<Escape>", lambda e: self.destroy())
         self.cands = []
         self.grab_set()
@@ -3036,14 +3032,10 @@ class EnvioParcial(tk.Toplevel):
                              "anexo."),
                  background=bv.FUNDO, foreground=bv.SUAVE, font=bv.fonte(8),
                  anchor="w").pack(fill="x", padx=20)
-        botoes = tk.Frame(self, background=bv.FUNDO)
-        botoes.pack(fill="x", padx=20, pady=(8, 16))
-        ttk.Button(botoes, text="Enviar agora", style="Verde.TButton",
-                   command=lambda: self.ir(False)).pack(side="right")
-        ttk.Button(botoes, text="Abrir no Outlook para revisar",
-                   command=lambda: self.ir(True)).pack(side="right", padx=8)
-        ttk.Button(botoes, text="Cancelar", command=self.destroy).pack(
-            side="right")
+        rod = bv.barra_rodape(self, pad_x=20)
+        rod.esquerda("Enviar agora", lambda: self.ir(False), principal=True)
+        rod.esquerda("Abrir no Outlook para revisar", lambda: self.ir(True))
+        rod.direita("Cancelar", self.destroy)
         self.grab_set()
 
     def ir(self, revisar):
@@ -3158,15 +3150,10 @@ class DialogoChampions(tk.Toplevel):
         self._aba_fora(nb)
         self._aba_relampago(nb)
         self._aba_equipe_mes(nb)
-        botoes = tk.Frame(self, background=bv.FUNDO)
-        botoes.pack(fill="x", padx=16, pady=(0, 14))
-        ttk.Button(botoes, text="Salvar", style="Verde.TButton",
-                   command=self.salvar).pack(side="right")
-        ttk.Button(botoes, text="Cancelar", command=self.destroy).pack(
-            side="right", padx=8)
-        self.msg = tk.Label(botoes, text="", background=bv.FUNDO,
-                            foreground=bv.SUAVE, font=bv.fonte(9))
-        self.msg.pack(side="left")
+        rod = bv.barra_rodape(self, pad_x=16)
+        rod.esquerda("Salvar", self.salvar, principal=True)
+        rod.direita("Cancelar", self.destroy)
+        self.msg = rod.lbl_status
 
     # ---------------------------------------------------------- utilidades
     def _rot(self, cod, lista):
@@ -3738,13 +3725,9 @@ class DialogoParcial(tk.Toplevel):
                             foreground=bv.SUAVE, font=bv.fonte(9),
                             anchor="w", justify="left")
         self.msg.pack(fill="x", pady=(10, 0))
-        botoes = tk.Frame(self, background=bv.FUNDO)
-        botoes.pack(fill="x", padx=20, pady=(4, 16))
-        self.bt = ttk.Button(botoes, text="Gerar", style="Verde.TButton",
-                             command=self.gerar)
-        self.bt.pack(side="right")
-        ttk.Button(botoes, text="Cancelar", command=self.destroy).pack(
-            side="right", padx=8)
+        rod = bv.barra_rodape(self, pad_x=20)
+        self.bt = rod.esquerda("Gerar", self.gerar, principal=True)
+        rod.direita("Cancelar", self.destroy)
         self.bind("<Return>", lambda _e: self.gerar())
         self.bind("<Escape>", lambda _e: self.destroy())
         self.grab_set()
@@ -3886,13 +3869,9 @@ class DialogoRHExecutivo(tk.Toplevel):
                             foreground=bv.SUAVE, font=bv.fonte(9),
                             anchor="w", justify="left")
         self.msg.pack(fill="x", pady=(10, 0))
-        botoes = tk.Frame(self, background=bv.FUNDO)
-        botoes.pack(fill="x", padx=20, pady=(4, 16))
-        self.bt = ttk.Button(botoes, text="Exportar", style="Verde.TButton",
-                             command=self.gerar)
-        self.bt.pack(side="right")
-        ttk.Button(botoes, text="Cancelar", command=self.destroy).pack(
-            side="right", padx=8)
+        rod = bv.barra_rodape(self, pad_x=20)
+        self.bt = rod.esquerda("Exportar", self.gerar, principal=True)
+        rod.direita("Cancelar", self.destroy)
         self.bind("<Return>", lambda _e: self.gerar())
         self.bind("<Escape>", lambda _e: self.destroy())
         self.grab_set()
@@ -3969,17 +3948,12 @@ class EnvioRota(tk.Toplevel):
                  "time. Ninguém vai em cópia.", background=bv.FUNDO,
                  foreground=bv.SUAVE, font=bv.fonte(8), anchor="w"
                  ).pack(fill="x", padx=20)
-        botoes = tk.Frame(self, background=bv.FUNDO)
-        botoes.pack(fill="x", padx=20, pady=(8, 16))
-        ttk.Button(botoes, text="Enviar agora", style="Verde.TButton",
-                   command=lambda: self.ir(False)).pack(side="right")
-        ttk.Button(botoes, text="Abrir no Outlook para revisar",
-                   command=lambda: self.ir(True)).pack(side="right", padx=8)
+        rod = bv.barra_rodape(self, pad_x=20)
+        rod.esquerda("Enviar agora", lambda: self.ir(False), principal=True)
+        rod.esquerda("Abrir no Outlook para revisar", lambda: self.ir(True))
         # (06/10) ver o PDF da rota aqui no Farol, sem mandar nada
-        ttk.Button(botoes, text="Ver PDF", command=self.ver_pdf).pack(
-            side="right")
-        ttk.Button(botoes, text="Cancelar", command=self.destroy).pack(
-            side="left")
+        rod.esquerda("Ver PDF", self.ver_pdf)
+        rod.direita("Cancelar", self.destroy)
         self.marcas, self.rota = [], None
         self.carregar()
         self.grab_set()
@@ -4189,16 +4163,11 @@ class Edicao(tk.Toplevel):
                              width=40, values=[VAZIO] + opcoes).grid(
                                  row=n, column=1, sticky="w", pady=4)
             self.vars[c["campo"]] = var
-        botoes = tk.Frame(self, background=bv.FUNDO)
-        botoes.pack(fill="x", padx=20, pady=(0, 16))
-        ttk.Button(botoes, text="Aplicar", style="Verde.TButton",
-                   command=self.ok).pack(side="right")
-        ttk.Button(botoes, text="Cancelar", command=self.destroy).pack(
-            side="right", padx=8)
+        rod = bv.barra_rodape(self, pad_x=20)
+        rod.esquerda("Aplicar", self.ok, principal=True)
         if getattr(vista, "tem_detalhe", False) and not novo_:
-            ttk.Button(botoes, text="Ver pedido",
-                       command=lambda: vista.ver_pedido(linha)).pack(
-                           side="left")
+            rod.esquerda("Ver pedido", lambda: vista.ver_pedido(linha))
+        rod.direita("Cancelar", self.destroy)
         self.grab_set()
 
     def ok(self):

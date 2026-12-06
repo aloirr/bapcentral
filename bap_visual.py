@@ -92,11 +92,31 @@ FAIXA_ABAS_HOVER = "#DAE6D6"
 # cor do NUMERO: so estado (bom / ruim / atencao); o resto fica em texto
 CORES = {"ok": VERDE_ESCURO, "alerta": VERMELHO, "atencao": AMARELO,
          "info": TEXTO, "neutro": TEXTO}
+# T-0047: selo neutro oficial do manual da marca (#E3E8E4 / #5E6B63) e sem nivel grave
+SELO_NEUTRO = (CINZA_LINHA, SUAVE)
+SELOS = {
+    "ok": ("#F0F7EC", VERDE_ESCURO),
+    "atencao": (AMARELO_CLARO, "#8A5A00"),
+    "alerta": (VERMELHO_CLARO, VERMELHO),
+    "neutro": SELO_NEUTRO,
+    "cinza": SELO_NEUTRO,
+}
 # fundo da LINHA da tabela: tons bem leves, so para o olho achar o estado
-FUNDOS = {"ok": "#F0F7EC", "alerta": "#FDECEA", "atencao": "#FFF4D6",
+# T-0047: sem nivel grave distinto ('grave' mapeia para o mesmo fundo do 'alerta')
+FUNDOS = {"ok": "#F0F7EC", "alerta": VERMELHO_CLARO, "atencao": AMARELO_CLARO,
           "info": "#FFFFFF", "azul": "#EAF1FB", "cinza": "#F1F2F0",
-          "grave": "#F6C9C4"}
-FUNDO_GRAVE = "#F6C9C4"
+          "neutro": CINZA_LINHA, "grave": VERMELHO_CLARO}
+FUNDO_GRAVE = VERMELHO_CLARO
+
+# T-0068 (Regra 12 — MENOS E MAIS e botoes sempre embaixo e juntos):
+# espacamentos e tokens de layout padrao para todas as telas Tkinter do PC.
+LAYOUT_PADRAO = {
+    "pad_x": 20,
+    "pad_y": 14,
+    "gap_botoes": 8,
+    "gap_cartoes": 10,
+    "rodape_pad_y": (8, 12),
+}
 
 FONTES = ("Segoe UI", "Calibri", "DejaVu Sans")
 _fonte = "TkDefaultFont"
@@ -219,6 +239,61 @@ except ImportError:                                 # pragma: no cover
     tk = ttk = None
 
 
+class BarraRodape(tk.Frame if tk else object):
+    """T-0068 (Regra 12): barra unica de botoes no rodape da janela/bloco.
+
+    Acao principal e acoes comuns ficam juntas a esquerda; fechar/cancelar/
+    acoes destrutivas ficam a direita. Preserva 100% as cores e fontes BAP.
+    """
+
+    def __init__(self, pai, fundo=FUNDO, pad_x=None, pad_y=None,
+                 separador=True):
+        pad_x = LAYOUT_PADRAO["pad_x"] if pad_x is None else pad_x
+        pad_y = LAYOUT_PADRAO["rodape_pad_y"] if pad_y is None else pad_y
+        super().__init__(pai, background=fundo)
+        self._fundo = fundo
+        self._gap = LAYOUT_PADRAO["gap_botoes"]
+        if separador:
+            tk.Frame(self, background=CINZA_LINHA, height=1).pack(
+                fill="x", side="top")
+        self.linha = tk.Frame(self, background=fundo)
+        self.linha.pack(fill="x", padx=pad_x, pady=pad_y)
+        self.grupo_esq = tk.Frame(self.linha, background=fundo)
+        self.grupo_esq.pack(side="left")
+        self.grupo_dir = tk.Frame(self.linha, background=fundo)
+        self.grupo_dir.pack(side="right")
+        self.lbl_status = tk.Label(self.linha, text="", background=fundo,
+                                   foreground=SUAVE, font=fonte(9), anchor="w")
+        self.lbl_status.pack(side="left", fill="x", expand=True, padx=(12, 12))
+
+    def esquerda(self, texto: str, comando, principal: bool = False):
+        b = ttk.Button(
+            self.grupo_esq, text=texto, command=comando,
+            style="Verde.TButton" if principal else "TButton")
+        b.pack(side="left", padx=(0, self._gap))
+        return b
+
+    def direita(self, texto: str, comando):
+        b = ttk.Button(self.grupo_dir, text=texto, command=comando,
+                       style="TButton")
+        b.pack(side="right", padx=(self._gap, 0))
+        return b
+
+    def status(self, texto: str = "", cor: str = SUAVE):
+        self.lbl_status.configure(text=texto, foreground=cor)
+        return self.lbl_status
+
+
+def barra_rodape(pai, fundo=FUNDO, pad_x=None, pad_y=None,
+                 separador: bool = True, empacotar: bool = True) -> BarraRodape:
+    """Cria a barra unica de botoes no rodape (T-0068, Regra 12)."""
+    br_ = BarraRodape(pai, fundo=fundo, pad_x=pad_x, pad_y=pad_y,
+                      separador=separador)
+    if empacotar:
+        br_.pack(side="bottom", fill="x")
+    return br_
+
+
 def erro_com_print(pai, titulo: str, mensagem: str, arquivo=None) -> None:
     """(13/10) A mensagem de erro com o botao ABRIR O PRINT: quando o
     programa tirou foto da tela onde parou, o usuario ve o erro na hora.
@@ -233,20 +308,18 @@ def erro_com_print(pai, titulo: str, mensagem: str, arquivo=None) -> None:
     w.configure(background=FUNDO)
     w.transient(pai)
     w.resizable(False, False)
+    rod = barra_rodape(w, pad_x=22)
+    rod.esquerda("Abrir o print do erro", lambda: abrir_arquivo(arq),
+                 principal=True)
+    rod.direita("OK", w.destroy)
     corpo = tk.Frame(w, background=FUNDO)
-    corpo.pack(fill="both", expand=True, padx=22, pady=(18, 10))
+    corpo.pack(fill="both", expand=True, padx=22, pady=(18, 12))
     tk.Label(corpo, text="✖", background=FUNDO, foreground=VERMELHO,
              font=fonte(20, "bold")).pack(side="left", anchor="n",
                                           padx=(0, 14))
     tk.Label(corpo, text=mensagem, background=FUNDO, foreground=TEXTO,
              font=fonte(10), justify="left", wraplength=460,
              anchor="w").pack(side="left", fill="x")
-    botoes = tk.Frame(w, background=FUNDO)
-    botoes.pack(fill="x", padx=22, pady=(4, 16))
-    ttk.Button(botoes, text="OK", command=w.destroy).pack(side="right")
-    ttk.Button(botoes, text="Abrir o print do erro", style="Verde.TButton",
-               command=lambda: abrir_arquivo(arq)).pack(side="right",
-                                                         padx=8)
     w.bind("<Escape>", lambda e: w.destroy())
     w.grab_set()
     w.focus_set()
@@ -1319,11 +1392,7 @@ class Tabela(tk.Frame if tk else object):
                 # do Farol de Entregas pintado pelo prazo
                 t_ = linha[c["chip_tom"]] if c["chip_tom"] < len(linha) \
                     else ""
-                cores = {"ok": ("#F0F7EC", "#2F7D32"),
-                         "atencao": ("#FFF4D6", "#8A5A00"),
-                         "alerta": ("#FDECEA", "#B42318"),
-                         # (06/11) o SLA que parou de contar (fechada)
-                         "cinza": ("#E3E8E4", "#5E6B63")}.get(t_)
+                cores = SELOS.get(t_)
                 if not cores:
                     cv.create_text(w - 8, h / 2, text=txt, anchor="e",
                                    fill=TEXTO, font=fonte(self._tam))

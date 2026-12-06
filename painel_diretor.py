@@ -1213,19 +1213,25 @@ def editar(janela, raiz, ao_gravar=None):
     preco em aprovacao. Grava o painel_diretor_config.json."""
     import tkinter as tk                                # noqa: PLC0415
     from tkinter import messagebox                      # noqa: PLC0415
+    from tkinter import ttk                           # noqa: PLC0415
     cfg = ler_config(raiz)
     top = tk.Toplevel(janela)
     top.title("Painel do Diretor · textos")
+    top.configure(background=bv.FUNDO)
+    bv.aplicar_tema(top)
     top.transient(janela)
     top.resizable(False, False)
-    fr = tk.Frame(top, padx=14, pady=10)
+    rod = bv.barra_rodape(top, pad_x=16)
+    fr = tk.Frame(top, background=bv.FUNDO, padx=16, pady=12)
     fr.pack(fill="both", expand=True)
+    fr.columnconfigure(1, weight=1)
     campos = {}
 
     def campo(rot, valor, larg=60, linha=None):
-        tk.Label(fr, text=rot, anchor="w").grid(row=linha, column=0,
-                                                sticky="w", pady=2)
-        e = tk.Entry(fr, width=larg)
+        tk.Label(fr, text=rot, anchor="w", background=bv.FUNDO,
+                 foreground=bv.TEXTO, font=bv.fonte(9)).grid(
+                     row=linha, column=0, sticky="w", pady=2, padx=(0, 8))
+        e = ttk.Entry(fr, width=larg)
         e.insert(0, valor or "")
         e.grid(row=linha, column=1, sticky="we", pady=2)
         return e
@@ -1266,8 +1272,7 @@ def editar(janela, raiz, ao_gravar=None):
         top.destroy()
         if ao_gravar:
             ao_gravar()
-    bt = tk.Frame(fr)
-    bt.grid(row=ln, column=0, columnspan=2, sticky="e", pady=(10, 0))
-    tk.Button(bt, text="Cancelar", command=top.destroy).pack(side="right")
-    tk.Button(bt, text="Gravar", command=gravar).pack(side="right", padx=6)
+    rod.esquerda("Gravar", gravar, principal=True)
+    rod.direita("Cancelar", top.destroy)
+    top.bind("<Escape>", lambda _e: top.destroy())
     top.grab_set()

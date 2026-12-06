@@ -156,8 +156,14 @@ class Central(tk.Tk):
                            f"{date.today():%d/%m/%Y}")
         cab.pack(fill="x")
         tk.Frame(self, background=bv.VERDE, height=2).pack(fill="x")
+        # T-0068 (Regra 12): barra unica de botoes no rodape da janela
+        self.rodape = bv.barra_rodape(self)
+        self.rodape.esquerda("Painel Executivo", lambda: abrir_relatorio("vc_painel"), principal=True)
+        self.rodape.esquerda("Atualizar dados", self.atualizar_dados)
+        self.rodape.direita("Fechar", self.destroy)
         self.grade = tk.Frame(self, background=bv.FUNDO)
-        self.grade.pack(fill="both", expand=True, padx=20, pady=18)
+        self.grade.pack(fill="both", expand=True, padx=bv.LAYOUT_PADRAO["pad_x"],
+                        pady=bv.LAYOUT_PADRAO["pad_y"])
         quadrados = list(QUADRADOS)
         if ve_analista():
             quadrados.append((ANA, "Leandro Nunes", None))
@@ -165,12 +171,16 @@ class Central(tk.Tk):
         self.rotulos = []           # os botoes (para o teste)
         por = 3 if len(quadrados) > 4 else 2
         self.colunas_botao = 1 if por == 3 else 2
+        total_q = len(quadrados)
         for i, q in enumerate(quadrados):
-            self._quadrado(q).grid(row=i // por, column=i % por,
-                                   sticky="nsew", padx=8, pady=8)
+            linha_idx, col_idx = i // por, i % por
+            # MENOS E MAIS (Regra 12): ultimo cartao da ultima linha estica para nao deixar coluna vazia
+            span = (por - col_idx) if (i == total_q - 1 and col_idx < por - 1) else 1
+            self._quadrado(q).grid(row=linha_idx, column=col_idx,
+                                   columnspan=span, sticky="nsew", padx=8, pady=8)
         for c in range(por):
             self.grade.columnconfigure(c, weight=1, uniform="c")
-        for r in range((len(quadrados) + por - 1) // por):
+        for r in range((total_q + por - 1) // por):
             self.grade.rowconfigure(r, weight=1, uniform="r")
 
     def _quadrado(self, q):

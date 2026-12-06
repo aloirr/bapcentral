@@ -941,6 +941,58 @@ def texto_sem_contato(texto) -> str:
     return "".join(p if k % 2 else limpa(p) for k, p in enumerate(partes))
 
 
+# T-0049: fonte unica de padroes e deteccao de dado pessoal (RN-GER-011 / RN-VIS-007),
+# reutilizada por visitas_nucleo, cobranca_whatsapp, web/app/edicoes e web/app/visitas.
+PADROES_PESSOAIS = {
+    "EMAIL": _EMAIL,
+    "DOC_MEIO": _DOC_MEIO,
+    "DOC_SOLTO": _DOC_SOLTO,
+    "FONE": _FONE,
+    "VALOR_RS": _VALOR_RS,
+}
+RE_PESSOAL_TEXTO = (_EMAIL, _DOC_MEIO, _DOC_SOLTO, _FONE)
+
+
+def tem_dado_pessoal(texto) -> bool:
+    """True se `texto` contem e-mail, CPF/CNPJ ou telefone (RN-GER-011).
+    Mesma regra de `texto_sem_contato` (valores em R$ nunca sao telefone)."""
+    if texto in (None, ""):
+        return False
+    s = str(texto)
+    return texto_sem_contato(s) != s
+
+
+# Rede de varredura de visitas (RN-VIS-007 + RN-GER-011): protege seriais
+# decimais de data/hora do Excel (ex.: 46352.46072916667) contra falso CPF/CNPJ.
+RX_VISITA_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+RX_VISITA_CNPJ = re.compile(
+    r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|(?<!\d)(?<!\d[.,])\d{14}(?!\d)(?![.,]\d)")
+RX_VISITA_CPF = re.compile(
+    r"\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)(?<!\d[.,])\d{11}(?!\d)(?![.,]\d)")
+RX_VISITA_FONE = re.compile(r"\(?\d{2}\)?\s?9?\d{4}-\d{4}|\(\d{2}\)\s?\d{8,9}")
+REDE_VISITAS = (
+    ("email", RX_VISITA_EMAIL),
+    ("cnpj", RX_VISITA_CNPJ),
+    ("cpf", RX_VISITA_CPF),
+    ("telefone", RX_VISITA_FONE),
+)
+TIPOS_ACHADO_VISITAS = tuple(t for t, _ in REDE_VISITAS) + ("formato",)
+
+# T-0047: selo neutro oficial do manual da marca (sem nivel grave)
+SELO_NEUTRO_CORES = ("#E3E8E4", "#5E6B63")
+NIVEL_GRAVE_ATIVO = False
+
+
+def achar_dado_pessoal_rede(s: str, tipos=None) -> str | None:
+    """Procura dado pessoal na string `s` pela rede RN-VIS-007/RN-GER-011.
+    Devolve o tipo achado ('email', 'cnpj', 'cpf', 'telefone') ou None."""
+    for tipo, rx in REDE_VISITAS:
+        if (tipos is None or tipo in tipos) and rx.search(s):
+            return tipo
+    return None
+
+
+
 def _texto_filtro(valor, tipo) -> str:
     """O texto da celula como a tela compara no filtro (bv.formatar 'texto'
     e bv.data_br nas colunas de data)."""
