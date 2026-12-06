@@ -59,12 +59,16 @@ def col(nome, tipo="texto", largura=None, oculta=False):
             "oculta": oculta}
 
 
-def kpi(rotulo, valor, cor="neutro", detalhe="", linhas=None):
+def kpi(rotulo, valor, cor="neutro", detalhe="", linhas=None, coluna=None):
     """linhas: [(rotulo, valor, tom)] - as linhas pequenas embaixo do numero
-    (tom: "ok", "atencao", "alerta" ou "")."""
+    (tom: "ok", "atencao", "alerta" ou "").
+    coluna (T-0025, contrato 10.9.4): nome da coluna que o cartao soma, para
+    o corte por perfil (RESTRITAS)."""
     k = {"rotulo": rotulo, "valor": valor, "cor": cor, "detalhe": detalhe}
     if linhas:
         k["linhas"] = linhas
+    if coluna:
+        k["coluna"] = coluna
     return k
 
 
@@ -1932,6 +1936,11 @@ MAX_TEXTO_EDICAO = {("garantias", c): TETO_TEXTO_LONGO
                     for c in ("reclamacao", "pendencias", "retorno_cliente",
                               "observacao")}
 MAX_TEXTO_EDICAO[("garantias", "ticket")] = 40       # RD-0136
+# (T-0025 v2, contrato 10.9.1) Expositores: observacoes longo; cliente e
+# descricao ate 120 caracteres; cidade e demais campos ficam no padrao (60).
+MAX_TEXTO_EDICAO[("expositores", "observacoes")] = TETO_TEXTO_LONGO
+MAX_TEXTO_EDICAO[("expositores", "cliente")] = 120
+MAX_TEXTO_EDICAO[("expositores", "descricao")] = 120
 
 # RN-POS-005 e a garantia nova: UMA regra, para a janela do PC, a edicao da
 # web e o robo (RD-0139).
@@ -12653,33 +12662,39 @@ def farol_expositores(ctx):
     datas = datas_para_escolher(ctx.hoje, 180)
     edicao = {"arquivo": f"RELATORIOS/{ex.ARQUIVO}", "aba": ex.ABA,
               "modulo": "expositores", "chave": len(cols), "novo": True,
+              "novo_web": {"rotulo": "Novo expositor"},
               "padroes_novo": {"status": "Solicitado", "qtd": "1",
                                "data": f"{ctx.hoje:%d/%m/%Y}"},
               "ao_mudar": ao_mudar,
               "campos": [
                   {"campo": "status", "rotulo": "STATUS", "opcoes": ex.STATUS,
-                   "col": I_ST},
+                   "col": I_ST, "padrao": "Solicitado"},
                   {"campo": "data", "rotulo": "DATA DA SOLICITAÇÃO",
-                   "opcoes": datas, "data": True, "col": I_SOL},
+                   "opcoes": datas, "data": True, "col": I_SOL,
+                   "padrao": "@hoje"},
                   {"campo": "data_assinatura", "rotulo": "DATA DA ASSINATURA",
                    "opcoes": datas, "data": True, "col": I_ASS},
                   {"campo": "cliente", "rotulo": "CLIENTE (código - nome)",
                    "opcoes": clientes, "livre": True, "col": I_CLI,
-                   "mantem_caixa": True},
+                   "mantem_caixa": True,
+                   "max": max_texto_edicao("expositores", "cliente")},
                   {"campo": "descricao", "rotulo": "DESCRIÇÃO DO EXPOSITOR",
                    "opcoes": nomes_exp, "livre": True, "col": I_DESC,
-                   "mantem_caixa": True},
+                   "mantem_caixa": True,
+                   "max": max_texto_edicao("expositores", "descricao")},
                   {"campo": "categoria", "rotulo": "CATEGORIA",
                    "opcoes": ex.CATEGORIAS, "col": I_CAT},
                   {"campo": "qtd", "rotulo": "QTD",
-                   "opcoes": [str(n) for n in range(1, 21)], "col": I_QTD},
+                   "opcoes": [str(n) for n in range(1, 21)], "col": I_QTD,
+                   "padrao": "1"},
                   {"campo": "cidade", "rotulo": "CIDADE", "opcoes": cidades,
                    "livre": True, "col": I_CID},
                   {"campo": "uf", "rotulo": "UF", "opcoes": ex.UFS,
                    "col": I_UF},
                   {"campo": "observacoes", "rotulo": "OBSERVAÇÕES",
                    "opcoes": [], "livre": True, "col": I_OBS,
-                   "mantem_caixa": True}]}
+                   "mantem_caixa": True, "multilinha": True,
+                   "max": max_texto_edicao("expositores", "observacoes")}]}
     r["tabelas"].append(tabela(
         "Expositores", cols, linhas, tons,
         filtros=({"coluna": "MÊS", "padrao": mes_escolhido(ctx)},
@@ -19259,7 +19274,8 @@ def bap_champions(ctx):
         if i_pag is not None:
             ks.append(kpi("Total a pagar", br(sum(x[i_pag] or 0 for x in ls)),
                           "ok", f"válidos + {br(sum(x[i_pag - 1] or 0 for x in ls))}"
-                                f" da relâmpago"))
+                                f" da relâmpago",
+                          coluna="TOTAL A PAGAR"))
         return ks
     rec_lib = [("Só LIBERADOS", lambda x: x[8] == CH_LIBERADO),
                ("Só BLOQUEADOS", lambda x: x[8] == CH_BLOQUEADO)]
@@ -19389,13 +19405,18 @@ def bap_champions(ctx):
     # tela": letra 8 em todas as tabelas das Campanhas
     for t_ in r["tabelas"]:
         t_.setdefault("letra", 8)
+    pag_v = sum(x[19] or 0 for x in lin_vend)
+    pag_s = sum(x[19] or 0 for x in lin_sup)
     r["kpis"] = (cartoes_de(lin_vend, "vendedor", 16, 17, 8)[:1]
                  + cartoes_de(lin_sup, "supervisor", 16, 17, 8)[:1]
                  + [kpi("Liberados", f"{br(sum(1 for x in lin_vend + lin_sup if x[8] == CH_LIBERADO))}"
                         f" de {br(len(lin_vend) + len(lin_sup))}", "neutro",
                         f"vendedores e supervisores ≥ {br(trava)}% do desafio comercial"),
                     kpi("Confrontos", br(len(lin_j)), "neutro",
-                        f"{br(sum(vitorias.values()))} vitória(s) no mês")])
+                        f"{br(sum(vitorias.values()))} vitória(s) no mês"),
+                    kpi("Total a pagar (pontos)", br(pag_v + pag_s), "ok",
+                        f"vendedores {br(pag_v)} + supervisores {br(pag_s)}",
+                        coluna="TOTAL A PAGAR")])
     r["avisos"].append(
         "FAT. BRUTO = vendas (VND/VEA); DEVOLUÇÕES = notas de devolução, em "
         "negativo; FAT. LÍQUIDO = bruto + devoluções. Faturamento = líquido "
