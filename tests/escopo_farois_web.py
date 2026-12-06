@@ -69,6 +69,16 @@ FAROIS_T0036 = {
 FAROIS_T0037 = {
     "pl_fretes": ("tabela", "Notas com frete", "UF", "uf"),
 }
+# T-0025 v2 (contrato §10.10.1): Farol DDR (3 áreas), Campanhas BAP e
+# Farol de Expositores. Opcionais na destrava (§10.9.6, passo 1); viram
+# obrigatórios no PR final do testes após o robô no main.
+FAROIS_T0025 = {
+    "farol_pv": ("sem_estado",),
+    "farol_vc": ("sem_estado",),
+    "farol_pl": ("sem_estado",),
+    "vc_champions": ("sem_estado",),
+    "tm_expositores": ("tabela", "Expositores", "UF", "uf"),
+}
 # os faróis do main: T-0017, o vc_meta da T-0022, o lote 2 da T-0024, os 3
 # da T-0023, os 4 da T-0036 e o Fretes da T-0037
 REGRA_UF_OBRIGATORIOS = {
@@ -97,11 +107,13 @@ UF_LINHAS_T0036 = {
 
 
 FAROIS_OBRIGATORIOS = frozenset(REGRA_UF_OBRIGATORIOS)
-REGRA_UF_PERMITIDOS = dict(REGRA_UF_OBRIGATORIOS)
+REGRA_UF_PERMITIDOS = {**REGRA_UF_OBRIGATORIOS, **FAROIS_T0025}
 FAROIS_PERMITIDOS = frozenset(REGRA_UF_PERMITIDOS)
 assert len(REGRA_UF_OBRIGATORIOS) == (5 + len(FAROIS_LOTE2) + len(FAROIS_T0023)
                                       + len(FAROIS_T0036)
                                       + len(FAROIS_T0037))   # sem repetição
+assert len(REGRA_UF_PERMITIDOS) == (len(REGRA_UF_OBRIGATORIOS)
+                                    + len(FAROIS_T0025))     # sem repetição
 
 _KPI_FICTICIO = [{"rotulo": "Itens", "valor": "1", "cor": "ok"}]
 

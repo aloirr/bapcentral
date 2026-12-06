@@ -16,8 +16,8 @@ import pytest
 ba = pytest.importorskip("bap_automation")
 
 from escopo_farois_web import (FAROIS_LOTE2, FAROIS_OBRIGATORIOS,  # noqa: E402
-                               FAROIS_PERMITIDOS, FAROIS_T0023, FAROIS_T0036,
-                               FAROIS_T0037, problemas_escopo)
+                               FAROIS_PERMITIDOS, FAROIS_T0023, FAROIS_T0025,
+                               FAROIS_T0036, FAROIS_T0037, problemas_escopo)
 
 # rid inventado, que nunca entra na lista (o pl_garantias entrou na T-0023 v2
 # e o vc_markup na T-0036; um rid real pode entrar amanhã)
@@ -41,7 +41,8 @@ def test_RN_GER_006_trava_lista_permitida_lote2_T0023_T0036_e_fretes_T0037():
     """Depois do #91, os 5 do lote 2 são obrigatórios; depois do robô da
     T-0023 v2 (#171), os 3 do pós-venda (FAROIS_T0023); depois do robô da
     T-0036 (#159), os 4 do Analista; depois do robô da T-0037, o pl_fretes
-    (UF do cliente). A lista permitida é a dos obrigatórios."""
+    (UF do cliente). Os 5 da T-0025 (DDR, Campanhas e Expositores) entram
+    como opcionais na destrava (§10.9.6)."""
     assert set(FAROIS_LOTE2) == {"pv_indicadores", "vc_base", "vc_planner",
                                  "pl_giro", "pl_frw"}
     assert FAROIS_OBRIGATORIOS == ({"pl_inadimplencia", "pv_pedidos",
@@ -58,7 +59,14 @@ def test_RN_GER_006_trava_lista_permitida_lote2_T0023_T0036_e_fretes_T0037():
     # T-0037: + o pl_fretes, obrigatório, pela UF do cliente (RN-GER-006)
     assert FAROIS_T0037 == {
         "pl_fretes": ("tabela", "Notas com frete", "UF", "uf")}
-    assert FAROIS_PERMITIDOS == FAROIS_OBRIGATORIOS
+    # T-0025: + os 5 faróis como opcionais até o robô entrar no main
+    assert FAROIS_T0025 == {
+        "farol_pv": ("sem_estado",),
+        "farol_vc": ("sem_estado",),
+        "farol_pl": ("sem_estado",),
+        "vc_champions": ("sem_estado",),
+        "tm_expositores": ("tabela", "Expositores", "UF", "uf")}
+    assert FAROIS_PERMITIDOS == FAROIS_OBRIGATORIOS | set(FAROIS_T0025)
     assert FORA not in FAROIS_PERMITIDOS
 
 
