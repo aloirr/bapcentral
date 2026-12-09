@@ -1,9 +1,18 @@
 # Estado para continuar no Codex (gerente de projetos)
 
-Atualizado em 01/12/2026, ~09h20 (Manaus), na pausa do Claude (limite semanal a 98%; volta em 07/12 às 07h00). O mesmo arquivo está no ERP, no FDV e na BAP Central. Quem pega o projeto (Codex ou Claude) lê este arquivo, o `AGENTS.md` e as [particularidades do CI, do merge e do deploy](../produto/07-time-e-coordenacao.md#particularidades-do-ci-do-merge-e-do-deploy-vale-para-claude-e-codex) antes de abrir branch, PR ou merge.
+Atualizado em **09/12/2026 17h16 (Manaus, UTC−4)** — **BAP Central Web `0.27.0` no `main` (`4174a57`, backlog zerado, 0 PRs abertos):** concluídas hoje no `main` **`T-0072`** (`RN-SAL-001`, fator financeiro determinístico no cálculo de `R$ TABELA` e `% DESC.` em `relatorios_nucleo.py`, PRs `#330` e `#332`) e **`T-0073`** (`RN-DIR-001`, tela `Diretoria › Orçamento 2027` `/orcamento-2027` restrita a `admin` com 19 contas APR + 4 rubricas Trade/Marketing, 4 KPIs sobre receita líquida mantendo `bap_dados.VERSAO = 27`, PR `#331`), após a regra global única de senha (`#327`, 8+ caracteres com letras e especial) e o Bloco 4 da Diretriz Executiva (`web 0.26.0`, `#318`, `#320`–`#325`, fim definitivo do papel `po` separado). Quem pega o projeto (Codex ou Claude) lê este arquivo, o `AGENTS.md` e as [particularidades do CI, do merge e do deploy](../produto/07-time-e-coordenacao.md#particularidades-do-ci-do-merge-e-do-deploy-vale-para-claude-e-codex) antes de abrir branch, PR ou merge.
+
+## Marco atual da BAP Central (`09/12/2026 17h16 Manaus`)
+- **Web no `main` (`4174a57`):** versão **`0.27.0`** (`T-0072` `#330`/`#332`, `T-0073` `#331`, `SENHA-8` `#327`, `web 0.26.0` `#318`/`#320`–`#325`, `web 0.25.0` `T-0025`/`T-0043` `#311`–`#316`, `web 0.24.0` `T-0071` `#308`/`#309`, `web 0.23.0` `T-0068` `#306`).
+- **Backlog (`docs/backlog.md`):** **zerado** (Tkinter PC e edição automática das configs do Analista `T-0042` retirados pela Diretriz Executiva de `06/12/2026`).
+- **Pendências operacionais / sob demanda:**
+  - `T-0044`: desligar no PC (Tkinter) o que ficar 2 semanas igual ao site (previsto a partir de `19/12`, farol a farol, com "ok" do Alexandre);
+  - `T-0045` (Visitas Máxima na nuvem): aguarda `BAP_MAXIMA_USUARIO` e `BAP_MAXIMA_SENHA` no serviço `bap-visitas-maxima` no Render (enquanto isso segue pelo robô do PC);
+  - `CAT-SIM` (histórico de compras por CNPJ → Catálogo BAP): aguarda `BAP_CATALOGO_HISTORICO_URL` e `BAP_CATALOGO_CHAVE_INTERNA` no PC do robô;
+  - `T-0060` lote 2 (`D1–D16`, 21 `xfailed`): sob demanda, apenas com decisão explícita do Alexandre para simulação Antes × Depois.
 
 ## Por que existe
-Em 01/12/2026 o Alexandre pediu: "Quando o limite semanal der exatamente 98% salve tudo, atualize os recados e pause tudo. após isso, inicie imediatamente o ajuste para poder seguir com o projeto no CODEX. de forma alguma as tarefas, merge, pr, squashs e commits, podem travar lá." O limite do Claude zera em 07/12/2026, às 07h00 (Manaus).
+Arquivo de continuidade criado em `01/12/2026` (pausa de cota semanal) e mantido atualizado a cada entrega relevante (`R-20261208-212344`) para retomada imediata entre Codex e Claude.
 
 ## O que trava e como não travar
 | Risco | Como seguir |
@@ -22,12 +31,15 @@ Em 01/12/2026 o Alexandre pediu: "Quando o limite semanal der exatamente 98% sal
 - `pr-limpo.sh <branch-novo> <dono> "<título>" "<corpo>" <commit>...`: PR limpo sobre o main e merge automático com o CI verde.
 - `merge.sh <PR> <dono> [check]`: espera o check e faz o squash com o SHA esperado.
 - `liberar.sh <vX.Y.Z> <sha>` (ERP e FDV): espera o CI de push e dispara o `producao — liberar`.
-- Publicar: comentar `aprovado vX.Y.Z` na issue "Aprovar deploy vX.Y.Z" e acompanhar o `producao — publicar` até "publicado: vX.Y.Z" e a `/v1/saude` no ar. App do FDV: `android-build.yml` (ref=vX.Y.Z, variante=ambas, versao, perfil=producao) e depois `apk-publicar.yml` (run_id, variante=ambas, versao). Só há build do app quando muda `apps/mobile` ou módulo de app.
+- Publicar: comentar `aprovado vX.Y.Z` na issue "Aprovar deploy vX.Y.Z" e acompanhar o `producao — publicar` até "publicado: vX.Y.Z" e a `/v1/saude` no ar. App do FDV: `android-build.yml` + `apk-publicar.yml` (100% AWS OIDC). Só há build do app quando muda `apps/mobile` ou módulo de app.
 
-## Em produção
-- ERP: **v0.3.43** (no ar às 08h26 de 01/12). FDV: **v1.0.47** (site) e app **1.0.46**.
+## Em produção no ecossistema (`09/12/2026`)
+- **BAP Central Web:** `0.27.0` (`main@4174a57`, Render + sincronização diária PC `06h00–07h30`).
+- **Macuxi ERP:** `v0.3.80` + Mail `v0.3.77-prod` (AWS Lightsail VM `macuxi`, Esteira Turbo Caminho 2 sem GitHub).
+- **Macuxi FDV:** `v1.0.80` + Biblioteca + APKs Campo/Gestão `v1.0.80` (AWS Lightsail VM `macuxi` + S3 100% OIDC).
+- **Simulador:** `v1.0.18` (Release GitHub publicada).
 
-## Em andamento (heads no remoto; nada ficou só em disco)
+## Histórico anterior (01/12/2026 — preservado para referência)
 ### ERP (aloirr/macuxierp)
 - **v0.3.44 — T-0165, perfis da Plataforma** (Master, Administrador, Analista; troca de e-mail com a senha de quem edita; senha temporária só por e-mail; auditoria com HMAC). Tarefa e plano: `.coord/tarefas/T-0165.md`; estado: `nuvem/T-0165-gerente-projetos-estado`. **Merge em bloco único, nesta ordem, só quando todos estiverem verdes juntos** (sozinho nenhum passa no typecheck), e um PR por dono:
   1. banco-dados `nuvem/T-0165-banco-dados-0110` @ a9e96089 (migração 0110)
