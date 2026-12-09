@@ -129,7 +129,7 @@ def test_T0043_fallback_sem_bloco_robo_em_pacote_antigo(admin):
 
 
 def test_T0043_envio_por_farol_formato2_persiste_bloco_robo(admin):
-    agora = datetime(2026, 12, 6, 11, 15, 0, tzinfo=MANAUS)
+    agora = datetime.now(MANAUS).replace(microsecond=0)
     lote = pacotes.nome_arquivo(agora.isoformat(timespec="seconds"))
     corpo_f = pacotes.json_compacto(pacote_ficticio()["relatorios"]["vc_painel"])
     sha = hashlib.sha256(corpo_f).hexdigest()
@@ -142,7 +142,7 @@ def test_T0043_envio_por_farol_formato2_persiste_bloco_robo(admin):
     assert r1.status_code == 200
     fechar = {
         "versao_contrato": 1, "gerado_em": agora.isoformat(timespec="seconds"),
-        "ano": 2026, "mes": 12, "farois": {"vc_painel": sha},
+        "ano": agora.year, "mes": agora.month, "farois": {"vc_painel": sha},
         "robo": {
             "rodada_em": agora.isoformat(timespec="seconds"), "duracao_s": 19.2, "status": "ok",
             "fontes": [{"id": "movimentos", "nome": "Movimentos Protheus",
