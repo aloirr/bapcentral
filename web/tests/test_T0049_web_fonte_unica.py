@@ -4,8 +4,8 @@ from __future__ import annotations
 from app import VERSAO, edicoes, visitas
 
 
-def test_T0049_versao_web_0260_e_deteccao_pessoal():
-    assert VERSAO == "0.26.0"
+def test_T0049_versao_web_0270_e_deteccao_pessoal():
+    assert VERSAO == "0.27.0"
     assert edicoes.tem_pessoal("email fulano@exemplo.com")
     assert edicoes.tem_pessoal("CPF 123.456.789-00")
     assert edicoes.tem_pessoal("telefone 92 99123-4567")

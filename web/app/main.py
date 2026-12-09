@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import VERSAO, acesso, cadastros_analista, cobranca, config, dados_robo, edicoes, email_http, exportar, intervalo, leitura, marca, pacotes, recados, render, tabelas, visitas
+from . import VERSAO, acesso, cadastros_analista, cobranca, config, dados_robo, edicoes, email_http, exportar, intervalo, leitura, marca, orcamento_2027, pacotes, recados, render, tabelas, visitas
 from .usuarios import PERFIS, Erro, ErroGravacao, Usuarios, MAX_ERROS, MSG_LISTA_MUDOU
 
 log = logging.getLogger("bap_web")
@@ -212,6 +212,7 @@ def criar_app() -> FastAPI:
             ativo = ctx.get("rid") or {"/painel": "painel", "/usuarios": "usuarios", "/senha": "senha",
                                        "/dados-robo": "dados_robo",
                                        "/cadastros-analista": "cadastros_analista",
+                                       "/orcamento-2027": "orcamento_2027",
                                        "/visitas/atualizar": "visitas_atualizar"}.get(request.url.path)
             # o link "Atualizar" só para quem pode apertar (UX 8): calculado uma vez, para a lateral e para a tela
             pode_vis = u["perfil"] in PODEM_PEDIR and acesso.pode_ver(u, "vc_visitas")
@@ -1479,6 +1480,81 @@ def criar_app() -> FastAPI:
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Robots-Tag"] = "noindex"
         return resp
+
+    # ------------------------------------------------------------ T-0073: Orçamento 2027 · BAP DISTRIBUIÇÃO (somente admin)
+    def _dados_orcamento_2027() -> dict:
+        travas = orcamento_2027.carregar_travas(cfg.dados)
+        serie = ind.farol(pacotes.RID_SERIE)
+        painel = ind.farol(PAINEL_RID)
+        return orcamento_2027.montar_orcamento(
+            travas,
+            serie=serie if isinstance(serie, dict) else None,
+            painel=painel if isinstance(painel, dict) else None,
+        )
+
+    @app.get("/orcamento-2027", response_class=HTMLResponse)
+    async def orcamento_2027_get(request: Request):
+        """T-0073 (RN-DIR-001): Orçamento 2027 · BAP DISTRIBUIÇÃO (menu Diretoria, restrita a admin)."""
+        u = usuario(request, ("admin",))
+        cobranca.registrar_acesso(cfg.dados, u["login"], "orcamento_2027", "-", "ver")
+        flash = request.session.pop("orcamento_2027_msg", None) or {}
+        d = _dados_orcamento_2027()
+        resp = pagina(request, "orcamento_2027.html", d=d, noindex=True,
+                      msg=flash.get("msg", ""), erro=flash.get("erro", ""))
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp
+
+    @app.post("/orcamento-2027/salvar")
+    async def orcamento_2027_salvar(request: Request):
+        """T-0073: salva travas da diretoria ou aplica cenário em `<BAP_WEB_DADOS>/orcamento_2027_diretoria.json`."""
+        u = usuario(request, ("admin",))
+        form = await formulario(request)
+        acao = str(form.get("acao") or "salvar_travas").strip()
+        atual = orcamento_2027.carregar_travas(cfg.dados)
+        if acao in ("original_apr", "realocacao_recomendada", "simular_20p_16c"):
+            novas = orcamento_2027.travas_padrao(acao)
+            if atual.get("receita_liquida_alvo"):
+                novas["receita_liquida_alvo"] = atual["receita_liquida_alvo"]
+            msg_ok = f"Cenário aplicado: {orcamento_2027.CENARIO_ROTULO[acao]}."
+        elif acao == "salvar_travas":
+            novas = {
+                "cenario": "personalizado",
+                "headcount_equipe": form.get("headcount_equipe"),
+                "frota_carros": form.get("frota_carros"),
+                "custo_carro_mes": form.get("custo_carro_mes"),
+                "verba_viagens_ano": form.get("verba_viagens_ano"),
+                "verba_trade_mkt": form.get("verba_trade_mkt"),
+                "receita_liquida_alvo": form.get("receita_liquida_alvo") or 0,
+                "observacao_pauta": form.get("observacao_pauta") or "",
+                "trava_teto_apr": form.get("trava_teto_apr") == "1",
+            }
+            msg_ok = "Travas de execução salvas."
+        else:
+            request.session["orcamento_2027_msg"] = {"erro": "Ação inválida."}
+            return RedirectResponse("/orcamento-2027", status_code=303)
+        erro_tr = orcamento_2027.validar_travas(novas)
+        if erro_tr:
+            request.session["orcamento_2027_msg"] = {"erro": erro_tr}
+            return RedirectResponse("/orcamento-2027", status_code=303)
+        try:
+            orcamento_2027.salvar_travas(cfg.dados, novas, login=u["login"])
+        except OSError:
+            log.error("orcamento_2027: falha ao gravar travas")
+            request.session["orcamento_2027_msg"] = {"erro": "Não foi possível gravar as travas agora."}
+            return RedirectResponse("/orcamento-2027", status_code=303)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "orcamento_2027", acao, "salvar")
+        request.session["orcamento_2027_msg"] = {"msg": msg_ok}
+        return RedirectResponse("/orcamento-2027", status_code=303)
+
+    @app.get("/orcamento-2027/csv")
+    async def orcamento_2027_csv(request: Request):
+        """T-0073: exporta a matriz contábil completa do Orçamento 2027 em CSV UTF-8 (`;`), restrito a admin."""
+        u = usuario(request, ("admin",))
+        cobranca.registrar_acesso(cfg.dados, u["login"], "orcamento_2027", "csv", "baixar")
+        d = _dados_orcamento_2027()
+        return baixar(orcamento_2027.gerar_csv(d), "text/csv; charset=utf-8",
+                      "orcamento_2027_bap_distribuicao.csv")
 
     @app.get("/farol/{rid}/linhas", response_class=HTMLResponse)
     @app.get("/farol/{rid}", response_class=HTMLResponse)

@@ -440,6 +440,9 @@ def menu_lateral(perfil: str, no_pacote: dict, ativo: str | None, painel: bool =
         conta.append({"href": "/dados-robo", "nome": "Dados e robô", "ativo": ativo == "dados_robo"})
     if admin:
         conta.append({"href": "/usuarios", "nome": "Usuários", "ativo": ativo == "usuarios"})
+        grupos.append({"nome": GRUPO_PAINEL, "itens": [
+            {"href": "/orcamento-2027", "nome": "Orçamento 2027", "ativo": ativo == "orcamento_2027"},
+        ]})
     conta.sort(key=lambda i: chave_ptbr(i["nome"]))
     grupos.append({"nome": "Conta", "itens": conta})
     grupos.sort(key=lambda g: chave_ptbr(g["nome"]))
@@ -467,6 +470,10 @@ def trilha_da_pagina(nav: list[dict], caminho: str, rid: str | None = None, titu
         return outros[0] if outros else (itens[0] if itens else "")
 
     trilha = [{"rotulo": "Início", "href": "/"}]
+    if caminho == "/orcamento-2027":
+        trilha.append({"rotulo": GRUPO_PAINEL, "href": "/painel"})
+        trilha.append({"rotulo": "Orçamento 2027", "href": ""})
+        return trilha
     if caminho == "/usuarios":
         g = _grupo_por_href("/usuarios")
         href_g = _href_grupo(g, evitar="/usuarios")
