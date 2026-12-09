@@ -1074,6 +1074,79 @@ body.bc3-modal-aberto{overflow:hidden}
 .bc3-modal .f-partes:not(:has(.f-lib)) .f-perfil .f-grupos{grid-template-columns:repeat(3,minmax(0,1fr))}
 .bc3-modal .f-quando{margin:10px 0 0}
 
+/* ===================== T-0073: Orçamento 2027 · BAP DISTRIBUIÇÃO (100% tokens do :root, grade 12 col MENOS É MAIS) ===================== */
+.orc-alerta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:10px 14px;border-radius:var(--raio);border:1px solid var(--borda);margin:0 0 14px;font-size:var(--t-corpo);line-height:1.4}
+.orc-alerta strong{font-weight:700}
+.orc-alerta-ok{background:var(--ok-claro);border-color:var(--verde-claro);color:var(--texto)}
+.orc-alerta-ok strong{color:var(--verde-escuro)}
+.orc-alerta-atencao{background:var(--atencao-claro);border-color:var(--atencao);color:var(--texto)}
+.orc-alerta-atencao strong{color:var(--atencao-texto)}
+.orc-alerta-alerta{background:var(--alerta-claro);border-color:var(--c-f6c9c4);color:var(--texto)}
+.orc-alerta-alerta strong{color:var(--alerta)}
+
+.orc-grade{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;align-items:stretch}
+.orc-col-7{grid-column:span 7}
+.orc-col-5{grid-column:span 5}
+.orc-col-12{grid-column:1/-1}
+.orc-bloco{background:var(--cartao);border:1px solid var(--borda);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.orc-bloco-cab{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.orc-bloco-cab h2{margin:0;font-size:var(--t-bloco);font-weight:700;color:var(--texto)}
+.orc-meta{font-size:var(--t-apoio);color:var(--suave);font-weight:600}
+
+.orc-macros{display:flex;flex-direction:column;gap:7px;flex:1 1 auto;justify-content:space-between}
+.orc-macro{padding:8px 11px;border:1px solid var(--grade);border-radius:var(--raio);background:var(--c-f7f9f7);display:flex;flex-direction:column;gap:5px}
+.orc-macro-topo{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;font-size:13px}
+.orc-macro-topo strong{color:var(--texto);font-weight:700}
+.orc-macro-nums{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-variant-numeric:tabular-nums}
+.orc-dim{color:var(--suave);font-size:12px}
+.orc-delta{font-style:normal;font-weight:700;font-size:12px}
+.orc-delta:not(.t-ok):not(.t-alerta){color:var(--suave)}
+.orc-barras{display:flex;flex-direction:column;gap:4px}
+.orc-barra-linha{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:8px}
+.orc-b-rot{font-size:11px;font-weight:600;color:var(--suave);text-align:right}
+.orc-trilha-b{display:block;height:8px;border-radius:4px;background:var(--grade);overflow:hidden}
+.orc-trilha-b i{display:block;height:100%;border-radius:4px}
+.orc-b-real{background:var(--grafico-3)}
+.orc-b-apr{background:var(--grafico-2)}
+.orc-b-plano{background:var(--verde-escuro)}
+.orc-b-plano.estourado{background:var(--alerta)}
+
+.orc-form{display:flex;flex-direction:column;gap:12px;flex:1 1 auto}
+.orc-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;align-content:start}
+.orc-campo{display:flex;flex-direction:column;gap:4px;min-width:0}
+.orc-campo span{font-size:12px;font-weight:600;color:var(--suave)}
+.orc-campo input{width:100%;min-width:0;min-height:38px;padding:6px 10px;border:1px solid var(--borda);border-radius:var(--raio);background:var(--cartao);color:var(--texto);font-size:14px;font-variant-numeric:tabular-nums}
+.orc-campo input:focus{outline:2px solid var(--foco);outline-offset:1px}
+.orc-campo-cheio{grid-column:1/-1}
+.orc-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--texto);cursor:pointer;padding:2px 0}
+.orc-check input{width:18px;height:18px;margin:0;accent-color:var(--verde-escuro);flex:none}
+.orc-bloco-rodape{display:flex;justify-content:flex-start;padding-top:10px;border-top:1px solid var(--grade);margin-top:auto}
+.orc-bloco-rodape .bc3-bt{min-height:var(--alvo)}
+
+.orc-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
+.orc-chips{display:flex;flex-wrap:wrap;gap:6px}
+.orc-chip{background:var(--fundo);color:var(--texto);border:1px solid var(--borda);border-radius:20px;padding:5px 12px;font-size:12px;font-weight:600;min-height:34px;cursor:pointer}
+.orc-chip.on{background:var(--verde-escuro);border-color:var(--verde-escuro);color:var(--branco)}
+.orc-sel,.orc-busca{min-height:34px;padding:4px 10px;border:1px solid var(--borda);border-radius:var(--raio);background:var(--cartao);color:var(--texto);font-size:13px}
+.orc-busca{min-width:190px}
+
+.tab-wrap{overflow-x:auto;width:100%}
+.orc-tab{width:100%;font-size:12px;border-collapse:collapse}
+.orc-tab th{font-size:11px;text-transform:uppercase;letter-spacing:.02em;color:var(--suave);background:var(--c-f7f9f7);border-bottom:1px solid var(--borda);padding:8px 6px;text-align:left;white-space:normal;line-height:1.15;vertical-align:bottom}
+.orc-tab td{padding:7px 6px;border-bottom:1px solid var(--c-f0f2f0);vertical-align:middle}
+.orc-tab td.orc-col-conta{max-width:220px;white-space:normal!important;overflow-wrap:break-word;line-height:1.25;padding-right:10px}
+.orc-tab td.orc-col-macro{white-space:nowrap;color:var(--suave)}
+.orc-tab td.num,.orc-tab th.num{font-variant-numeric:tabular-nums}
+.orc-tab td.t-alerta,.orc-tab td.t-ok{font-weight:700}
+.orc-total-row td{background:var(--c-f6faf6);border-top:2px solid var(--borda);border-bottom:0;font-weight:700}
+
+.bc3-form-inline{margin:0;display:inline-flex}
+.orc-rodape{justify-content:space-between;gap:8px 12px}
+.orc-rodape-dir{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+
+@media(max-width:1024px){
+  .orc-col-7,.orc-col-5{grid-column:1/-1}
+}
 @media(max-width:700px){
   .tab-dados td.data,.tab-dados th.data,.bc3-data{white-space:nowrap!important;overflow:visible!important;text-overflow:clip!important;font-variant-numeric:tabular-nums}
   .u-filtros{padding:10px 12px;gap:8px}
@@ -1095,9 +1168,26 @@ body.bc3-modal-aberto{overflow:hidden}
   .bc3-rodape .bc3-bt,.bc3-rodape .bc3-exp{flex:1 1 auto}
   .bc3-rodape .bc3-bt{justify-content:center}
   main.bc3-corpo:has(.bc3-rodape){padding-bottom:calc(var(--alvo) + 2.2rem + env(safe-area-inset-bottom))}
+  .bc3-faixa.simples .bc3-ks{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+  .bc3-faixa.simples .bc3-k small{white-space:normal;overflow:visible;text-overflow:clip}
+  .bc3-faixa.simples .bc3-k b{font-size:19px;white-space:nowrap}
+  .orc-bloco{padding:12px}
+  .orc-campos{grid-template-columns:1fr}
+  .orc-campo input,.orc-check{min-height:var(--alvo)}
+  .orc-filtros{width:100%}
+  .orc-sel,.orc-busca{width:100%;min-height:var(--alvo)}
+  .orc-chip{min-height:var(--alvo);flex:1 1 auto;text-align:center}
+  .orc-rodape{flex-direction:column;align-items:stretch;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+  .orc-rodape>.bc3-form-inline{width:100%}
+  .orc-rodape>.bc3-form-inline .bc3-bt{width:100%;min-height:var(--alvo);font-size:13px}
+  .orc-rodape-dir{margin-left:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .orc-rodape-dir .bc3-form-inline{width:100%}
+  .orc-rodape-dir .bc3-bt{width:100%;min-height:var(--alvo);padding:4px 8px;font-size:12px;text-align:center;justify-content:center}
+  main.bc3-corpo:has(.orc-rodape){padding-bottom:calc(168px + env(safe-area-inset-bottom))}
 }
 @media(max-width:600px){
   .kpis>.kpi{flex:1 1 calc(50% - 4px)}
   .kpis>.kpi.kpi-est{flex:1 1 100%}
   .tab-dados td.data,.bc3-data{white-space:nowrap!important;overflow:visible!important;text-overflow:clip!important}
 }
+

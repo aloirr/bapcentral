@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% from "_faixa.html" import faixa_simples %}
+{% block titulo %}Orçamento 2027 · {{ d.bu }}{% endblock %}
+{% block faixa %}{{ faixa_simples("Orçamento 2027 · " ~ d.bu, d.ks_faixa, trilha=trilha) }}{% endblock %}
+{% block corpo %}
+{# T-0073: Orçamento 2027 · BAP DISTRIBUIÇÃO — BC3 1:1, MENOS É MAIS (12 col), área única de alerta e rodapé fixo #}
+<section class="orc-alerta orc-alerta-{{ 'alerta' if erro else d.alerta.tom }}" role="{{ 'alert' if (erro or d.alerta.tom == 'alerta') else 'status' }}" aria-label="Alerta do orçamento">
+  {% if erro %}
+  <strong>{{ erro }}</strong>
+  {% else %}
+  <strong>{{ d.alerta.titulo }}</strong>
+  <span>{{ d.alerta.texto }}{% if msg %} {{ msg }}{% endif %}</span>
+  {% endif %}
+</section>
+
+<div class="orc-grade">
+  {# Coluna 7/12: Comparativo por 5 macroblocos #}
+  <section class="orc-bloco orc-col-7" aria-label="Comparativo por macroblocos">
+    <div class="orc-bloco-cab">
+      <h2>Comparativo por 5 macroblocos</h2>
+      <span class="orc-meta">{{ d.cenario_rotulo }}</span>
+    </div>
+    <div class="orc-macros">
+      {% for mb in d.macroblocos %}
+      <article class="orc-macro">
+        <div class="orc-macro-topo">
+          <strong>{{ mb.nome }}</strong>
+          <span class="orc-macro-nums">
+            <span class="orc-dim">2026: {{ mb.realizado_2026_txt }}</span>
+            <span class="orc-dim">APR: {{ mb.apr_2027_txt }}</span>
+            <b>Plano: {{ mb.plano_2027_txt }}</b>
+            <em class="orc-delta {{ 't-' ~ mb.cor_delta if mb.cor_delta }}">{{ mb.delta_apr_txt }}</em>
+          </span>
+        </div>
+        <div class="orc-barras" aria-hidden="true">
+          <div class="orc-barra-linha"><span class="orc-b-rot">2026</span><span class="orc-trilha-b"><i class="orc-b-real" style="width:{{ mb.pct_real }}%"></i></span></div>
+          <div class="orc-barra-linha"><span class="orc-b-rot">APR</span><span class="orc-trilha-b"><i class="orc-b-apr" style="width:{{ mb.pct_apr }}%"></i></span></div>
+          <div class="orc-barra-linha"><span class="orc-b-rot">Plano</span><span class="orc-trilha-b"><i class="orc-b-plano{{ ' estourado' if mb.estourado }}" style="width:{{ mb.pct_plano }}%"></i></span></div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  {# Coluna 5/12: Travas interativas de execução #}
+  <section class="orc-bloco orc-col-5" aria-label="Travas interativas de execução">
+    <div class="orc-bloco-cab">
+      <h2>Travas de execução</h2>
+      {% if d.travas.atualizado_em %}
+      <span class="orc-meta">Salvo {{ d.travas.atualizado_em }}</span>
+      {% endif %}
+    </div>
+    <form id="f-orc-travas" method="post" action="/orcamento-2027/salvar" class="orc-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="acao" value="salvar_travas">
+      <div class="orc-campos">
+        <label class="orc-campo">
+          <span>Equipe (pessoas)</span>
+          <input type="number" name="headcount_equipe" min="8" max="50" step="1" value="{{ d.travas.headcount_equipe }}" required>
+        </label>
+        <label class="orc-campo">
+          <span>Frota (carros)</span>
+          <input type="number" name="frota_carros" min="0" max="40" step="1" value="{{ d.travas.frota_carros }}" required>
+        </label>
+        <label class="orc-campo">
+          <span>Custo carro/mês (R$)</span>
+          <input type="number" name="custo_carro_mes" min="800" max="10000" step="1" value="{{ d.travas.custo_carro_mes }}" required>
+        </label>
+        <label class="orc-campo">
+          <span>Viagens 2027 (R$/ano)</span>
+          <input type="number" name="verba_viagens_ano" min="0" max="500000" step="1000" value="{{ d.travas.verba_viagens_ano }}" required>
+        </label>
+        <label class="orc-campo">
+          <span>Trade e MKT (R$/ano)</span>
+          <input type="number" name="verba_trade_mkt" min="0" max="1000000" step="1000" value="{{ d.travas.verba_trade_mkt }}" required>
+        </label>
+        <label class="orc-campo">
+          <span>Receita Líquida alvo (R$)</span>
+          <input type="number" name="receita_liquida_alvo" min="0" max="500000000" step="100000" value="{{ d.travas.receita_liquida_alvo }}" placeholder="Automático">
+        </label>
+        <label class="orc-campo orc-campo-cheio">
+          <span>Observação p/ pauta APR</span>
+          <input type="text" name="observacao_pauta" maxlength="240" value="{{ d.travas.observacao_pauta }}" placeholder="Opcional">
+        </label>
+        <label class="orc-check orc-campo-cheio">
+          <input type="checkbox" name="trava_teto_apr" value="1"{{ ' checked' if d.travas.trava_teto_apr }}>
+          <span>Exigir justificativa se ultrapassar o teto APR</span>
+        </label>
+      </div>
+      <div class="orc-bloco-rodape">
+        <button type="submit" class="bc3-bt">Salvar travas</button>
+      </div>
+    </form>
+  </section>
+
+  {# Coluna 12/12: Matriz contábil filtrável (19 contas APR + 4 Trade e Marketing) #}
+  <section class="orc-bloco orc-col-12" aria-label="Matriz contábil do Orçamento 2027">
+    <div class="orc-bloco-cab">
+      <h2>Matriz contábil</h2>
+      <div class="orc-filtros" role="search" aria-label="Filtros da matriz contábil">
+        <div class="orc-chips" role="group" aria-label="Filtrar por situação">
+          <button type="button" class="orc-chip on" data-orc-sit="todas" aria-pressed="true">Todas ({{ d.contadores.todas }})</button>
+          <button type="button" class="orc-chip" data-orc-sit="risco" aria-pressed="false">Risco ({{ d.contadores.risco }})</button>
+          <button type="button" class="orc-chip" data-orc-sit="folga" aria-pressed="false">Folga ({{ d.contadores.folga }})</button>
+          <button type="button" class="orc-chip" data-orc-sit="trade_mkt" aria-pressed="false">Trade &amp; Mkt ({{ d.contadores.trade_mkt }})</button>
+        </div>
+        <select id="orc-filtro-macro" class="orc-sel" aria-label="Filtrar por macrobloco">
+          <option value="">Todos os macroblocos</option>
+          {% for mb in d.macroblocos %}
+          <option value="{{ mb.id }}">{{ mb.nome }}</option>
+          {% endfor %}
+        </select>
+        <input id="orc-busca" class="orc-busca" type="search" placeholder="Buscar conta contábil…" aria-label="Buscar conta contábil">
+      </div>
+    </div>
+
+    <div class="tab-wrap">
+      <table class="tab-dados orc-tab" id="orc-tabela">
+        <thead>
+          <tr>
+            <th>Conta contábil</th>
+            <th>Macrobloco</th>
+            <th class="num">Orçado 2026</th>
+            <th class="num">Realizado 2026 + proj.</th>
+            <th class="num">Orçado APR 2027</th>
+            <th class="num">Plano 2027</th>
+            <th class="num">Δ vs APR</th>
+            <th class="num">Δ vs 2026</th>
+            <th>Situação</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for l in d.linhas %}
+          <tr data-orc-linha data-sit="{{ l.sit_chave }}" data-tipo="{{ l.tipo }}" data-macro="{{ l.macrobloco_id }}" data-texto="{{ (l.conta ~ ' ' ~ l.macrobloco ~ ' ' ~ l.sit_rotulo)|lower }}" data-o26="{{ l.orcado_2026 }}" data-r26="{{ l.realizado_2026 }}" data-a27="{{ l.apr_2027 }}" data-p27="{{ l.plano_2027 }}">
+            <td class="orc-col-conta"><strong>{{ l.conta }}</strong></td>
+            <td class="orc-col-macro" title="{{ l.macrobloco }}">{{ l.macrobloco_curto }}</td>
+            <td class="num">{{ l.orcado_2026_txt }}</td>
+            <td class="num">{{ l.realizado_2026_txt }}</td>
+            <td class="num">{{ l.apr_2027_txt }}</td>
+            <td class="num"><strong>{{ l.plano_2027_txt }}</strong></td>
+            <td class="num {{ 't-alerta' if l.delta_apr > 0 else ('t-ok' if l.delta_apr < 0 else '') }}">{{ l.delta_apr_txt }}</td>
+            <td class="num">{{ l.var_26_txt }}</td>
+            <td><span class="selo {{ l.sit_cls }}">{{ l.sit_rotulo }}</span></td>
+          </tr>
+          {% endfor %}
+          <tr id="orc-vazio" hidden><td colspan="9" class="orc-meta">Nenhuma conta encontrada para os filtros aplicados.</td></tr>
+        </tbody>
+        <tfoot>
+          <tr class="orc-total-row">
+            <td colspan="2"><strong>TOTAL (<span id="orc-contagem" aria-live="polite" aria-atomic="true">{{ d.contadores.todas }}</span> contas)</strong></td>
+            <td class="num" id="orc-tot-o26">{{ d.totais.orcado_2026_txt }}</td>
+            <td class="num" id="orc-tot-r26">{{ d.totais.realizado_2026_txt }}</td>
+            <td class="num" id="orc-tot-a27">{{ d.totais.apr_2027_txt }}</td>
+            <td class="num" id="orc-tot-p27"><strong>{{ d.totais.plano_2027_txt }}</strong></td>
+            <td class="num" id="orc-tot-d">{{ d.totais.delta_apr_txt }}</td>
+            <td class="num" id="orc-tot-v26">{{ d.totais.var_26_txt }}</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </section>
+</div>
+
+<textarea id="orc-pauta-src" class="sr" readonly aria-hidden="true">{{ d.pauta_texto }}</textarea>
+<p id="orc-copia-aviso" class="sr" role="status" aria-live="polite"></p>
+
+<div class="bc3-rodape orc-rodape" role="toolbar" aria-label="Ações da página">
+  <form method="post" action="/orcamento-2027/salvar" class="bc3-form-inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="acao" value="realocacao_recomendada">
+    <button type="submit" class="bc3-bt bc3-bt-verde">Aplicar realocação recomendada</button>
+  </form>
+  <div class="orc-rodape-dir">
+    <form method="post" action="/orcamento-2027/salvar" class="bc3-form-inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="acao" value="original_apr">
+      <button type="submit" class="bc3-bt">Original APR (sem ajuste)</button>
+    </form>
+    <form method="post" action="/orcamento-2027/salvar" class="bc3-form-inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="acao" value="simular_20p_16c">
+      <button type="submit" class="bc3-bt">Simular 20p + 16 carros</button>
+    </form>
+    <a class="bc3-bt" href="/orcamento-2027/csv">Exportar CSV</a>
+    <button type="button" class="bc3-bt" id="orc-copiar-pauta">Copiar pauta p/ APR</button>
+  </div>
+</div>
+
+<script src="/static/orcamento_2027.js"></script>
+{% endblock %}
