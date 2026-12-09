@@ -1476,8 +1476,11 @@ def detalhe_pedido(ctx, filial="", pedido="", nf=""):
     linhas, tons = [], []
     for i in sorted(achados, key=lambda x: (x["tipo"] != "VND", x["nf"],
                                             x["cod"])):
-        tab = (i["p_tab"] * i["qtd"] if i["p_tab"] > 0 else i["valor"]) * (
-            1 + f_pct / 100.0)
+        if devolucao:
+            tab = i["p_tab"] * i["qtd"] if i["p_tab"] > 0 else i["valor"]
+        else:
+            _, _, tab, _ = base_item_com_financeiro(
+                i, ctx.cond(i.get("cond")), fin_da_cond(ctx, i.get("cond")))
         venda = i["valor"]
         desc = (1 - venda / tab) * 100.0 if tab else None
         linhas.append([SIT_ITEM.get(i["tipo"], i["tipo"]),
@@ -1487,8 +1490,8 @@ def detalhe_pedido(ctx, filial="", pedido="", nf=""):
                            venda / i["qtd"] if i["qtd"] else None),
                        desc, tab, venda, tab - venda, _saldo(tab, venda)])
         tons.append("alerta" if desc is not None and desc > TETO_DESCONTO
-                    + 0.05 else ({"EXC": "cinza", "DEV": "alerta",
-                                  "VEA": "info"}.get(i["tipo"], "")))
+                    + TOLERANCIA_TETO else ({"EXC": "cinza", "DEV": "alerta",
+                                             "VEA": "info"}.get(i["tipo"], "")))
     soma = [sum(l[j] or 0 for l in linhas) for j in (8, 9, 10, 11)]
     d_tot = (1 - soma[1] / soma[0]) * 100.0 if soma[0] else None
     total = ["TOTAL", "", f"{len(linhas)} itens", "",
@@ -8666,36 +8669,64 @@ def chave_pedido(filial, pedido) -> str:
     return au.chave(filial, pedido)
 
 
+def fator_financeiro_item(item: dict, cond_desc: str, fin_cond: float) -> float:
+    """RN-SAL-001: fator financeiro (%) deterministico de UM item, sem
+    quebra na barreira de 15%.
+    - Se p_tab <= 0: 0.0 (nunca inventa financeiro sobre valor sem tabela).
+    - Se ACRES_FIN (item['acres']) != 0: usa sempre ACRES_FIN em qualquer faixa.
+    - Se ACRES_FIN == 0:
+      - 0.0 se a descricao da condicao contiver 'SEM ACRESCIMO' (normalizado)
+        ou se o item foi vendido no preco exato de tabela
+        (abs(p_venda - p_tab) < 0.005);
+      - fin_cond uniformemente em todas as faixas se PEDIDO_MAXIMA preenchido;
+      - 0.0 se digitado direto no Protheus sem PEDIDO_MAXIMA e ACRES_FIN == 0.
+    """
+    p_tab = float(item.get("p_tab") or 0.0)
+    if p_tab <= 0:
+        return 0.0
+    acres = float(item.get("acres") or 0.0)
+    if abs(acres) > 1e-9:
+        return acres
+    if "SEM ACRESCIMO" in sem_acento(texto(cond_desc)).upper():
+        return 0.0
+    p_venda = float(item.get("p_venda") or 0.0)
+    if p_venda > 0 and abs(p_venda - p_tab) < 0.005:
+        return 0.0
+    if texto(item.get("maxima")):
+        return float(fin_cond or 0.0)
+    return 0.0
+
+
+def base_item_com_financeiro(item: dict, cond_desc: str, fin_cond: float):
+    """RN-SAL-001: retorna (tab_bruta, fin_pct, base, dcom) de UM item.
+    Para p_tab <= 0, base = valor e dcom = 0.0 (fin_pct = 0.0)."""
+    p_tab = float(item.get("p_tab") or 0.0)
+    qtd = float(item.get("qtd") or 0.0)
+    venda = float(item.get("valor") or 0.0)
+    if p_tab <= 0:
+        return venda, 0.0, venda, 0.0
+    tab = p_tab * qtd
+    fin_pct = fator_financeiro_item(item, cond_desc, fin_cond)
+    base = tab * (1.0 + fin_pct / 100.0)
+    return tab, fin_pct, base, base - venda
+
+
 def saldo_do_pedido(ctx, itens, filial=None, pedido=None) -> dict:
-    """O desconto e o saldo de UM pedido pela regra nova:
-    tab, venda, fin_pct (o financeiro aplicado), fin (R$), base (tabela com
-    o financeiro), dcom (desconto comercial R$), pcom (%), teto, saldo (o
-    que sobra ou passa do teto), situacao, conta (o que entra no saldo),
-    codigo e por (a autorizacao).
-    O financeiro aplicado: a condicao tem um % (a vista -1,71); como nem
-    todo pedido leva o financeiro, vale o que deixa a condicao NEUTRA - nao
-    gera saldo (dentro do teto: o maior desconto) e nao consome (fora: o
-    menor)."""
+    """O desconto e o saldo de UM pedido pela RN-SAL-001:
+    tab, venda, fin_pct (o financeiro efetivo aplicado), fin (R$), base
+    (tabela com o financeiro item a item), dcom (desconto comercial R$),
+    pcom (%), teto, saldo (o que sobra ou passa do teto), situacao, conta
+    (o que entra no saldo), codigo e por (a autorizacao)."""
     i0 = itens[0]
-    tab = sum(i["p_tab"] * i["qtd"] if i["p_tab"] > 0 else i["valor"]
-              for i in itens)
-    venda = sum(i["valor"] for i in itens)
-    a = fin_da_cond(ctx, i0.get("cond"))
+    tab = base = venda = 0.0
+    for it in itens:
+        t_i, _, b_i, _ = base_item_com_financeiro(
+            it, ctx.cond(it.get("cond")), fin_da_cond(ctx, it.get("cond")))
+        tab += t_i
+        base += b_i
+        venda += float(it.get("valor") or 0.0)
     lim = TETO_DESCONTO + TOLERANCIA_TETO
-    if tab > 0:
-        d0 = (1 - venda / tab) * 100.0
-        b1 = tab * (1 + a / 100.0)
-        d1 = (1 - venda / b1) * 100.0 if b1 else d0
-        if a and d0 <= lim and d1 <= lim:
-            usa = d1 >= d0
-        elif a:
-            usa = d1 <= d0
-        else:
-            usa = False
-    else:
-        usa = False
-    fin_pct = a if usa else 0.0
-    base = tab * (1 + fin_pct / 100.0)
+    fin_pct = (base / tab - 1.0) * 100.0 if tab else 0.0
     dcom = base - venda
     pcom = dcom / base * 100.0 if base else 0.0
     teto = base * TETO_DESCONTO / 100.0
@@ -8776,16 +8807,12 @@ def _saldo_de_qualquer(ctx, it):
 
 
 def base_do_item(ctx, it):
-    """(14/10) (BASE, DESC. COMERCIAL) do item em R$: a parte dele na base
-    (tabela com o financeiro da condicao) e no desconto comercial do
-    pedido - as mesmas contas do Farol de Saldo, para todo farol que
-    mostra desconto (Painel, Markup, Pedidos, Resumo de indicadores)."""
-    tab_i = it["p_tab"] * it["qtd"] if it["p_tab"] > 0 else it["valor"]
-    s = _saldo_de_qualquer(ctx, it)
-    if not s or not s["tab"]:
-        return tab_i, tab_i - it["valor"]
-    f = tab_i / s["tab"]
-    return s["base"] * f, s["dcom"] * f
+    """RN-SAL-001: (BASE, DESC. COMERCIAL) do item em R$ - as mesmas
+    contas do Farol de Saldo, para todo farol que mostra desconto
+    (Painel, Markup, Pedidos, Resumo de indicadores)."""
+    _, _, base, dcom = base_item_com_financeiro(
+        it, ctx.cond(it.get("cond")), fin_da_cond(ctx, it.get("cond")))
+    return base, dcom
 
 
 def desconto_comercial(ctx, itens):
