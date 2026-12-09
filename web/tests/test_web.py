@@ -42,11 +42,12 @@ def test_primeiro_acesso_obriga_trocar_senha(cli):
     assert entrar(cli, ADMIN, SENHA0).status_code == 303
     r = cli.get("/painel", follow_redirects=False)
     assert r.headers["location"] == "/senha"
-    r = cli.post("/senha", data={"atual": SENHA0, "nova": "curta", "confirma": "curta",
-                                 "csrf": token_form(cli, "/senha")})
-    assert r.status_code == 400
-    r = cli.post("/senha", data={"atual": SENHA0, "nova": "uma-senha-nova-10",
-                                 "confirma": "uma-senha-nova-10",
+    for invalida in ("curta", "abcdefgh", "1234567!"):
+        r = cli.post("/senha", data={"atual": SENHA0, "nova": invalida, "confirma": invalida,
+                                     "csrf": token_form(cli, "/senha")})
+        assert r.status_code == 400
+    r = cli.post("/senha", data={"atual": SENHA0, "nova": "bap@nova",
+                                 "confirma": "bap@nova",
                                  "csrf": token_form(cli, "/senha")}, follow_redirects=False)
     assert r.status_code == 303
     assert cli.get("/painel").status_code == 200

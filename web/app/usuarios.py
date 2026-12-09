@@ -20,7 +20,7 @@ from .config import Config, ConfigErro
 PERFIS = ("admin", "diretor", "gerente", "analista", "trade", "pos_venda", "pre_venda", "vendas")   # T-0017: 3 novos; T-0036: analista e trade (RN-GER-017)
 MAX_ERROS = 5
 BLOQUEIO_S = 15 * 60
-SENHA_MIN = 10
+SENHA_MIN = 8
 _LOGIN = re.compile(r"^[a-z0-9._-]{3,40}$")
 _N, _R, _P = 2 ** 14, 8, 1
 
@@ -120,8 +120,11 @@ class Usuarios:
     # ---- administração
     @staticmethod
     def _checa_senha(senha: str):
-        if len(senha or "") < SENHA_MIN:
-            raise Erro(f"A senha precisa de pelo menos {SENHA_MIN} caracteres.")
+        s = senha or ""
+        tem_letra = any(c.isalpha() for c in s)
+        tem_especial = any(not c.isalnum() and not c.isspace() for c in s)
+        if len(s) < SENHA_MIN or not tem_letra or not tem_especial:
+            raise Erro(f"A senha precisa de pelo menos {SENHA_MIN} caracteres, com letras e caractere especial.")
 
     def criar(self, login: str, senha: str, perfil: str, marcados=None, quem: str = ""):
         """`marcados` (T-0050): faróis marcados na criação; None = o perfil puro."""
