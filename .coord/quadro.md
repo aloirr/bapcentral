@@ -1,6 +1,8 @@
 # Quadro — BAP Tools
 
-Atualizado em 06/12/2026, 15h45 (Manaus). Dono: gerente-projetos.
+Atualizado em 08/12/2026, 23h03 (Manaus). Dono: gerente-projetos.
+
+**08/12, 23h03 — Regra global única de senha concluída no `main` (PR `#327` `f2a75c4`, `modulo-web`):** aplicada a regra global única de senha definida pelo Alexandre (mínimo **8 caracteres**, contendo **letras** e **caractere especial**, para todos os perfis) na BAP Central web (`web/app/usuarios.py`, `web/app/templates/senha.html` e testes `web/tests/`), com CI `conferir: pass` e squash merge em `f2a75c4` (recado `R-20261208-230306-gerente-projetos`).
 
 **06/12, 15h45 — Diretriz Executiva Bloco 4 concluída no `main` (web `0.26.0`, PRs #318, #320–#325):** concluídas no `main` por squash com CI `conferir: pass`: **contratos e ADR 0007** (`#318` `28b199b`, `engenheiro-software`), **rota web sem PII/Maps e RN-GER-011** (`#322` `9a79ec2`, `modulo-rota`), **governança sem `po` + timeout do CI 40→60 min** (`#325` `5443eb8`, `alexandre`), **robô com PDFs sanitizados, fila de loja de coleta e Cadastros do Analista em leitura** (`#324` `b5bea97`, `modulo-robo`), **fonte única RN-GER-011 / RN-VIS-007** (`#320` `318baa4`, `modulo-farois`), **inadimplência web sem TELEFONE e `sem_documento` unificado** (`#321` `07565e8`, `modulo-posvenda`) e **web `0.26.0`** (`#323` `094eb9c`, `modulo-web`: `T-0038 Etapa 2`, `T-0040`, `T-0041`, `T-0049` + `email_http.py`). Descartados conforme Diretriz Executiva: modernização Tkinter do PC (`T-0068` PC / `T-0047` PC) e edição automática das configs do Analista (`T-0042`). Rascunhos antigos `#240` e `#243` fechados.
 
