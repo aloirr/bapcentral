@@ -54,17 +54,24 @@ Lições de 30/11/2026, a pedido do Alexandre: "Anote todas essas particularidad
 - Sessão filha sem `send_message`: leia o branch, a tarefa e os eventos (`list_events`, kind `result`), e abra o PR pela gerência.
 - Push de exclusão de branch remota é negado ao agente: peça à gerência ou ao Alexandre, e não contorne.
 
-## Sessões e variáveis (claude.ai/code)
+## Sessões e variáveis (nuvem — Claude Code e Codex)
 
 | Ambiente | Variáveis | Uso |
 |---|---|---|
-| BapCentral-PO | `BAP_AGENTE=po`, `BAP_RECADOS_TOKEN=<token>` | conversa do Alexandre |
-| BapCentral-GP | `BAP_AGENTE=gerente-projetos`, `BAP_RECADOS_TOKEN=<token>` | gerente e subagentes |
+| BapCentral-GP (comando único) | `BAP_AGENTE=gerente-projetos`, `BAP_GERENTE_UNICO=1`, `BAP_RECADOS_TOKEN=<token>` | gerente, preparo de PRs por dono/governança e merges na nuvem |
+
+*(O papel separado `BapCentral-PO` foi extinto em 06/12/2026: o `gerente-projetos` conversa direto com o Alexandre e executa todo o ciclo de entregas e merges.)*
 
 O token é fine-grained, só com "Contents: read and write" no `aloirr/bapcentral-recados`. Quem cria e cola é o Alexandre: ele nunca vai para arquivo, recado ou log.
 
+**Operação de PRs e merges pelo Codex na nuvem (11/12/2026):**
+- `BAP_GERENTE_UNICO=1` vale exclusivamente na sessão principal com `BAP_AGENTE=gerente-projetos` (nunca em subagentes), permitindo preparar PRs de qualquer dono ou de governança (sempre 1 PR por dono, nunca misturando caminhos) mantendo bloqueados `congelado`, `sem-dono` e recado falso `de: alexandre`.
+- **PR comum:** o `gerente-projetos` faz squash direto após CI verde, `coord.mjs verificar` limpo e pareceres liberados, sempre com `--match-head-commit <sha de 40>` e `--body "Agente: <dono>"`.
+- **PR de governança:** permitido também na nuvem pela sessão principal `BAP_AGENTE=gerente-projetos`, após autorização nominal do Alexandre (`"autorizo o merge do PR #N no commit <sha de 40>"`) publicada em `aloirr/bapcentral-recados` (`recados/gerente-projetos`, por `de: alexandre` ou registro oficial `de: gerente-projetos` sem `via:` com SHA completo de 40 caracteres), com CI verde e `--body "Agente: alexandre"`.
+- Se uma sessão da nuvem perder o terminal/sandbox antes de executar comandos básicos (`pwd`), abra uma sessão nova com as variáveis acima em vez de manter ciclos automáticos na sessão travada.
+
 **Modelo das sessões** (Alexandre, R-20261124-173114-gerente-projetos e R-20261124-173350-gerente-projetos):
-- sessões fixas (gerente-projetos e po), quando criadas ou recriadas: Opus 5.5, esforço alto;
+- sessão fixa (`gerente-projetos`), quando criada ou recriada: Opus 5.5, esforço médio/alto conforme regra vigente;
 - sessões de tarefa que o gerente abre e os subagentes: Opus 5.5, esforço médio.
 
 **Pareceres de subagente:** o `coord.mjs` só aceita `--de` igual à `BAP_AGENTE` da sessão. O revisor-codigo, o corretor-redundancias e o designer-ux, rodando como subagentes do gerente, escrevem o parecer num arquivo e o gerente grava o recado `revisao` com a nota de origem, sem alterar o texto (decisão 3 A do R-20261124-181912-alexandre).
@@ -76,10 +83,10 @@ O token é fine-grained, só com "Contents: read and write" no `aloirr/bapcentra
   - `recados/anexos/`.
 - Destinos: os 15 agentes, `alexandre` e `todos`. Tipos: pedido, pergunta, resposta, aviso, bloqueio, entrega, revisao.
 - Aberto = pedido, pergunta, bloqueio ou revisao sem resposta `encerra: true`.
-- Na nuvem, recado e lido são gravados com `git` no clone do `aloirr/bapcentral-recados` anexado à sessão, com push direto no `main` (o proxy barra a gravação pela API). A CLI lê (`caixa`, `pendencias`, `ler`, `fio`); o modo git dela é a T-0007. Recado é imutável. Nos arquivos do repositório de código, o guardião barra recado em nome de outro (`de: alexandre` só pelo formulário de issue da conta do Alexandre ou por sessão com `BAP_AGENTE=alexandre`). Pela decisão do Alexandre (R-20261120-092924-alexandre), o po grava cada decisão dele como recado `de: alexandre`, com o texto literal. O guardião (`guarda-bash.mjs`, v5 e v6) barra gravar `de: alexandre` fora da sessão do Alexandre também no clone dos recados. Conciliar o guardião com essa regra é pendência de governança da T-0008 (critério 1a).
+- Na nuvem, recado e lido são gravados com `git` no clone do `aloirr/bapcentral-recados` anexado à sessão, com push direto no `main` (o proxy barra a gravação pela API). A CLI lê (`caixa`, `pendencias`, `ler`, `fio`); o modo git dela é a T-0007. Recado é imutável. O guardião barra recado forjado (`de: alexandre` só pelo formulário de issue da conta do Alexandre ou por sessão com `BAP_AGENTE=alexandre`). Decisões e autorizações dadas pelo Alexandre no chat são registradas pelo `gerente-projetos` como `de: gerente-projetos` (sem `via:`), citando literalmente a frase e, no caso de governança, o número do PR e o SHA completo de 40 caracteres.
 
 ## Donos e guardiões
 - `.coord/donos.json`: a primeira regra vence. `congelado` e `sem-dono` bloqueiam.
 - `guarda-donos.mjs` (Edit/Write) e `guarda-bash.mjs` (Bash) identificam o agente:
-  - subagente: pelo `agent_type`;
+  - subagente: pelo `agent_type` (nunca herda `BAP_GERENTE_UNICO=1`);
   - sessão principal: pela `BAP_AGENTE`, depois pelo branch `<agente>/T-nnnn`, depois pelo trailer.
