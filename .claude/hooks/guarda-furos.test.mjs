@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analisarComando, saidasDoGit } from './guarda-bash-lib.mjs';
-import { classificarComando, comandosDeIndice, motivosIndiceDeRecados, motivosRecadoFalso } from './guarda-merge-lib.mjs';
+import { autorizacoesDoAlexandre, classificarComando, comandosDeIndice, conferirMergeMcp, motivosIndiceDeRecados, motivosRecadoFalso } from './guarda-merge-lib.mjs';
 import { tokenizar, comandosSimples } from './guarda-bash-lib.mjs';
 import { carregarDonos } from '../../scripts/coord-lib.mjs';
 
@@ -133,4 +133,20 @@ test('T-0011 furo 3: recado do Alexandre intacto continua passando, mesmo com o 
   for (const c of ['env -C /repo git commit -m x', 'echo /repo | xargs -I{} git -C {} commit -m x'])
     assert.deepEqual(ind(c, intacto), [], c);
   assert.deepEqual(comandosDeIndice('env -C /repo git log -1'), []);
+});
+
+test('codex gerente na nuvem: PR de governança passa para gerente-projetos com registro de autorização (SHA 40) e bloqueia SHA curto ou outro agente', () => {
+  const SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  const rec = (id, de, corpo) => ({ nome: `${id}.md`, texto: `---\nid: ${id}\nde: ${de}\npara: [gerente-projetos]\ntipo: aviso\n---\n${corpo}\n` });
+  const regOk = rec('R-20261211-070000-gerente-projetos', 'gerente-projetos', `Alexandre no chat: autorizo o merge do PR #50 no commit ${SHA}`);
+  const regCurto = rec('R-20261211-070001-gerente-projetos', 'gerente-projetos', `autorizo o merge do PR #50 no commit ${SHA.slice(0, 10)}`);
+  assert.deepEqual(autorizacoesDoAlexandre([regOk]), [{ pr: 50, sha: SHA, id: 'R-20261211-070000-gerente-projetos' }]);
+  assert.deepEqual(autorizacoesDoAlexandre([regCurto]), []);
+  const verde = { verde: true, detalhe: 'ok' };
+  const gov = { ok: true, headRefOid: SHA, arquivos: ['.claude/hooks/guarda-merge-lib.mjs'], total: 1, estado: 'open', mesclado: false, ciPr: verde, ciMain: verde };
+  const entrada = { owner: 'aloirr', repo: 'bapcentral', pullNumber: 50, merge_method: 'squash', commit_title: 'gov (#50)', commit_message: `Gov.\n\nHead-SHA: ${SHA}\nAgente: alexandre` };
+  const okNuvem = conferirMergeMcp({ ferramenta: 'mcp__github__merge_pull_request', entrada, agente: 'gerente-projetos', origem: 'variável BAP_AGENTE', nuvem: true, consultarPr: () => gov, lerRecados: () => [regOk] });
+  assert.equal(okNuvem.ok, true, okNuvem.mensagem);
+  const barOutro = conferirMergeMcp({ ferramenta: 'mcp__github__merge_pull_request', entrada, agente: 'modulo-web', origem: 'variável BAP_AGENTE', nuvem: true, consultarPr: () => gov, lerRecados: () => [regOk] });
+  assert.equal(barOutro.ok, false);
 });

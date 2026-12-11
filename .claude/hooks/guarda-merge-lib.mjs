@@ -434,19 +434,29 @@ export function lerCabecalho(texto) {
 
 /**
  * Autorizações válidas do Alexandre nos recados (função pura).
- * Vale só recado com nome R-...-alexandre.md, `de: alexandre` e `id` igual ao nome do arquivo.
+ * Aceita:
+ *  1. recado direto do Alexandre: R-...-alexandre.md com `de: alexandre`, `id` igual ao nome e sem `via:`;
+ *  2. registro oficial do gerente-projetos na nuvem/chat: R-...-gerente-projetos.md com `de: gerente-projetos`,
+ *     `id` igual ao nome, sem `via:`, exigindo SHA completo de 40 caracteres na frase literal do Alexandre.
  * @param {{nome: string, texto: string}[]} recados
  * @returns {{pr: number, sha: string, id: string}[]}
  */
 export function autorizacoesDoAlexandre(recados) {
   const res = [];
   for (const { nome, texto } of recados) {
-    if (!/\.md$/i.test(nome) || remetenteDoRecado(nome) !== 'alexandre') continue;
+    if (!/\.md$/i.test(nome)) continue;
+    const remetente = remetenteDoRecado(nome);
+    if (remetente !== 'alexandre' && remetente !== AGENTE_DO_MERGE) continue;
     const r = lerCabecalho(texto);
-    if (!r || String(r.meta.de || '').toLowerCase() !== 'alexandre') continue;
+    if (!r || String(r.meta.de || '').toLowerCase() !== remetente) continue;
     const id = nome.replace(/\.md$/i, '');
     if (r.meta.id !== id) continue;
-    for (const m of `${r.corpo}`.matchAll(RE_AUTORIZACAO)) res.push({ pr: Number(m[1]), sha: m[2].toLowerCase(), id });
+    if (String(r.meta.via || '').trim()) continue;
+    for (const m of `${r.corpo}`.matchAll(RE_AUTORIZACAO)) {
+      const sha = m[2].toLowerCase();
+      if (remetente === AGENTE_DO_MERGE && !/^[0-9a-f]{40}$/.test(sha)) continue;
+      res.push({ pr: Number(m[1]), sha, id });
+    }
   }
   return res;
 }
@@ -562,7 +572,14 @@ export function consultarPrGh(pr, { env = process.env, timeout = 20000, platafor
 export function lerRecadosDoGerente(raiz, { env = process.env, conexao = () => conexaoDeRecados({ env }) } = {}) {
   if (modoDosRecados({ raiz, env }) === 'github') {
     try {
-      return recadosDaPastaNoGitHub({ ...conexao(), pasta: AGENTE_DO_MERGE, filtro: (nome) => remetenteDoRecado(nome) === 'alexandre' });
+      return recadosDaPastaNoGitHub({
+        ...conexao(),
+        pasta: AGENTE_DO_MERGE,
+        filtro: (nome) => {
+          const r = remetenteDoRecado(nome);
+          return r === 'alexandre' || r === AGENTE_DO_MERGE;
+        },
+      });
     } catch { return []; }
   }
   const pasta = join(raiz, ...PASTA_AUTORIZACOES.split('/'));
@@ -1301,8 +1318,11 @@ export function conferirMergeMcp({ ferramenta, entrada, agente, origem = '', sub
       }
       if (governanca.length) {
         const lista = `${governanca.slice(0, 5).join(', ')}${governanca.length > 5 ? ', ...' : ''}`;
-        if (nuvem) erros.push(`o PR #${v.pr} altera caminho de governança (${lista}): sessão da nuvem não faz esse merge. Termine com "[PRONTO PARA MERGE]" e o recado ao gerente (PR, head SHA, arquivos); o merge é local, com a autorização do Alexandre`);
-        else if (agente !== AGENTE_DO_MERGE || !ORIGENS_CONFIAVEIS.includes(origem)) erros.push(`PR de governança (${lista}): só o gerente-projetos na sessão local (BAP_AGENTE ou agent_type) faz o merge, com a autorização do Alexandre; esta sessão é de ${agente} (${origem})`);
+        const gerenteConfiavel = agente === AGENTE_DO_MERGE && ORIGENS_CONFIAVEIS.includes(origem);
+        if (!gerenteConfiavel) {
+          if (nuvem) erros.push(`o PR #${v.pr} altera caminho de governança (${lista}): sessão da nuvem só faz esse merge como gerente-projetos (BAP_AGENTE=gerente-projetos). Termine com "[PRONTO PARA MERGE]" e o recado ao gerente (PR, head SHA, arquivos)`);
+          else erros.push(`PR de governança (${lista}): só o gerente-projetos na sessão principal (BAP_AGENTE ou agent_type) faz o merge, com a autorização do Alexandre; esta sessão é de ${agente} (${origem})`);
+        }
         if (v.agenteDoCommit !== 'alexandre') erros.push('PR de governança: a commit_message do squash termina com "Agente: alexandre" (trailer de governança, CI da T-0049)');
       }
       erros.push(...d.erros.map((e) => e.replace(/--match-head-commit/g, 'SHA esperado')));
@@ -1317,7 +1337,7 @@ export function mensagemMergeMcp(erros) {
     `${CABECALHO_MCP}\n${erros.map((e) => ` - ${e}`).join('\n')}\n` +
     'Chamada aceita: merge_pull_request com owner "aloirr", repo "bapcentral", pullNumber N, merge_method "squash" e commit_message ' +
     'com "Head-SHA: <sha de 40 caracteres>" e "Agente: <dono da tarefa>" no último bloco; CI do PR e do main verdes.\n' +
-    `PR de governança: só local, pelo gerente-projetos, com o recado do Alexandre em ${PASTA_AUTORIZACOES} "autorizo o merge do PR #N no commit <sha>".\n` +
+    `PR de governança: pelo gerente-projetos na sessão principal (local ou nuvem com BAP_AGENTE=gerente-projetos), com a autorização nominal do Alexandre registrada em ${PASTA_AUTORIZACOES} ("autorizo o merge do PR #N no commit <sha>").\n` +
     'Não contorne o bloqueio (gh api, outra ferramenta, script): se a regra impede o merge, avise o gerente ou o Alexandre por recado.'
   );
 }
