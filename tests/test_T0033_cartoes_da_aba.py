@@ -61,7 +61,8 @@ ADMIN, SENHA0, SENHA1 = "admin.teste", "senha-inicial-123", "nova-senha-forte-1"
 BASE = "https://testserver"
 # §10.7.6, escrito aqui à mão (fonte: o contrato)
 AVISO_CARTOES = "Cartões sem filtro. Com filtro, veja as linhas na tabela."
-RE_CARTAO = re.compile(r'class="bc3-k[^"]*"><small>(.*?)</small><b>(.*?)</b>', re.S)
+# A faixa admite title no cartão e no rótulo e classe de largura no valor.
+RE_CARTAO = re.compile(r'class="bc3-k(?: [^"]*)?"[^>]*><small\b[^>]*>(.*?)</small><b\b[^>]*>(.*?)</b>', re.S)
 RE_TOTAL_ABA = re.compile(r'aria-current="page">[^<]*<span>· (\d+)</span>')
 
 
@@ -337,7 +338,10 @@ def test_T0033_solicitacao_sem_estado_ignora_o_uf_da_url(web):
 
 
 def _abas_da_pagina(h, rid):
-    return sorted({a for r, a in RE_ABA.findall(h) if r == rid and a != "resumo"})
+    # O atalho do menu lateral também usa ?aba=, mas não é uma aba da tabela.
+    nav = re.search(r'<nav class="bc3-abas"[^>]*>(.*?)</nav>', h, re.S)
+    return sorted({a for r, a in RE_ABA.findall(nav.group(1) if nav else "")
+                   if r == rid and a != "resumo"})
 
 
 def test_T0033_A1_aba_sem_kpis_padrao_tem_a_faixa_do_resumo_mesmo_com_filtro(web):
