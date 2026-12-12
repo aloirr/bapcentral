@@ -165,10 +165,14 @@ class Central(tk.Tk):
         self.rotulos = []           # os botoes (para o teste)
         por = 3 if len(quadrados) > 4 else 2
         self.colunas_botao = 1 if por == 3 else 2
+        # Seis faixas iguais acomodam linhas de um, dois ou três cartões.
         for i, q in enumerate(quadrados):
-            self._quadrado(q).grid(row=i // por, column=i % por,
-                                   sticky="nsew", padx=8, pady=8)
-        for c in range(por):
+            na_linha = min(por, len(quadrados) - (i // por) * por)
+            largura = 6 // na_linha
+            self._quadrado(q).grid(row=i // por, column=(i % por) * largura,
+                                   columnspan=largura, sticky="nsew",
+                                   padx=8, pady=8)
+        for c in range(6):
             self.grade.columnconfigure(c, weight=1, uniform="c")
         for r in range((len(quadrados) + por - 1) // por):
             self.grade.rowconfigure(r, weight=1, uniform="r")
@@ -227,7 +231,7 @@ class Central(tk.Tk):
         nb = 2 if len(botoes) > 5 else self.colunas_botao
         for j, (rot, cmd, destaque) in enumerate(botoes):
             self.rotulos.append(rot)
-            fundo = bv.VERDE if destaque else bv.FUNDO
+            fundo = bv.VERDE_ESCURO if destaque else bv.FUNDO
             b = tk.Button(caixa, text=rot, command=cmd, relief="flat",
                           cursor="hand2", anchor="w", padx=14, pady=8,
                           font=bv.fonte(10, "bold" if destaque else "normal"),
@@ -242,7 +246,9 @@ class Central(tk.Tk):
                     background=bv.VERDE_CLARO))
                 b.bind("<Leave>", lambda e, b=b: b.configure(
                     background=bv.FUNDO))
-            b.grid(row=j // nb, column=j % nb, sticky="ew", padx=6, pady=3)
+            ultimo_sozinho = j == len(botoes) - 1 and j % nb == 0
+            b.grid(row=j // nb, column=j % nb,
+                   columnspan=nb if ultimo_sozinho else 1, sticky="ew", padx=6, pady=3)
         for k in range(nb):
             caixa.columnconfigure(k, weight=1, uniform="b")
         return c
