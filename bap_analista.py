@@ -85,6 +85,107 @@ PAINEIS = [
 ]
 
 
+ACOES = {"nome": "AÇÕES", "largura": 88, "larg_fixa": 88}
+
+
+def _botao(pai, texto, comando, *, principal=False, direita=False):
+    botao = ttk.Button(pai, text=texto, command=comando, padding=(12, 13),
+                       style="Cadastro.TButton" if principal else "TButton")
+    botao.pack(side="right" if direita else "left", padx=(0, 8))
+    return botao
+
+
+class _Editor(tk.Toplevel):
+    """Uma ficha por lista. Nunca altera a seleção ao digitar ou cancelar."""
+
+    def __init__(self, pai, titulo, salvar, excluir=None, largura=620, acao="Salvar"):
+        super().__init__(pai)
+        self.withdraw()
+        self.transient(pai)
+        self.title(titulo)
+        self.largura = largura
+        self.protocol("WM_DELETE_WINDOW", self.fechar)
+        self.bind("<Escape>", lambda _e: self.fechar())
+        self.titulo = tk.Label(self, text=titulo, background=bv.VERDE_ESCURO,
+                               foreground=bv.CARTAO, font=bv.fonte(12, "bold"),
+                               padx=16, pady=12, anchor="w")
+        self.titulo.pack(fill="x")
+        barra = tk.Frame(self, background=bv.CARTAO)
+        barra.pack(side="bottom", fill="x", ipady=4)
+        self.gravar = _botao(barra, acao, lambda: self._aplicar(salvar), principal=True)
+        _botao(barra, "Cancelar", self.fechar)
+        self.excluir = None
+        if excluir:
+            self.excluir = _botao(barra, "Excluir", lambda: self._aplicar(excluir),
+                                   direita=True)
+        self.corpo = tk.Frame(self, background=bv.CARTAO)
+        self.corpo.pack(fill="both", expand=True)
+        self.origem = pai
+
+    def _aplicar(self, acao):
+        if acao():
+            self.fechar()
+
+    def abrir(self, novo=False):
+        self.origem = self.master.focus_get() or self.master
+        if self.excluir:
+            self.excluir.pack_forget()
+            if not novo:
+                self.excluir.pack(side="right", padx=8)
+        self.update_idletasks()
+        pai = self.master
+        largura = min(max(self.largura, self.winfo_reqwidth()), self.winfo_screenwidth() - 32)
+        altura = min(self.winfo_reqheight(), self.winfo_screenheight() - 90)
+        x = max(0, min(pai.winfo_rootx() + (pai.winfo_width() - largura) // 2,
+                       self.winfo_screenwidth() - largura))
+        y = max(0, min(pai.winfo_rooty() + (pai.winfo_height() - altura) // 2,
+                       self.winfo_screenheight() - altura - 55))
+        self.geometry(f"{largura}x{altura}+{x}+{y}")
+        self.deiconify()
+        self.lift()
+        self.grab_set()
+        self.corpo.tk_focusNext().focus_set()
+
+    def fechar(self):
+        if self.gravar.instate(["disabled"]):
+            return
+        self.grab_release()
+        self.withdraw()
+        self.origem.focus_set()
+
+    def ligar(self, pai, tabela, novo, escolher, rotulo="Novo"):
+        barra = tk.Frame(pai, background=bv.FUNDO)
+        barra.pack(side="bottom", fill="x", padx=16, pady=(0, 12),
+                   before=tabela.master)
+        estilo = ttk.Style(tabela)
+        estilo.configure("Cadastro.Treeview", rowheight=44, font=bv.fonte(10))
+        tabela.tv.configure(style="Cadastro.Treeview")
+        tabela.tv.column(tabela.tv["columns"][-1], anchor="center")
+
+        def incluir():
+            novo()
+            self.abrir(novo=True)
+
+        def editar(_evento=None):
+            if escolher():
+                self.abrir()
+
+        def clicou(evento):
+            tv = tabela.tv
+            if tv.identify_column(evento.x) != "#" + str(len(tabela.colunas)):
+                return
+            item = tv.identify_row(evento.y)
+            if item and tv.identify_region(evento.x, evento.y) == "cell":
+                tv.selection_set(item)
+                editar()
+
+        _botao(barra, rotulo, incluir, principal=True)
+        tabela.tv.bind("<ButtonRelease-1>", clicou, add="+")
+        tabela.tv.bind("<Return>", editar)
+        tabela.ao_duplo_clique = lambda _linha: editar()
+        return barra
+
+
 class Analista(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -92,6 +193,10 @@ class Analista(tk.Tk):
         self.geometry("1500x940")
         self.minsize(1200, 760)
         bv.aplicar_tema(self)
+        estilo = ttk.Style(self)
+        estilo.configure("Cadastro.TButton", background=bv.VERDE_ESCURO,
+                         foreground=bv.CARTAO, font=bv.fonte(10, "bold"))
+        estilo.map("Cadastro.TButton", background=[("active", bv.VERDE_ESCURO)])
         try:
             pb.arrumar(AQUI)
         except OSError:
@@ -118,14 +223,13 @@ class Analista(tk.Tk):
         tk.Label(self.menu, text="CADASTROS", background=bv.CARTAO,
                  foreground=bv.SUAVE, font=bv.fonte(8, "bold"),
                  anchor="w").pack(fill="x", padx=20, pady=(20, 6))
-        for chave, rotulo, desc, _m, _c in MODULOS:
-            self._item(chave, rotulo, desc)
-        for chave, rotulo, desc in CADASTROS_PAINEIS:
+        cadastros = [item[:3] for item in MODULOS] + CADASTROS_PAINEIS
+        for chave, rotulo, desc in sorted(cadastros, key=lambda item: item[1]):
             self._item(chave, rotulo, desc)
         tk.Label(self.menu, text="APOIO", background=bv.CARTAO,
                  foreground=bv.SUAVE, font=bv.fonte(8, "bold"),
                  anchor="w").pack(fill="x", padx=20, pady=(20, 6))
-        for chave, rotulo, desc in PAINEIS:
+        for chave, rotulo, desc in sorted(PAINEIS, key=lambda item: item[1]):
             self._item(chave, rotulo, desc)
         self.status = tk.Label(self.menu, text="", background=bv.CARTAO,
                                foreground=bv.SUAVE, font=bv.fonte(8),
@@ -391,16 +495,30 @@ class Analista(tk.Tk):
                           width=10, values=list(rot))
         cb.grid(row=1, column=0, sticky="w", padx=(0, 20))
         self.ms_ufs = {}
-        for j, uf in enumerate(sm.UFS, 1):
-            tk.Label(topo, text=uf, background=bv.FUNDO, foreground=bv.SUAVE,
-                     font=bv.fonte(9)).grid(row=0, column=j, sticky="w")
+        self.ms_editor = _Editor(self, "Meta de saldo", lambda: self._ms_salvar(rot),
+                                 acao="Salvar e dividir")
+        ficha = self.ms_editor.corpo
+        por_linha = 3
+        for j, uf in enumerate(sm.UFS):
+            col = j % por_linha
+            linha = 2 * (j // por_linha)
+            ficha.columnconfigure(col, weight=1, uniform="uf")
+            tk.Label(ficha, text=uf, background=bv.CARTAO, foreground=bv.SUAVE,
+                     font=bv.fonte(10)).grid(row=linha, column=col, sticky="w",
+                                            padx=10, pady=(12, 4))
             v = tk.StringVar()
-            ttk.Entry(topo, textvariable=v, width=12, justify="right").grid(
-                row=1, column=j, sticky="w", padx=(0, 10))
+            ttk.Entry(ficha, textvariable=v, width=12, justify="right").grid(
+                row=linha + 1, column=col, sticky="ew", padx=10, pady=(0, 10))
             self.ms_ufs[uf] = v
-        ttk.Button(topo, text="Salvar e dividir", style="Verde.TButton",
-                   command=lambda: self._ms_salvar(rot)).grid(
-                       row=1, column=len(sm.UFS) + 1, padx=(10, 0))
+
+        def abrir_meta():
+            self._ms_mostrar(rot)
+            self.ms_editor.titulo.configure(text="Meta de saldo · " + self.ms_comp.get())
+            self.ms_editor.abrir()
+
+        barra = tk.Frame(q, background=bv.FUNDO)
+        barra.pack(side="bottom", fill="x", padx=30, pady=(0, 12))
+        _botao(barra, "Editar meta", abrir_meta, principal=True)
         self.ms_info = tk.Label(q, text="", background=bv.FUNDO,
                                 foreground=bv.SUAVE, font=bv.fonte(9),
                                 anchor="w")
@@ -467,16 +585,20 @@ class Analista(tk.Tk):
             messagebox.showinfo("Meta de saldo", "Valor inválido.", parent=self)
             return
         self.ms_info.configure(text="Dividindo…")
+        self.ms_editor.gravar.state(["disabled"])
 
         def trabalho():
             return sm.gravar_meta(rn.Contexto(AQUI), comp, ufs, AQUI)
 
         def pronto(m):
+            self.ms_editor.gravar.state(["!disabled"])
             if isinstance(m, dict) and "_erro" in m:
+                self.ms_info.configure(text="A meta não foi salva.")
                 messagebox.showerror("Meta de saldo", str(m["_erro"]),
                                      parent=self)
                 return
             self._ms_tabelas(m)
+            self.ms_editor.fechar()
         bv.em_segundo_plano(self, trabalho, pronto)
 
     # ---------------------------------------------------- expositores
@@ -487,19 +609,17 @@ class Analista(tk.Tk):
         self._titulo(q, "Expositores (trade)", "Quantidade por filial")
         corpo = tk.Frame(q, background=bv.FUNDO)
         corpo.pack(fill="both", expand=True, padx=30, pady=(0, 20))
-        corpo.columnconfigure(0, weight=5, uniform="e")
-        corpo.columnconfigure(1, weight=3, uniform="e")
+        corpo.columnconfigure(0, weight=1)
         corpo.rowconfigure(0, weight=1)
         self.ex_tab = bv.Tabela(corpo, [
             {"nome": "NOME", "largura": 260},
             {"nome": "CATEGORIA FOCO", "largura": 130},
             {"nome": "FILIAL", "largura": 120},
-            {"nome": "QTD", "tipo": "int", "largura": 60}], altura=20)
-        self.ex_tab.grid(row=0, column=0, sticky="nsew", padx=(0, 16))
-        self.ex_tab.tv.bind("<<TreeviewSelect>>", self._ex_escolheu, add="+")
-        f = tk.Frame(corpo, background=bv.CARTAO, highlightthickness=1,
-                     highlightbackground=bv.CINZA_LINHA)
-        f.grid(row=0, column=1, sticky="new")
+            {"nome": "QTD", "tipo": "int", "largura": 60}, ACOES], altura=20)
+        self.ex_tab.grid(row=0, column=0, sticky="nsew")
+        editor = _Editor(self, "Expositor", self._ex_salvar, self._ex_excluir)
+        barra = editor.ligar(q, self.ex_tab, self._ex_novo, self._ex_escolheu)
+        f = editor.corpo
         f.columnconfigure(1, weight=1)
         try:
             import bap_dados as bd                       # noqa: PLC0415
@@ -532,24 +652,14 @@ class Analista(tk.Tk):
             w.grid(row=n, column=1, sticky="ew" if tipo != "numero" else "w",
                    padx=(0, 16), pady=(14 if n == 0 else 5, 5))
             self.ex_vars[campo] = v
-        bt = tk.Frame(f, background=bv.CARTAO)
-        bt.grid(row=4, column=0, columnspan=2, sticky="ew", padx=16,
-                pady=(10, 14))
-        ttk.Button(bt, text="Salvar", style="Verde.TButton",
-                   command=self._ex_salvar).pack(side="right")
-        ttk.Button(bt, text="Novo", command=self._ex_novo).pack(
-            side="right", padx=6)
-        ttk.Button(bt, text="Excluir", command=self._ex_excluir).pack(
-            side="left")
-        ttk.Button(q, text="Abrir o Farol de Expositores",
-                   command=lambda: abrir_relatorio("tm_expositores")).pack(
-                       anchor="w", padx=30, pady=(0, 16))
+        _botao(barra, "Abrir o Farol de Expositores",
+               lambda: abrir_relatorio("tm_expositores"))
         self._ex_pintar()
         self._ex_novo()
 
     def _ex_pintar(self):
         self.ex_tab.mostrar([[i["nome"], i.get("categoria", ""),
-                              i.get("filial", ""), int(i.get("qtd") or 0)]
+                              i.get("filial", ""), int(i.get("qtd") or 0), "Editar"]
                              for i in self.ex_itens],
                             total=["TOTAL", "", "", sum(
                                 int(i.get("qtd") or 0) for i in self.ex_itens)]
@@ -564,6 +674,7 @@ class Analista(tk.Tk):
         for campo, v in zip(("nome", "categoria", "filial", "qtd"),
                             (linha[0], linha[1], linha[2], linha[3])):
             self.ex_vars[campo].set(v)
+        return True
 
     def _ex_novo(self):
         self.ex_atual = None
@@ -586,9 +697,10 @@ class Analista(tk.Tk):
         filial = self.ex_vars["filial"].get()
         novo = {"nome": nome, "categoria": self.ex_vars["categoria"].get(),
                 "qtd": qtd, "filial": filial}
-        itens = [i for i in self.ex_itens
-                 if (i["nome"], i.get("filial", "")) not in
-                 (self.ex_atual, (nome, filial))]
+        # Só a chave original pode ser substituída. O validador de
+        # salvar_cadastro deve enxergar a eventual colisão com o destino.
+        itens = [dict(i) for i in self.ex_itens
+                 if (i["nome"], i.get("filial", "")) != self.ex_atual]
         itens.append(novo)
         try:
             ex.salvar_cadastro(itens, AQUI)
@@ -599,6 +711,7 @@ class Analista(tk.Tk):
         self.ex_atual = (nome, filial)
         self._ex_pintar()
         self.status.configure(text=f"{nome} salvo")
+        return True
 
     def _ex_excluir(self):
         import expositores as ex                         # noqa: PLC0415
@@ -616,6 +729,7 @@ class Analista(tk.Tk):
         self.ex_itens = itens
         self._ex_pintar()
         self._ex_novo()
+        return True
 
     # ------------------------------------------------- transportadoras
     def _painel_transportadoras(self, q):
@@ -640,21 +754,25 @@ class Analista(tk.Tk):
                  foreground=bv.SUAVE, font=bv.fonte(9)).pack(side="left")
         self.tr_pct_padrao = tk.StringVar(
             value=bv.br(self.tr_dados.get("pct_padrao"), 1))
-        sp = ttk.Spinbox(topo, from_=0, to=50, increment=0.5, width=6,
-                         textvariable=self.tr_pct_padrao,
-                         command=self._tr_salvar_padrao)
-        sp.pack(side="left", padx=6)
-        for ev in ("<FocusOut>", "<Return>"):
-            sp.bind(ev, lambda e: self._tr_salvar_padrao())
+        tk.Label(topo, textvariable=self.tr_pct_padrao, background=bv.FUNDO,
+                 foreground=bv.TEXTO, font=bv.fonte(10, "bold")).pack(side="left", padx=6)
+        frete = _Editor(self, "Frete padrão", self._tr_salvar_padrao)
+        self.tr_novo_padrao = tk.StringVar()
+        tk.Label(frete.corpo, text="Frete (%)", background=bv.CARTAO,
+                 foreground=bv.SUAVE, font=bv.fonte(10)).pack(side="left", padx=16)
+        ttk.Spinbox(frete.corpo, from_=0, to=50, increment=0.5, width=6,
+                    textvariable=self.tr_novo_padrao).pack(side="left", pady=18)
+
+        def editar_frete():
+            self.tr_novo_padrao.set(self.tr_pct_padrao.get())
+            frete.abrir()
+
         tk.Label(topo, text="vale para quem não tem % próprio",
                  background=bv.FUNDO, foreground=bv.SUAVE,
                  font=bv.fonte(9)).pack(side="left")
         corpo = tk.Frame(q, background=bv.FUNDO)
         corpo.pack(fill="both", expand=True, padx=16, pady=(0, 16))
-        # (30/10, Alexandre: "estica mais a parte da cidade") lista e
-        # formulario meio a meio
-        corpo.columnconfigure(0, weight=1, uniform="t")
-        corpo.columnconfigure(1, weight=1, uniform="t")
+        corpo.columnconfigure(0, weight=1)
         corpo.rowconfigure(0, weight=1)
         # ---- a lista
         cols = [{"nome": "NOME", "largura": 200}, {"nome": "CONTATO",
@@ -663,14 +781,13 @@ class Analista(tk.Tk):
                 {"nome": "% FRETE", "tipo": "texto", "largura": 70},
                 # (23/10, Alexandre) o FRETE MINIMO e ate que nota ele vale
                 {"nome": "FRETE MÍNIMO", "largura": 230},
-                {"nome": "ONDE ATUA", "largura": 220}]
+                {"nome": "ONDE ATUA", "largura": 220}, ACOES]
         self.tr_tab = bv.Tabela(corpo, cols, altura=20)
-        self.tr_tab.grid(row=0, column=0, sticky="nsew", padx=(0, 16))
-        self.tr_tab.tv.bind("<<TreeviewSelect>>", self._tr_escolheu, add="+")
-        # ---- o formulario
-        f = tk.Frame(corpo, background=bv.CARTAO, highlightthickness=1,
-                     highlightbackground=bv.CINZA_LINHA)
-        f.grid(row=0, column=1, sticky="nsew")
+        self.tr_tab.grid(row=0, column=0, sticky="nsew")
+        editor = _Editor(self, "Transportadora", self._tr_salvar, self._tr_excluir, 800)
+        barra = editor.ligar(q, self.tr_tab, self._tr_nova, self._tr_escolheu, "Nova")
+        _botao(barra, "Editar frete padrão", editar_frete)
+        f = editor.corpo
         f.columnconfigure(1, weight=1)
         self.tr_vars = {}
         for n, (campo, rot) in enumerate((("nome", "Nome *"),
@@ -753,15 +870,6 @@ class Analista(tk.Tk):
                                 foreground=bv.SUAVE, font=bv.fonte(8),
                                 anchor="w")
         self.tr_info.pack(fill="x", pady=(4, 0))
-        bt = tk.Frame(f, background=bv.CARTAO)
-        bt.grid(row=9, column=0, columnspan=2, sticky="ew", padx=16,
-                pady=(8, 14))
-        ttk.Button(bt, text="Salvar", style="Verde.TButton",
-                   command=self._tr_salvar).pack(side="right")
-        ttk.Button(bt, text="Nova", command=self._tr_nova).pack(side="right",
-                                                                padx=6)
-        ttk.Button(bt, text="Excluir", command=self._tr_excluir).pack(
-            side="left")
         self._tr_pintar_lista()
         self._tr_nova()
 
@@ -799,18 +907,17 @@ class Analista(tk.Tk):
             nb.add(aba, text=nome)
             corpo = tk.Frame(aba, background=bv.FUNDO)
             corpo.pack(fill="both", expand=True, padx=16, pady=14)
-            corpo.columnconfigure(0, weight=7, uniform="d")
-            corpo.columnconfigure(1, weight=3, uniform="d")
+            corpo.columnconfigure(0, weight=1)
             corpo.rowconfigure(0, weight=1)
             tab = bv.Tabela(corpo, [{"nome": rot_, "largura": lg}
-                                    for _i, rot_, lg, _o in campos],
+                                    for _i, rot_, lg, _o in campos] + [ACOES],
                             altura=20, compacta=True, zebra=True)
-            tab.grid(row=0, column=0, sticky="nsew", padx=(0, 16))
-            tab.tv.bind("<<TreeviewSelect>>",
-                        lambda e, n=nome: self._ddr_escolheu(n), add="+")
-            f = tk.Frame(corpo, background=bv.CARTAO, highlightthickness=1,
-                         highlightbackground=bv.CINZA_LINHA)
-            f.grid(row=0, column=1, sticky="nsew")
+            tab.grid(row=0, column=0, sticky="nsew")
+            editor = _Editor(self, nome, lambda n=nome: self._ddr_salvar(n),
+                             lambda n=nome: self._ddr_excluir(n))
+            editor.ligar(aba, tab, lambda n=nome: self._ddr_nova(n),
+                         lambda n=nome: self._ddr_escolheu(n), "Nova")
+            f = editor.corpo
             f.columnconfigure(1, weight=1)
             vars_ = {}
             for n, (i_, rot_, _lg, ops) in enumerate(campos):
@@ -830,24 +937,6 @@ class Analista(tk.Tk):
                 w.grid(row=n, column=1, sticky="ew", padx=(0, 16),
                        pady=(14 if n == 0 else 4, 4))
                 vars_[i_] = (v, w, ops)
-            f.rowconfigure(len(campos), weight=1)
-            bt = tk.Frame(f, background=bv.CARTAO)
-            bt.grid(row=len(campos) + 1, column=0, columnspan=2, sticky="ew",
-                    padx=16, pady=(16, 14))
-            ttk.Button(bt, text="Salvar", style="Verde.TButton",
-                       command=lambda n=nome: self._ddr_salvar(n)).pack(
-                           side="right")
-            ttk.Button(bt, text="Nova",
-                       command=lambda n=nome: self._ddr_nova(n)).pack(
-                           side="right", padx=6)
-            ttk.Button(bt, text="Excluir",
-                       command=lambda n=nome: self._ddr_excluir(n)).pack(
-                           side="left")
-            tk.Label(aba, text="Vale a partir do próximo mês do Farol DDR. "
-                     "No Excel do farol estas abas ficam só para consulta.",
-                     background=bv.FUNDO, foreground=bv.SUAVE,
-                     font=bv.fonte(9), anchor="w").pack(fill="x", padx=16,
-                                                        pady=(0, 10))
             self.ddr_ui[nome] = {"tab": tab, "vars": vars_, "atual": None}
         self._ddr_pintar()
 
@@ -868,7 +957,7 @@ class Analista(tk.Tk):
     def _ddr_pintar(self):
         for nome, ui in self.ddr_ui.items():
             campos = self.DDR_ABAS[nome][1]
-            ls = [[(x[i_] if i_ < len(x) else "") for i_, *_r in campos]
+            ls = [[(x[i_] if i_ < len(x) else "") for i_, *_r in campos] + ["Editar"]
                   for x in self.ddr[nome]]
             ui["tab"].mostrar(ls, [""] * len(ls))
             ui["linhas"] = ls
@@ -891,6 +980,7 @@ class Analista(tk.Tk):
         for i_, (v, _w, _o) in ui["vars"].items():
             x = self.ddr[nome][j]
             v.set(str(x[i_]) if i_ < len(x) and x[i_] is not None else "")
+        return True
 
     def _ddr_nova(self, nome):
         ui = self.ddr_ui[nome]
@@ -936,6 +1026,7 @@ class Analista(tk.Tk):
         if nome == "Rotina":
             x[4] = x[4] or "Média"
             x[5] = x[5] or "DIÁRIA"
+        anterior = {k: [list(linha) for linha in linhas] for k, linhas in self.ddr.items()}
         if j is None:
             self.ddr[nome].append(x)
             ui["atual"] = len(self.ddr[nome]) - 1
@@ -950,6 +1041,9 @@ class Analista(tk.Tk):
         if self._ddr_gravar():
             self.status.configure(text=f"Farol DDR · {nome} salvo - vale no "
                                        f"próximo mês")
+            return True
+        self.ddr = anterior
+        ui["atual"] = j
 
     def _ddr_excluir(self, nome):
         ui = self.ddr_ui[nome]
@@ -959,10 +1053,11 @@ class Analista(tk.Tk):
         if not messagebox.askyesno("Farol DDR", "Excluir a linha escolhida?",
                                    parent=self):
             return
-        del self.ddr[nome][j]
-        ui["atual"] = None
-        self._ddr_nova(nome)
-        self._ddr_gravar()
+        removido = self.ddr[nome].pop(j)
+        if self._ddr_gravar():
+            self._ddr_nova(nome)
+            return True
+        self.ddr[nome].insert(j, removido)
 
     # ------------------------------------------- entrega › parametros (SLA)
     def _painel_sla(self, q):
@@ -970,17 +1065,34 @@ class Analista(tk.Tk):
         SLA de uma cidade (vale a cidade; sem ela, a filial)."""
         import transportadoras as tr                     # noqa: PLC0415
         self.sla = tr.ler_sla(AQUI)
-        tk.Label(q, text="Dias úteis para entregar. Vale o SLA da cidade "
-                 "cadastrada; sem ela, o da filial onde a cidade está "
-                 "(local ou frete).", background=bv.FUNDO,
-                 foreground=bv.SUAVE, font=bv.fonte(9), anchor="w").pack(
-                     fill="x", padx=16, pady=(14, 10))
-        # (30/10) o Salvar vem antes (embaixo, sempre visivel): com a janela
-        # baixa ele nao some nem fica cortado
+        tabela = bv.Tabela(q, [{"nome": n, "largura": 170} for n in
+                               ("FILIAL", "CIDADE", "LOCAL (DIAS ÚTEIS)", "FRETE (DIAS ÚTEIS)")])
+        editor = _Editor(self, "Prazos de entrega em dias úteis", self._sla_salvar,
+                         largura=1080, acao="Salvar parâmetros")
+        self.sla_consulta = tabela
         rod = tk.Frame(q, background=bv.FUNDO)
-        rod.pack(side="bottom", fill="x", padx=16, pady=(0, 16))
-        ttk.Button(rod, text="Salvar parâmetros", style="Verde.TButton",
-                   command=self._sla_salvar).pack(side="right")
+        rod.pack(side="bottom", fill="x", padx=16, pady=(0, 12))
+        tabela.pack(fill="both", expand=True, padx=16, pady=16)
+
+        def abrir():
+            self.sla = tr.ler_sla(AQUI)
+            for fil, valores in self.sla_vars.items():
+                local = self.sla["filiais"].get(tr._norm(fil)) or {}
+                valores[0].set(str(local.get("local", tr.SLA_LOCAL_PADRAO)))
+                valores[1].set(str(local.get("frete", tr.SLA_FRETE_PADRAO)))
+            self.sla_cid.set("")
+            self.sla_uf.set(tr.UFS[0])
+            cidades_da_uf()
+            self.sla_n.set(str(tr.SLA_FRETE_PADRAO))
+            self._sla_pintar()
+            editor.abrir()
+
+        _botao(rod, "Editar parâmetros", abrir, principal=True)
+        self._sla_consultar()
+        q = editor.corpo
+        tk.Label(q, text="O prazo da cidade prevalece sobre o da filial.",
+                 background=bv.CARTAO, foreground=bv.SUAVE, font=bv.fonte(10),
+                 anchor="w").pack(fill="x", padx=16, pady=(14, 10))
         corpo = tk.Frame(q, background=bv.FUNDO)
         corpo.pack(fill="both", expand=True, padx=16, pady=(0, 12))
         corpo.columnconfigure(0, weight=1, uniform="s")
@@ -1030,11 +1142,8 @@ class Analista(tk.Tk):
         # vem antes da tabela, entao nunca sai do quadro nem e cortada
         bt = tk.Frame(c, background=bv.CARTAO)
         bt.pack(side="bottom", fill="x", padx=16, pady=(0, 14))
-        ttk.Button(bt, text="Adicionar cidade", style="Verde.TButton",
-                   command=self._sla_add_cidade).pack(side="left")
-        ttk.Button(bt, text="Remover cidade",
-                   command=self._sla_remover_cidade).pack(side="left",
-                                                           padx=(8, 0))
+        _botao(bt, "Adicionar cidade", self._sla_add_cidade)
+        _botao(bt, "Remover cidade", self._sla_remover_cidade, direita=True)
         lin = tk.Frame(c, background=bv.CARTAO)
         lin.pack(fill="x", padx=16)
         self.sla_uf = tk.StringVar(value=tr.UFS[0])
@@ -1075,6 +1184,18 @@ class Analista(tk.Tk):
         self.sla_tab = bv.Tabela(c, cols, altura=12)
         self.sla_tab.pack(fill="both", expand=True, padx=16, pady=(10, 8))
         self._sla_pintar()
+
+    def _sla_consultar(self):
+        import transportadoras as tr
+        linhas = []
+        for filial in tr.FILIAIS:
+            regras = self.sla["filiais"].get(tr._norm(filial)) or {}
+            linhas.append([filial, "Todas", regras.get("local", tr.SLA_LOCAL_PADRAO),
+                           regras.get("frete", tr.SLA_FRETE_PADRAO)])
+        for chave, dias in sorted(self.sla["cidades"].items()):
+            uf, _, cidade = chave.partition("|")
+            linhas.append([tr.FILIAL_DA_UF.get(uf, uf), cidade, dias, dias])
+        self.sla_consulta.mostrar(linhas)
 
     def _sla_pintar(self):
         import transportadoras as tr                     # noqa: PLC0415
@@ -1135,6 +1256,8 @@ class Analista(tk.Tk):
             pass
         self.status.configure(text="SLA de entrega salvo - vale nos faróis "
                                    "na próxima atualização")
+        self._sla_consultar()
+        return True
 
     def _tr_onde(self, t):
         import transportadoras as tr                     # noqa: PLC0415
@@ -1157,7 +1280,7 @@ class Analista(tk.Tk):
                               if t.get("pct_frete") not in (None, "")
                               else "padrão",
                               tr.texto_minimo(t, self._tr_pct_padrao_num()),
-                              self._tr_onde(t)] for t in ts])
+                              self._tr_onde(t), "Editar"] for t in ts])
 
     def _tr_escolheu(self, _e=None):
         sel = self.tr_tab.tv.selection()
@@ -1184,6 +1307,7 @@ class Analista(tk.Tk):
         self.tr_pct_cid = dict(t.get("pct_cidades") or {})
         self.tr_busca.set("")
         self._tr_listar_cidades()
+        return True
 
     def _tr_pct_padrao_num(self):
         try:
@@ -1394,7 +1518,7 @@ class Analista(tk.Tk):
                      if k in self.tr_cidades
                      and abs(v - self._tr_pct_base()) > 1e-9})
         ts = [x for x in self.tr_dados["transportadoras"]
-              if x["nome"] not in (self.tr_atual, nome)]
+              if x["nome"] != self.tr_atual]
         ts.append(t)
         dados = dict(self.tr_dados, transportadoras=ts,
                      pct_padrao=tr.PCT_PADRAO if padrao is None else padrao)
@@ -1408,15 +1532,19 @@ class Analista(tk.Tk):
         self.tr_vars["nome"].set(nome)
         self._tr_pintar_lista()
         self.status.configure(text=f"{nome} salva")
+        return True
 
     def _tr_salvar_padrao(self):
         import transportadoras as tr                     # noqa: PLC0415
         try:
-            padrao = self._tr_numero(self.tr_pct_padrao.get())
+            padrao = self._tr_numero(self.tr_novo_padrao.get())
+            if padrao is None or not 0 <= padrao <= 50:
+                raise ValueError
         except ValueError:
+            messagebox.showinfo("Frete padrão", "Informe um percentual de 0 a 50.", parent=self)
             return
-        if padrao is None or padrao == self.tr_dados.get("pct_padrao"):
-            return
+        if padrao == self.tr_dados.get("pct_padrao"):
+            return True
         dados = dict(self.tr_dados, pct_padrao=padrao)
         try:
             tr.salvar(dados, AQUI)
@@ -1425,7 +1553,10 @@ class Analista(tk.Tk):
             return
         self.tr_dados = dados
         self.status.configure(text=f"% do frete padrão: {bv.br(padrao, 1)}%")
+        self.tr_pct_padrao.set(bv.br(padrao, 1))
         self._tr_repintar_pct()
+        self._tr_pintar_lista()
+        return True
 
     def _tr_excluir(self):
         import transportadoras as tr                     # noqa: PLC0415
@@ -1446,6 +1577,7 @@ class Analista(tk.Tk):
         self.tr_dados = dados
         self._tr_pintar_lista()
         self._tr_nova()
+        return True
 
     # ------------------------------------------------ resumo indicadores
     def _painel_resumo(self, q):
