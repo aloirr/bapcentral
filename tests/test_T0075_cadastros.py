@@ -77,3 +77,23 @@ def test_T0075_transportadora_repetida_mantem_as_duas(editor, tmp_path, original
     assert len(erros) == 1 and "mesmo nome" in erros[0]
     assert arquivo.read_bytes() == antes
     assert tela.tr_atual == original
+
+
+def test_T0075_transportadora_nao_arredonda_frete_padrao(editor, tmp_path):
+    import transportadoras
+    app, erros = editor
+    tk = app.tk.Tcl()
+    tela = SimpleNamespace(
+        tr_atual=None, tr_dados={"transportadoras": [], "pct_padrao": 2},
+        tr_novo_padrao=_campo("2,55"), tr_pct_padrao=app.tk.StringVar(master=tk),
+        tr_vars={"nome": app.tk.StringVar(master=tk, value="FRETE A"),
+                 "contato": _campo(""), "cnpj": _campo(""), "fmin": _campo(""), "pct": _campo("")},
+        _tr_numero=lambda s: app.Analista._tr_numero(None, s), _tr_reais=app.Analista._tr_reais,
+        _tr_repintar_pct=lambda: None, _tr_pintar_lista=lambda: None,
+        status=SimpleNamespace(configure=lambda **kw: None), tr_ufs={}, tr_cidades=set(), tr_pct_cid={})
+    assert app.Analista._tr_salvar_padrao(tela)
+    assert transportadoras.carregar(tmp_path)["pct_padrao"] == 2.55
+    assert app.Analista._tr_salvar(tela)
+    assert not erros
+    assert transportadoras.carregar(tmp_path)["pct_padrao"] == 2.55
+    assert tela.tr_pct_padrao.get() == "2,55"
