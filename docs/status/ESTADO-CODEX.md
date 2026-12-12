@@ -1,8 +1,12 @@
 # Estado para continuar no Codex (gerente de projetos)
 
+**12/12/2026 · Rodada T-0075.** [Registro da entrega](2026-12-12.md) e [critérios de aceite](../../.coord/tarefas/T-0075.md). Alexandre confirmou a aprovação da Web 0.28.0 e do ciclo diário do PC. Nas próximas aprovações, apresentar as capturas visíveis na conversa, sem depender de links.
+
+## Histórico até 09/12/2026
+
 Atualizado em **09/12/2026 17h16 (Manaus, UTC−4)** — **BAP Central Web `0.27.0` no `main` (`4174a57`, backlog zerado, 0 PRs abertos):** concluídas hoje no `main` **`T-0072`** (`RN-SAL-001`, fator financeiro determinístico no cálculo de `R$ TABELA` e `% DESC.` em `relatorios_nucleo.py`, PRs `#330` e `#332`) e **`T-0073`** (`RN-DIR-001`, tela `Diretoria › Orçamento 2027` `/orcamento-2027` restrita a `admin` com 19 contas APR + 4 rubricas Trade/Marketing, 4 KPIs sobre receita líquida mantendo `bap_dados.VERSAO = 27`, PR `#331`), após a regra global única de senha (`#327`, 8+ caracteres com letras e especial) e o Bloco 4 da Diretriz Executiva (`web 0.26.0`, `#318`, `#320`–`#325`, fim definitivo do papel `po` separado). Quem pega o projeto (Codex ou Claude) lê este arquivo, o `AGENTS.md` e as [particularidades do CI, do merge e do deploy](../produto/07-time-e-coordenacao.md#particularidades-do-ci-do-merge-e-do-deploy-vale-para-claude-e-codex) antes de abrir branch, PR ou merge.
 
-## Marco atual da BAP Central (`09/12/2026 17h16 Manaus`)
+## Marco anterior da BAP Central (`09/12/2026 17h16 Manaus`)
 - **Web no `main` (`4174a57`):** versão **`0.27.0`** (`T-0072` `#330`/`#332`, `T-0073` `#331`, `SENHA-8` `#327`, `web 0.26.0` `#318`/`#320`–`#325`, `web 0.25.0` `T-0025`/`T-0043` `#311`–`#316`, `web 0.24.0` `T-0071` `#308`/`#309`, `web 0.23.0` `T-0068` `#306`).
 - **Backlog (`docs/backlog.md`):** **zerado** (Tkinter PC e edição automática das configs do Analista `T-0042` retirados pela Diretriz Executiva de `06/12/2026`).
 - **Pendências operacionais / sob demanda:**

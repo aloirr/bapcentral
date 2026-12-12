@@ -28,3 +28,4 @@
 - 2026-11-23 — T-0014 — bap_automation.py na produção com backup; falta o robô no notebook novo
 - 2026-11-24 — T-0016 — causas das 3 falhas da rota; #41, #40, #42; planner_nucleo.py na produção; concluída
 - 2026-11-24 — T-0004 — #43 (conferidor) e #44 (smoke bloqueante, "autorizo" do Alexandre); concluída
+- 2026-12-12 — T-0075 — Aprovação das telas, Web 0.28.0 e atualização agendada do PC. PRs #337, #338, #339 e #340. Ver docs/status/2026-12-12.md.

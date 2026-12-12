@@ -1,6 +1,8 @@
 # Quadro — BAP Tools
 
-Atualizado em 09/12/2026, 12h40 (Manaus). Dono: gerente-projetos.
+Atualizado em 12/12/2026 (Manaus). Dono: gerente-projetos.
+
+**12/12 — [T-0075](tarefas/T-0075.md) · BAP Central Web 0.28.0 e PC.** Alexandre aprovou as telas, a publicação web e a atualização automática do PC após Guardiões e CI verdes. Os resultados da rodada e as verificações para a instalação estão no [registro de entrega](../docs/status/2026-12-12.md).
 
 **09/12, 12h40 — T-0072 (`RN-SAL-001`) e T-0073 (`Orçamento 2027 · BAP DISTRIBUIÇÃO`, web `0.27.0`) concluídas no `main` (PRs `#330`, `#331`, `#332`):** concluídas por squash com CI `conferir: SUCCESS`: **T-0072** (`#330` `4010a59` `modulo-farois` + `#332` `04efb2d` `testes`, regra pura `RN-SAL-001` em `relatorios_nucleo.py` após simulação Antes × Depois aprovada sem PII, 7/7 testes) e **T-0073** (`#331` `fc30930` `modulo-web`, web `0.27.0`, menu `Diretoria › Orçamento 2027` `/orcamento-2027` restrito a `admin`, 19 contas APR + 4 rubricas Trade/Marketing, faixa verde 4 KPIs sobre receita líquida mantendo `bap_dados.VERSAO = 27`, 5 macroblocos `col-7`, travas salvas em JSON `0600` `col-5`, matriz filtrável `col-12` e rodapé fixo `.bc3-rodape`, com 4/4 pareceres independentes `LIBERADO` em `1366/1920/390 px`).
 
@@ -113,9 +115,10 @@ Atualizado em 09/12/2026, 12h40 (Manaus). Dono: gerente-projetos.
 | T-0071 | Faixa verde limpa em grade CSS sem encavalamento de KPIs, teto rígido de 5 gráficos nos Resumos (`Dia · Semana · Mês`) e remoção da trava de pausa `DADO_PESSOAL` e da exigência de recado em Visitas (web `0.24.0`) | concluida (#308 `e0313fc` `testes` transição de paridade; #309 `a403d39` `modulo-web` web `0.24.0`, CI `conferir: pass`) | testes + modulo-web + gerente-projetos | — | — | concluída em 04/12 |
 | T-0072 | `RN-SAL-001`: fator financeiro determinístico no cálculo de `R$ TABELA` e `% DESC.` em `relatorios_nucleo.py` (após simulação Antes × Depois sem PII) | concluida (#330 `4010a59` `modulo-farois`, #332 `04efb2d` `testes`, CI `conferir: SUCCESS`) | modulo-farois + testes + gerente-projetos | — | — | concluída em 09/12 |
 | T-0073 | Tela `Diretoria › Orçamento 2027` (`/orcamento-2027`, restrita a `admin`) na BAP Central Web (`0.27.0`), 19 contas APR + 4 rubricas Trade/Marketing, 4 KPIs sobre receita líquida, 5 macroblocos, travas JSON `0600` e rodapé `.bc3-rodape` (`RN-DIR-001`) | concluida (#331 `fc30930` `modulo-web`, web `0.27.0`, 4/4 pareceres `LIBERADO` em `1366/1920/390 px`, CI `conferir: SUCCESS`) | modulo-web + revisor-codigo + corretor-redundancias + designer-ux + design-de-marca + gerente-projetos | — | — | concluída em 09/12 |
+| T-0075 | Integridade dos cadastros, listas e edição em janela | concluída no código | modulo-metas, modulo-farois, modulo-web, testes | #337 a #340 | — | PC na rotina diária |
 
 **Previsões:** atualizadas diretamente pelo `gerente-projetos` ao Alexandre (papel `po` encerrado em 06/12/2026, PR `#325`).
 
-**Reservas:** a próxima tarefa livre é a T-0074 (T-0070 usada em branches operacionais do Codex #283–#285; T-0071 em #308/#309; T-0072 em #330/#332; T-0073 em #331). A próxima ADR livre é a 0008 (0004 = T-0045, 0005 = config pela web, 0006 = T-0069, 0007 = envio de e-mail por provedor externo `#318`). O próximo RD livre é o RD-0335 (RD-0324 a RD-0334 da T-0064/T-0069).
+**Reservas:** a próxima tarefa livre é a T-0076 (T-0075 usada em #337 a #340, T-0074 em #336, T-0070 usada em branches operacionais do Codex #283–#285; T-0071 em #308/#309; T-0072 em #330/#332; T-0073 em #331). A próxima ADR livre é a 0008 (0004 = T-0045, 0005 = config pela web, 0006 = T-0069, 0007 = envio de e-mail por provedor externo `#318`). O próximo RD livre é o RD-0335 (RD-0324 a RD-0334 da T-0064/T-0069).
 
 **Legenda de status:** aberta · em_andamento · em_teste · em_revisao · aguardando_alexandre · concluida · cancelada · bloqueada.
