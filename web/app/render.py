@@ -474,6 +474,9 @@ def trilha_da_pagina(nav: list[dict], caminho: str, rid: str | None = None, titu
         trilha.append({"rotulo": GRUPO_PAINEL, "href": "/painel"})
         trilha.append({"rotulo": "Orçamento 2027", "href": ""})
         return trilha
+    if caminho == "/cadastros-analista":
+        trilha.append({"rotulo": "Cadastros do Analista", "href": ""})
+        return trilha
     if caminho == "/usuarios":
         g = _grupo_por_href("/usuarios")
         href_g = _href_grupo(g, evitar="/usuarios")
@@ -506,7 +509,8 @@ def trilha_da_pagina(nav: list[dict], caminho: str, rid: str | None = None, titu
         nome_f = nome_curto(rid)
         url_f = f"/farol/{rid}"
         g = _grupo_por_href(url_f) or _grupo_por_nome(nome_f)
-        href_g = _href_grupo(g)
+        # Volte ao grupo aberto no menu, sem trocar de relatório.
+        href_g = url_f + "#menu-" + str(nav.index(g)) if g else ""
         if g and href_g:
             trilha.append({"rotulo": g["nome"], "href": href_g})
         if caminho == url_f:

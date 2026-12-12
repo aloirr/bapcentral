@@ -7,17 +7,16 @@
   {"rot": "Seções disponíveis", "valor": (d.disponiveis ~ " de " ~ d.total_secoes)}], trilha=trilha) }}{% endblock %}
 {% block corpo %}
 {# T-0041 (§10.17): Cadastros do Analista em leitura (6 abas sanitizadas sem PII). Regra 12: MENOS É MAIS e rodapé fixo. #}
-<p class="aviso info" role="status">Modo somente leitura (T-0041). A edição pela web destes arquivos de configuração (T-0042) aguarda autorização explícita por arquivo (Regra 7 / RN-GER-016).</p>
+<p class="aviso info" role="status">Para alterar os dados, use o BAP Analista no computador.</p>
 
-<nav class="abas" aria-label="Cadastros do Analista">
+<nav class="bc3-abas secoes" aria-label="Cadastros do Analista">
   {% for a in d.abas %}
-  <a href="/cadastros-analista?secao={{ a.secao }}" class="{{ 'ativa' if a.ativa }}">{{ a.rotulo }}</a>
+  <a href="/cadastros-analista?secao={{ a.secao }}" class="{{ 'on' if a.ativa }}">{{ a.rotulo }}</a>
   {% endfor %}
 </nav>
 
 <section class="vz-cx" aria-label="Cadastro {{ d.atual.rotulo }}">
-  <h2>{{ d.atual.rotulo }}</h2>
-  <p class="vz-nota">{{ d.atual.descricao }}{% if d.atual.arquivo %} · Fonte: <code>{{ d.atual.arquivo }}</code>{% endif %}{% if d.atual.resumo %} · {{ d.atual.resumo }}{% endif %}</p>
+  <p class="vz-nota">{{ d.atual.descricao }}{% if d.atual.resumo %} · {{ d.atual.resumo }}{% endif %}</p>
   {% if not d.atual.disponivel %}
   <p class="aviso atencao">Esta seção ainda não chegou no último pacote do robô do PC.</p>
   {% elif d.atual.linhas %}

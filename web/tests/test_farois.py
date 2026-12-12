@@ -115,7 +115,7 @@ def test_menu_4_itens_e_indisponivel(admin):
     h = admin.get("/painel").text                                       # T-0034: o menu é a barra lateral
     for n in ("Pedidos", "Visita", "Entregas", "Inadimplência"):
         assert n in h
-    assert 'href="/farol/pl_inadimplencia"' in h and 'href="/farol/pv_pedidos"' not in h
+    assert 'href="/farol/pl_inadimplencia?aba=lista"' in h and 'href="/farol/pv_pedidos?aba=lista"' not in h
     assert 'class="indisp"' in h and "Sem dados hoje" in h and "ainda não disponível" not in h.lower()
     r = admin.get("/farol/pv_pedidos")
     assert r.status_code == 200 and "Este farol não veio no último pacote do PC." in r.text
@@ -169,7 +169,7 @@ def test_menu_com_os_4_farois_disponiveis(admin):
     assert postar(admin, p).status_code == 200
     h = admin.get("/").text
     for rid in ("pv_pedidos", "vc_visitas", "pl_entregas", "pl_inadimplencia"):
-        assert f'href="/farol/{rid}"' in h
+        assert f'href="/farol/{rid}?aba=lista"' in h
 
 
 def test_tabela_recusa_coluna_de_cliente_cnpj_telefone(cli):

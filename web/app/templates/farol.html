@@ -6,6 +6,16 @@
 {% block corpo %}
 {# T-0033 / T-0068: visual BC3 + padrão ERP/FDV (trilha na faixa, busca/filtros no topo, botões juntos na barra fixa do rodapé) #}
 {% include "_bc3_cab.html" %}
+<dialog class="editor" aria-labelledby="editor-titulo">
+  <header class="bc3-modal-cab">
+    <h2 id="editor-titulo"></h2>
+    <button type="button" class="bc3-modal-fechar" data-fechar aria-label="Fechar">×</button>
+  </header>
+  <div class="editor-corpo"></div>
+  <footer class="bc3-modal-rodape"></footer>
+</dialog>
+<script src="/static/campanhas.js" defer></script>
+<script src="/static/editor.js" defer></script>
 {% if barra_meta is defined and barra_meta %}{{ aviso_envio(envio_pendente) }}{% endif %}
 {% if not tela and not tabela and fila is not defined %}
 {% if gerado_em %}<p class="aviso atencao">Este farol não veio no último pacote do PC.</p>{% endif %}

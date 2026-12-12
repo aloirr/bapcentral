@@ -1,5 +1,50 @@
 /* T-0073 — Filtros interativos da matriz contábil e cópia da pauta para a APR. */
 (function () {
+  // A lista usa os próprios rótulos e valores do formulário. Sem suporte a
+  // dialog o formulário original continua disponível com o mesmo POST e CSRF.
+  function montarTravas(form, janela) {
+    if (!form || !janela || !janela.showModal) return;
+    const lista = document.createElement("dl");
+    lista.className = "orc-lista";
+    form.querySelectorAll("label").forEach(label => {
+      const campo = label.querySelector("input");
+      const nome = document.createElement("dt");
+      const valor = document.createElement("dd");
+      nome.textContent = label.querySelector("span").textContent;
+      if (campo.type === "checkbox") valor.textContent = campo.checked ? "Sim" : "Não";
+      else if (campo.type === "number" && campo.value) valor.textContent = campo.valueAsNumber.toLocaleString("pt-BR");
+      else valor.textContent = campo.value || (campo.required ? "—" : campo.type === "number" ? "Automático" : "—");
+      lista.append(nome, valor);
+    });
+    const barra = form.querySelector(".orc-bloco-rodape");
+    const abrir = barra.querySelector("button");
+    abrir.type = "button";
+    abrir.textContent = "Editar travas";
+    abrir.setAttribute("aria-haspopup", "dialog");
+    form.before(lista, barra);
+    janela.querySelector(".editor-corpo").append(form);
+    abrir.addEventListener("click", () => {
+      document.body.classList.add("bc3-modal-aberto");
+      janela.showModal();
+      form.elements.headcount_equipe.focus();
+    });
+    function descartar() {
+      return Array.from(form.querySelectorAll('input:not([type=hidden])')).every(campo => campo.type === "checkbox"
+        ? campo.checked === campo.defaultChecked : campo.value === campo.defaultValue) ||
+        confirm("Descartar as alterações?");
+    }
+    janela.querySelectorAll("[data-fechar]").forEach(botao => {
+      botao.addEventListener("click", () => { if (descartar()) janela.close(); });
+    });
+    janela.addEventListener("cancel", e => { if (!descartar()) e.preventDefault(); });
+    janela.addEventListener("close", () => {
+      document.body.classList.remove("bc3-modal-aberto");
+      form.reset();
+      abrir.focus();
+    });
+  }
+  montarTravas(document.getElementById("f-orc-travas"), document.getElementById("orc-editor"));
+
   var tabela = document.getElementById("orc-tabela");
   if (!tabela) return;
 

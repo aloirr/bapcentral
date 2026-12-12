@@ -166,7 +166,7 @@
           <label>Usuário <input type="text" value="{{ x.login }}" readonly></label>
           <label>Perfil <input type="text" value="{{ rot_perfil.get(x.perfil, x.perfil) }}" readonly></label>
           <label>Situação <input type="text" value="{{ 'Desativado' if not x.ativo else ('Troca de senha pendente' if x.trocar_senha else 'Ativo') }}" readonly></label>
-          <label>Nova senha (opcional) <input name="senha" type="password" placeholder="Manter senha atual" aria-label="Nova senha de {{ x.login }}" autocomplete="new-password" required></label>
+          <label>Nova senha <input name="senha" type="password" aria-label="Nova senha de {{ x.login }}" autocomplete="new-password" required></label>
         </form>
       </div>
       <div class="bc3-modal-painel" data-u-painel="farois"{{ '' if x.aberto else ' hidden' }}>
@@ -179,8 +179,8 @@
       </div>
     </div>
     <div class="bc3-modal-rodape">
-      <button type="submit" form="u-form-senha-{{ idx }}" class="bc3-bt bt-principal" data-u-submit="dados"{{ ' hidden' if x.aberto else '' }}>Salvar senha</button>
-      <button type="submit" form="u-form-acesso-{{ idx }}" class="bc3-bt bt-principal" data-u-submit="farois"{{ '' if x.aberto else ' hidden' }}>Salvar alterações</button>
+      <button type="submit" form="u-form-senha-{{ idx }}" class="bc3-bt bt-principal" data-u-submit="dados"{{ ' hidden disabled' if x.aberto else '' }}>Salvar senha</button>
+      <button type="submit" form="u-form-acesso-{{ idx }}" class="bc3-bt bt-principal" data-u-submit="farois"{{ '' if x.aberto else ' hidden disabled' }}>Salvar alterações</button>
       <button type="button" class="bc3-bt bt-neutro" data-u-fechar>Cancelar</button>
       {% if x.ativo %}
       <details class="u-det u-perigo" data-u-conf-desativar>

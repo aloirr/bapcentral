@@ -22,8 +22,8 @@
       {% for i in g.itens %}<a href="{{ i.href }}" class="bc3-inicio-link{{ ' on' if i.ativo }}"{{ ' aria-current="page"'|safe if i.ativo }}>Início · {{ i.nome }}</a>{% endfor %}
     </div>
     {% else %}
-    <div class="bc3-grupo"><small>{{ g.nome }}</small>
-      {% for i in g.itens %}{% if i.href %}<a href="{{ i.href }}" class="{{ 'on' if i.ativo }}"{{ ' aria-current="page"'|safe if i.ativo }}>{{ i.nome }}</a>{% else %}<span class="indisp{{ ' on' if i.ativo }}"{{ ' aria-current="page"'|safe if i.ativo }}>{{ i.nome }}<small>Sem dados hoje</small></span>{% endif %}{% endfor %}
+    <div class="bc3-grupo" id="menu-{{ loop.index0 }}" tabindex="-1"><small>{{ g.nome }}</small>
+      {% for i in g.itens %}{% if i.href %}<a href="{{ i.href }}{{ '?aba=lista' if i.href.startswith('/farol/') }}" class="{{ 'on' if i.ativo }}"{{ ' aria-current="page"'|safe if i.ativo }}>{{ i.nome }}</a>{% else %}<span class="indisp{{ ' on' if i.ativo }}"{{ ' aria-current="page"'|safe if i.ativo }}>{{ i.nome }}<small>Sem dados hoje</small></span>{% endif %}{% endfor %}
     </div>
     {% endif %}
     {% endfor %}
