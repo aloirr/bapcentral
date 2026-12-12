@@ -85,7 +85,8 @@ PAINEIS = [
 ]
 
 
-ACOES = {"nome": "AÇÕES", "largura": 88, "larg_fixa": 88}
+ACOES = {"nome": "AÇÕES", "largura": 172, "larg_fixa": 172}
+ACOES_LINHA = "Editar      Ações ▾"
 
 
 def _botao(pai, texto, comando, *, principal=False, direita=False):
@@ -114,6 +115,7 @@ class _Editor(tk.Toplevel):
         barra.pack(side="bottom", fill="x", ipady=4)
         self.gravar = _botao(barra, acao, lambda: self._aplicar(salvar), principal=True)
         _botao(barra, "Cancelar", self.fechar)
+        self.ao_excluir = excluir
         self.excluir = None
         if excluir:
             self.excluir = _botao(barra, "Excluir", lambda: self._aplicar(excluir),
@@ -170,6 +172,25 @@ class _Editor(tk.Toplevel):
             if escolher():
                 self.abrir()
 
+        def apagar():
+            if escolher():
+                self.ao_excluir()
+
+        menu = tk.Menu(tabela.tv, tearoff=False, background=bv.CARTAO,
+                       activebackground=bv.VERDE_ESCURO, activeforeground=bv.CARTAO,
+                       font=bv.fonte(11))
+        menu.add_command(label="Excluir", command=apagar)
+
+        def acoes(_evento=None):
+            tv = tabela.tv
+            if not tv.selection():
+                return
+            caixa = tv.bbox(tv.selection()[0], "#" + str(len(tabela.colunas)))
+            if caixa:
+                x, y, largura, altura = caixa
+                menu.tk_popup(tv.winfo_rootx() + x + largura // 2,
+                              tv.winfo_rooty() + y + altura)
+
         def clicou(evento):
             tv = tabela.tv
             if tv.identify_column(evento.x) != "#" + str(len(tabela.colunas)):
@@ -177,11 +198,17 @@ class _Editor(tk.Toplevel):
             item = tv.identify_row(evento.y)
             if item and tv.identify_region(evento.x, evento.y) == "cell":
                 tv.selection_set(item)
-                editar()
+                tv.focus(item)
+                caixa = tv.bbox(item, "#" + str(len(tabela.colunas)))
+                if caixa and evento.x >= caixa[0] + caixa[2] // 2:
+                    acoes()
+                else:
+                    editar()
 
         _botao(barra, rotulo, incluir, principal=True)
         tabela.tv.bind("<ButtonRelease-1>", clicou, add="+")
         tabela.tv.bind("<Return>", editar)
+        tabela.tv.bind("<Shift-F10>", acoes)
         tabela.ao_duplo_clique = lambda _linha: editar()
         return barra
 
@@ -659,7 +686,7 @@ class Analista(tk.Tk):
 
     def _ex_pintar(self):
         self.ex_tab.mostrar([[i["nome"], i.get("categoria", ""),
-                              i.get("filial", ""), int(i.get("qtd") or 0), "Editar"]
+                              i.get("filial", ""), int(i.get("qtd") or 0), ACOES_LINHA]
                              for i in self.ex_itens],
                             total=["TOTAL", "", "", sum(
                                 int(i.get("qtd") or 0) for i in self.ex_itens)]
@@ -957,7 +984,7 @@ class Analista(tk.Tk):
     def _ddr_pintar(self):
         for nome, ui in self.ddr_ui.items():
             campos = self.DDR_ABAS[nome][1]
-            ls = [[(x[i_] if i_ < len(x) else "") for i_, *_r in campos] + ["Editar"]
+            ls = [[(x[i_] if i_ < len(x) else "") for i_, *_r in campos] + [ACOES_LINHA]
                   for x in self.ddr[nome]]
             ui["tab"].mostrar(ls, [""] * len(ls))
             ui["linhas"] = ls
@@ -1280,7 +1307,7 @@ class Analista(tk.Tk):
                               if t.get("pct_frete") not in (None, "")
                               else "padrão",
                               tr.texto_minimo(t, self._tr_pct_padrao_num()),
-                              self._tr_onde(t), "Editar"] for t in ts])
+                              self._tr_onde(t), ACOES_LINHA] for t in ts])
 
     def _tr_escolheu(self, _e=None):
         sel = self.tr_tab.tv.selection()
