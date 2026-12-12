@@ -29,7 +29,7 @@
       form.elements.headcount_equipe.focus();
     });
     function descartar() {
-      return Array.from(form.elements).every(campo => campo.type === "checkbox"
+      return Array.from(form.querySelectorAll('input:not([type=hidden])')).every(campo => campo.type === "checkbox"
         ? campo.checked === campo.defaultChecked : campo.value === campo.defaultValue) ||
         confirm("Descartar as alterações?");
     }
