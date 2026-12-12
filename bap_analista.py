@@ -780,7 +780,7 @@ class Analista(tk.Tk):
         tk.Label(topo, text="% do frete padrão", background=bv.FUNDO,
                  foreground=bv.SUAVE, font=bv.fonte(9)).pack(side="left")
         self.tr_pct_padrao = tk.StringVar(
-            value=bv.br(self.tr_dados.get("pct_padrao"), 1))
+            value=str(self.tr_dados.get("pct_padrao", tr.PCT_PADRAO)).replace(".", ","))
         tk.Label(topo, textvariable=self.tr_pct_padrao, background=bv.FUNDO,
                  foreground=bv.TEXTO, font=bv.fonte(10, "bold")).pack(side="left", padx=6)
         frete = _Editor(self, "Frete padrão", self._tr_salvar_padrao)
@@ -1547,8 +1547,8 @@ class Analista(tk.Tk):
         ts = [x for x in self.tr_dados["transportadoras"]
               if x["nome"] != self.tr_atual]
         ts.append(t)
-        dados = dict(self.tr_dados, transportadoras=ts,
-                     pct_padrao=tr.PCT_PADRAO if padrao is None else padrao)
+        # O percentual global só muda pelo editor de frete padrão.
+        dados = dict(self.tr_dados, transportadoras=ts)
         try:
             tr.salvar(dados, AQUI)
         except (OSError, ValueError) as erro:
@@ -1579,8 +1579,8 @@ class Analista(tk.Tk):
             messagebox.showerror("Transportadoras", str(erro), parent=self)
             return
         self.tr_dados = dados
-        self.status.configure(text=f"% do frete padrão: {bv.br(padrao, 1)}%")
-        self.tr_pct_padrao.set(bv.br(padrao, 1))
+        self.tr_pct_padrao.set(str(padrao).replace(".", ","))
+        self.status.configure(text=f"% do frete padrão: {self.tr_pct_padrao.get()}%")
         self._tr_repintar_pct()
         self._tr_pintar_lista()
         return True
