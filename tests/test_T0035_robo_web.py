@@ -180,8 +180,9 @@ def _agora(horas=0.0):
     return (datetime.now(MANAUS) - timedelta(hours=horas)).replace(microsecond=0).isoformat()
 
 
+# A faixa admite title no cartão e no rótulo e classe de largura no valor.
 RE_CART = [re.compile(p, re.S) for p in (
-    r'class="bc3-k[^"]*"><small>(.*?)</small><b>(.*?)</b>', r'class="kpi-valor">(.*?)</div>',
+    r'class="bc3-k(?: [^"]*)?"[^>]*><small\b[^>]*>(.*?)</small><b\b[^>]*>(.*?)</b>', r'class="kpi-valor">(.*?)</div>',
     r'class="pl-v">(.*?)(?:<small>|</div>)', r'class="rc-valor">(.*?)</div>')]
 
 
