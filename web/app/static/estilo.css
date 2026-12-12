@@ -374,7 +374,7 @@ body.bc3{margin:0;background:var(--fundo);color:var(--texto);font-family:var(--f
 /* marca: o logo inteiro (290x399) numa placa preto BAP, 56 px de altura no PC e 48 px no celular (manual da marca §3) */
 .bc3-marca{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;line-height:1.15;color:var(--branco);background:var(--preto-bap);border-radius:10px;padding:8px 10px;text-decoration:none;margin:0 0 14px}
 .bc3-marca i{width:41px;height:56px;flex:none;background:url(/static/logo_bap.png) center/contain no-repeat}
-.bc3-marca small{display:block;font-size:10.5px;font-weight:600;color:var(--branco);letter-spacing:.04em}
+.bc3-marca small{display:block;font-size:11px;font-weight:600;color:var(--branco);letter-spacing:.04em}
 .bc3-grupo{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
 .bc3-grupo small{font-size:11px;color:var(--suave);text-transform:uppercase;letter-spacing:.07em;margin:8px 10px 2px}
 .bc3-grupo a,.bc3-grupo .indisp{padding:7px 10px;border-radius:7px;color:var(--c-33403a);text-decoration:none;font-size:13.5px}
@@ -1112,6 +1112,10 @@ body.bc3-modal-aberto{overflow:hidden}
 .orc-b-plano.estourado{background:var(--alerta)}
 
 .orc-form{display:flex;flex-direction:column;gap:12px;flex:1 1 auto}
+.orc-lista{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin:0;align-content:space-evenly;flex:1;gap:12px}
+.orc-lista dt{color:var(--suave)}
+.orc-lista dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#orc-editor .orc-campo input,#orc-editor .orc-check{min-height:var(--alvo)}
 .orc-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;align-content:start}
 .orc-campo{display:flex;flex-direction:column;gap:4px;min-width:0}
 .orc-campo span{font-size:12px;font-weight:600;color:var(--suave)}
@@ -1147,7 +1151,42 @@ body.bc3-modal-aberto{overflow:hidden}
 @media(max-width:1024px){
   .orc-col-7,.orc-col-5{grid-column:1/-1}
 }
+/* T-0075 · edição sobre a própria consulta, com rolagem só no corpo. */
+[data-u-submit][hidden]{display:none}
+#f-parametros label[hidden]{display:none}
+.bc3-col-acoes .bc3-menu-acoes>summary,.bc3-col-acoes .bt-ed,.bc3-bt-editar,
+.bc3-abas.secoes a,.editor :is(input,select,button),.editor .ed-cancelar{min-height:var(--alvo)}
+.bc3-abas.secoes{flex-wrap:wrap;margin-bottom:12px;background:var(--cartao);border-radius:10px}
+.bc3-abas.secoes a{white-space:normal}
+.editor{color:var(--texto);border:0;border-radius:12px;background:var(--cartao);padding:0;
+  width:min(860px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 32px);overflow:hidden}
+.editor[open]{display:flex;flex-direction:column}
+.editor::backdrop{background:var(--c-00000059)}
+.editor .bc3-modal-cab{flex:none}
+.editor-corpo{padding:16px;overflow:auto;overscroll-behavior:contain}
+.editor .ed-form{margin:0;padding:0;max-width:none}
+@media(min-width:701px){
+  .editor .ed-form:not(.ed-fretes) .ed-campos{display:flex;align-items:flex-start;flex-wrap:wrap;gap:0 12px}
+  .editor .ed-form:not(.ed-fretes) .ed-campo{flex:1 1 190px;min-width:0}
+  .editor .ed-form:not(.ed-fretes) :is(.ed-aviso-pessoal,.ed-longo){flex-basis:100%}
+  .editor .ed-campo :is(input,select,textarea){max-width:none}
+}
+.editor .ed-cancelar{display:flex;align-items:center;color:var(--texto);text-decoration:none}
+.editor .ed-ver{margin-left:auto;display:inline-flex;align-items:center;min-height:var(--alvo);padding:0 12px;color:var(--verde-escuro);font-weight:600;text-decoration:none}
+.editor .ed-ver:hover{text-decoration:underline}
+.editor[aria-busy] :is(a,button){opacity:.7;pointer-events:none}
+.campos-param{display:flex;flex-wrap:wrap;gap:12px;
+  margin:8px 0;padding:12px;border:1px solid var(--borda);border-radius:8px;min-width:0}
+.campos-param label{flex:1 1 180px;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;margin:0;min-width:0}
+.campos-param input{width:100%;min-width:0}
+.campos-param button{align-self:end;margin-left:auto;color:var(--erro);background:var(--cartao)}
+
 @media(max-width:700px){
+  .editor{margin:0;border-radius:0;width:100%;height:100dvh;max-height:100dvh}
+  .editor-corpo{flex:1;min-height:0;padding:12px}
+  .bc3-abas.secoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--c-eef1ee)}
+  .bc3-abas.secoes a{height:auto}
+
   .tab-dados td.data,.tab-dados th.data,.bc3-data{white-space:nowrap!important;overflow:visible!important;text-overflow:clip!important;font-variant-numeric:tabular-nums}
   .u-filtros{padding:10px 12px;gap:8px}
   .u-f-item{flex:1 1 calc(50% - 8px);flex-direction:column;align-items:stretch;gap:4px}
@@ -1190,4 +1229,3 @@ body.bc3-modal-aberto{overflow:hidden}
   .kpis>.kpi.kpi-est{flex:1 1 100%}
   .tab-dados td.data,.bc3-data{white-space:nowrap!important;overflow:visible!important;text-overflow:clip!important}
 }
-

@@ -162,6 +162,8 @@ def test_T0073_rota_restrita_a_admin_e_menu_diretoria(admin):
     assert "Aplicar realocação recomendada" in html
     assert "Original APR (sem ajuste)" in html
     assert "Simular 20p + 16 carros" in html
+    assert 'id="orc-editor" aria-labelledby="orc-editor-titulo"' in html
+    assert 'form="f-orc-travas"' in html and 'id="f-orc-travas"' in html
     assert "Exportar CSV" in html
     assert "Copiar pauta p/ APR" in html
     assert "TRADE PDV E EXPOSITORES BAP AUTOPARTS" in html
@@ -331,4 +333,4 @@ def test_T0073_css_js_csv_e_versao():
     # Soma exata das 19 contas oficiais da APR (diferença de R$ 1 por arredondamento de centavos na planilha APR)
     assert sum(c.orcado_2026 for c in orcamento_2027.CONTAS_APR) == 4_697_862
     assert abs(sum(c.orcado_2026 for c in orcamento_2027.CONTAS_APR) - orcamento_2027.ORCADO_2026_REF_APR) == 1
-    assert VERSAO == "0.27.0"
+    assert VERSAO == "0.28.0"

@@ -673,6 +673,11 @@ def criar_app() -> FastAPI:
         perfil = u["perfil"]
         rel = rel_do(rid)
         abas_rid = tabelas.abas_do_farol(rid, rel)
+        if aba == "lista":
+            # O menu privilegia a primeira tabela disponível para este perfil.
+            disponiveis = {t["titulo"] for t in (rel or {}).get("tabelas") or []}
+            aba = next((c for c, titulo in abas_rid if titulo in disponiveis
+                        and tabelas.ve_aba(rid, c, perfil)), "resumo")
         if aba in [c for c, _ in abas_rid] and not tabelas.ve_aba(rid, aba, perfil):
             raise PermissionError                       # aba fora do perfil = 403 (diretor só vê o Resumo)
         if aba not in [c for c, _ in abas_rid]:
@@ -1171,8 +1176,9 @@ def criar_app() -> FastAPI:
         g = tabelas.GRADE.get((rid, titulo)) if rid in RESUMO_PELA_GRADE else None
         nomes = [str(c["nome"]).upper() for c in cols]
         if not g:
-            return [render.fmt_celula(linha[i], c["tipo"]) for i, c in enumerate(cols)
-                    if not c.get("oculta") and linha[i] not in (None, "")][:6]
+            valores = [render.fmt_celula(linha[i], c["tipo"]) for i, c in enumerate(cols)
+                       if not c.get("oculta") and linha[i] not in (None, "")][:6]
+            return list(dict.fromkeys(valores))
         saida = []
         for n, rot in ((g["chave"], True), (g["cel"][1], False), ("UF", False)):
             if n in nomes and not (n == "UF" and g["cel"][1] == "UF"):
@@ -1565,6 +1571,11 @@ def criar_app() -> FastAPI:
         perfil = u["perfil"]
         if rid in tabelas.RIDS:
             return farol_abas(request, u, rid, aba, uf, linhas=linhas)
+        if aba == "lista" and rid == cobranca.RID and perfil in cobranca.VE_TABELAS:
+            rel_menu = rel_do(rid) or {}
+            disponiveis = {t["titulo"] for t in rel_menu.get("tabelas") or []}
+            aba = next((c for c, t in cobranca.ABA_TABELA.items()
+                        if t in disponiveis and "cobranca" in rel_menu), "resumo")
         chaves = [c for c, _ in cobranca.ABAS]
         if aba in chaves[1:]:                           # aba de tabela ou de fila: 403 fora do perfil
             if (rid != cobranca.RID or (aba in cobranca.ABA_TABELA and perfil not in cobranca.VE_TABELAS)

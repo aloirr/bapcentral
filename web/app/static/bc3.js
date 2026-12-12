@@ -13,8 +13,25 @@
     if (bt) bt.setAttribute("aria-expanded", abrir ? "true" : "false");
   }
   if (bt && lado) {
+    function abrirGrupo(hash) {
+      if (!/^#menu-\d+$/.test(hash)) return;
+      const grupo = document.getElementById(hash.slice(1));
+      if (!grupo) return;
+      if (getComputedStyle(bt).display !== "none") menu(true);
+      grupo.focus();
+      grupo.scrollIntoView({ block: "nearest" });
+      return true;
+    }
+    window.addEventListener("hashchange", () => abrirGrupo(location.hash));
+    abrirGrupo(location.hash);
     bt.addEventListener("click", function (e) { e.stopPropagation(); menu(!corpo.classList.contains("bc3-menu-aberto")); });
     document.addEventListener("click", function (e) {
+      const link = e.target.closest("a[href*='#menu-']");
+      if (link && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey &&
+          link.origin === location.origin && link.pathname === location.pathname && abrirGrupo(link.hash)) {
+        e.preventDefault();
+        return;
+      }
       if (corpo.classList.contains("bc3-menu-aberto") && !lado.contains(e.target)) menu(false);
     });
     document.addEventListener("keydown", function (e) { if (e.key === "Escape") menu(false); });

@@ -8,6 +8,7 @@
 {% block corpo %}
 {# T-0025 Lote B (contrato §10.9.5, ADR 0005): edição de champions_config.json por seção (só admin, gravada pelo robô).
    Regra 12 (MENOS É MAIS e botões sempre embaixo e juntos): abas no topo, formulário preenchendo a largura e barra fixa no rodapé. #}
+<div data-editor="Parâmetros das campanhas">
 {% if msg %}<p class="ok" role="status">{{ msg }}</p>{% endif %}
 {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
 {% if sit_secao and sit_secao.status == "pendente" %}
@@ -16,15 +17,16 @@
 <p class="erro" role="alert">O PC recusou a última alteração desta seção{% if sit_secao.motivo %}: {{ sit_secao.motivo }}{% endif %}</p>
 {% endif %}
 
-<nav class="abas" aria-label="Seções dos parâmetros">
+<nav class="bc3-abas secoes" aria-label="Seções dos parâmetros">
   {% for s in p.secoes %}
-  <a href="/farol/vc_champions/parametros?secao={{ s.secao }}" class="{{ 'ativa' if s.secao == secao.secao }}">{{ s.rotulo }}</a>
+  <a href="/farol/vc_champions/parametros?secao={{ s.secao }}" class="{{ 'on' if s.secao == secao.secao }}">{{ s.rotulo }}</a>
   {% endfor %}
 </nav>
 
 <section class="vz-cx">
-  <h2>{{ secao.rotulo }}</h2>
-  <p class="vz-nota">Edite a seção abaixo em JSON válido. Ao salvar, apenas a seção <strong>{{ secao.rotulo }}</strong> será gravada no <code>champions_config.json</code> pelo robô (com cópia de segurança antes). Limite: 32 KB por seção, textos até 80 caracteres, sem CPF, CNPJ, telefone ou e-mail.</p>
+  {% if secao.secao != "pontos" %}
+  <p class="vz-nota">Textos de até 80 caracteres, sem CPF, CNPJ, telefone ou e-mail.</p>
+  {% endif %}
   {% if secao.opcoes %}
   <details class="vz-cx">
     <summary>Listas de apoio do mês (jogadores, supervisores, semanas)</summary>
@@ -37,7 +39,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="secao" value="{{ secao.secao }}">
     <input type="hidden" name="sha" value="{{ secao.sha }}">
-    <label for="valor_json"><strong>Conteúdo da seção ({{ secao.secao }})</strong></label>
+    <label for="valor_json">Valores</label>
     <textarea id="valor_json" name="valor_json" rows="16" style="width:100%;font-family:monospace" required>{{ valor_json }}</textarea>
   </form>
 </section>
@@ -46,4 +48,6 @@
   <button type="submit" form="f-parametros" class="bc3-bt bc3-bt-verde">Salvar seção</button>
   <a class="bc3-bt" href="/farol/vc_champions">Voltar às Campanhas</a>
 </div>
+</div>
+<script src="/static/campanhas.js" defer></script>
 {% endblock %}

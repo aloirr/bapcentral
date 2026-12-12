@@ -50,6 +50,17 @@
       <span class="orc-meta">Salvo {{ d.travas.atualizado_em }}</span>
       {% endif %}
     </div>
+    <dialog class="editor" id="orc-editor" aria-labelledby="orc-editor-titulo">
+      <header class="bc3-modal-cab">
+        <h2 id="orc-editor-titulo">Travas de execução</h2>
+        <button type="button" class="bc3-modal-fechar" data-fechar aria-label="Fechar">×</button>
+      </header>
+      <div class="editor-corpo"></div>
+      <footer class="bc3-modal-rodape">
+        <button type="submit" form="f-orc-travas" class="bc3-bt bc3-bt-verde">Salvar travas</button>
+        <button type="button" class="bc3-bt" data-fechar>Cancelar</button>
+      </footer>
+    </dialog>
     <form id="f-orc-travas" method="post" action="/orcamento-2027/salvar" class="orc-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="acao" value="salvar_travas">

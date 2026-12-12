@@ -61,9 +61,16 @@
       paineis[j].hidden = paineis[j].getAttribute("data-u-painel") !== aba;
     }
     for (var k = 0; k < submits.length; k++) {
-      submits[k].hidden = submits[k].getAttribute("data-u-submit") !== aba;
+      submits[k].disabled = submits[k].hidden = submits[k].getAttribute("data-u-submit") !== aba;
     }
   }
+
+  // Mesmo um envio implícito pelo teclado deve respeitar a aba ativa.
+  document.addEventListener("submit", function (e) {
+    if (e.target.closest("[data-u-painel][hidden], [data-u-modal][hidden]")) {
+      e.preventDefault();
+    }
+  });
 
   function fecharMenus() {
     document.querySelectorAll("details[data-acoes-menu][open]").forEach(function (d) { d.open = false; });
@@ -72,6 +79,8 @@
   function fecharModais() {
     document.querySelectorAll(".bc3-modal:not([hidden])").forEach(function (m) {
       m.hidden = true;
+      m.querySelectorAll("form").forEach(function (f) { f.reset(); });
+      if (m.id === "u-modal-novo") aplicarPerfil();
       var conf = m.querySelector("[data-u-conf-desativar]");
       if (conf) conf.open = false;
     });
