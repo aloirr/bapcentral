@@ -1,5 +1,7 @@
 # Estado para continuar no Codex (gerente de projetos)
 
+**13/12/2026 (06h49 Manaus) · Auditoria 12/12/2026 P1 no `main` (`ec5931c`):** concluídos por squash com CI `conferir: SUCCESS` os PRs `#343` (`d59953d`, `testes`) e `#342` (`ec5931c`, `modulo-web`, achados `1B-01`, `1B-02` e `1B-03`).
+
 **12/12/2026 · Rodada T-0075.** [Registro da entrega](2026-12-12.md) e [critérios de aceite](../../.coord/tarefas/T-0075.md). Alexandre confirmou a aprovação da Web 0.28.0 e do ciclo diário do PC. Nas próximas aprovações, apresentar as capturas visíveis na conversa, sem depender de links.
 
 ## Histórico até 09/12/2026
