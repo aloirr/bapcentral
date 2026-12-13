@@ -17,3 +17,13 @@ A relação de confiança exige o ID do repositório, o assunto da main, a audi�
 - Para revogar novas sessões, retirar a confiança ou excluir somente a pilha de identidade. Conferir sessões em curso e firewall separadamente.
 
 Os testes não publicam os serviços, não modificam registros de DNS e não interrompem o Render.
+
+## Migração do BAP para a VM dedicada
+
+O modo padrão continua sendo o diagnóstico. Os demais modos exigem SSH, a main oficial, o titular e uma execução manual nova. Abrir uma janela de manutenção e conferir as revisões do Render antes de mudar o tráfego. Os arquivos de dados viajam diretamente da origem para a VM.
+
+1. Em `preparar`, a VM instala o código fixado, prepara HTTPS em manutenção, gera as chaves e informa só as públicas. Cadastrar a chave de transferência no Render apenas durante o corte.
+2. Em `configurar`, entregar somente o envelope age cifrado para a VM e codificado em Base64. Jamais colocar credenciais em claro nos inputs ou no repositório. Gerar fora do Actions com as configurações mínimas, os três identificadores de origem e o horário em segundos. O pacote expira para importação em 30 minutos. O fluxo confere acesso de leitura aos discos.
+3. Antes de `copiar`, interromper alterações nos três serviços antigos e aguardar o término da tarefa de visitas. Confirmar a pausa do agendamento antigo. Em copiar, ativar e visitas enviar recibo cifrado com o mesmo identificador de corte, operação e confirmação explícita do responsável sobre as três manutenções, a pausa e o fim da execução anterior. Validade de dez minutos. A VM confere os arquivos com a origem e guarda cópia separada, privativa de root. Não substituir destinos ocupados. Em caso de falha antes da ativação, manter a VM fechada e reabrir a origem.
+4. O modo `ativar` exige cópia recente e conferida. Conferir os dois sites públicos e atualizar os clientes que usam os endereços antigos. Usar `visitas` apenas se não houver outro agendamento ativo. Em `encerrar`, remover também a chave pública temporária do Render. Manter os discos originais preservados.
+5. Em `recuar`, a VM interrompe os serviços e volta a sinalizar manutenção. Se já recebeu escritas, reconciliá-las antes de retornar o tráfego ao Render. Nenhuma operação apaga os discos de origem. Em perda do executor, conferir imediatamente a regra SSH no Lightsail.

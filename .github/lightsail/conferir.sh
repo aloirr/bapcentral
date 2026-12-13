@@ -48,9 +48,20 @@ fechar() {
 }
 if [[ ${1:-} == fechar ]]; then fechar; exit; fi
 [[ $# == 0 && ( ${TESTAR_SSH:-} == true || ${TESTAR_SSH:-} == false ) ]]
+operacao=${OPERACAO:-diagnostico}
+case "$operacao" in
+  diagnostico) ;;
+  preparar|configurar|copiar|ativar|visitas|recuar|encerrar) [[ $TESTAR_SSH == true ]] ;;
+  *) exit 1 ;;
+esac
+if [[ $operacao =~ ^(configurar|copiar|ativar|visitas)$ ]]; then
+  [[ ${PACOTE_AGE:-} =~ ^YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0[A-Za-z0-9+/=]+$ && ${#PACOTE_AGE} -lt 24576 ]]
+else
+  [[ -z ${PACOTE_AGE:-} ]]
+fi
 mkdir -m 700 "$pasta"
 limpar() {
-  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts}
+  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope}
   fechar || exit 1
 }
 trap limpar EXIT
@@ -82,6 +93,27 @@ estado | jq -e --arg cidr "$origem/32" '
   length>0 and all(.[]; .[0]==22 and .[1]==22 and .[2]=="tcp" and .[5]==[])
   and ([.[][3][]] | unique)==["lightsail-connect"] and ([.[][4][]]|unique)==[$cidr]' >/dev/null
 touch "$pasta/observada"
+if [[ $operacao != diagnostico ]]; then
+  cd "$(dirname "$0")"
+  # O comando é fixo, sem shell fornecido pelo operador. Só o envelope cifrado segue via stdin.
+  printf %s "${PACOTE_AGE:-}" > "$pasta/envelope"
+  destino=$(cat <<'REMOTO'
+set -eu
+umask 077
+test "$(id -un)" = ubuntu
+d=$(mktemp -d)
+cd "$d"
+trap 'rm -f -- envelope migrar.sh receber.py preparar-bap.sh servicos-bap.sh; rmdir "$d"' EXIT
+tar -xf -
+bash migrar.sh
+REMOTO
+  )
+  tar -cf - migrar.sh receber.py preparar-bap.sh servicos-bap.sh -C "$pasta" envelope |
+    timeout 580 ssh -F /dev/null -i "$pasta/chave" -T -o IdentitiesOnly=yes -o BatchMode=yes \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
+      -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" "$destino $operacao"
+  exit 0
+fi
 timeout 35 ssh -F /dev/null -i "$pasta/chave" -T -o IdentitiesOnly=yes -o BatchMode=yes \
   -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
   -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" \

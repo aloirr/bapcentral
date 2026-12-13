@@ -2,6 +2,12 @@ name: BAP — credencial temporária do Lightsail
 on:
   workflow_call:
     inputs:
+      operacao:
+        type: string
+        required: true
+      pacote:
+        type: string
+        required: false
       ssh:
         type: boolean
         required: true
@@ -15,7 +21,7 @@ jobs:
       github.actor_id == '29822524' && github.triggering_actor == 'aloirr' &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 14
     concurrency:
       group: macuxi-bap-lightsail
       cancel-in-progress: false
@@ -38,6 +44,8 @@ jobs:
           retry-max-attempts: 2
       - name: Validar identidade e acesso temporário
         env:
+          OPERACAO: ${{ inputs.operacao }}
+          PACOTE_AGE: ${{ inputs.pacote }}
           TESTAR_SSH: ${{ inputs.ssh }}
         run: bash .github/lightsail/conferir.sh
       - name: Confirmar fechamento em caso de interrupção
