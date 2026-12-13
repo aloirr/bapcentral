@@ -1,6 +1,8 @@
 # Quadro — BAP Tools
 
-Atualizado em 12/12/2026 (Manaus). Dono: gerente-projetos.
+Atualizado em 13/12/2026 06h49 (Manaus). Dono: gerente-projetos.
+
+**13/12, 06h49 — Auditoria 12/12/2026 P1 concluída no `main` (PRs `#343` `d59953d` e `#342` `ec5931c`):** mesclados por squash com CI `conferir: SUCCESS` e 4/4 pareceres independentes `LIBERADO`: `#343` (`testes`, pausa ativa `MAXIMA_SENHA` em `test_T0066_paridade_recado.py`) e `#342` (`modulo-web`, destrava pausa legada `DADO_PESSOAL` `1B-01`, saúde do pacote `1B-02` e 0 px de overflow horizontal em `390 px` nos Parâmetros `1B-03`).
 
 **12/12 — [T-0075](tarefas/T-0075.md) · BAP Central Web 0.28.0 e PC.** Alexandre aprovou as telas, a publicação web e a atualização automática do PC após Guardiões e CI verdes. Os resultados da rodada e as verificações para a instalação estão no [registro de entrega](../docs/status/2026-12-12.md).
 
