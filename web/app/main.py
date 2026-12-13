@@ -600,7 +600,7 @@ def criar_app() -> FastAPI:
         if p_atual:
             dados = rel["paineis"][p_atual["chave"]]
             escolhido = uf if (not p_atual["so_bap"] and uf in p_atual["ufs"]) else ""
-            tela_f = render.farol_para_tela(dados, escolhido or None)
+            tela_f = render.farol_para_tela(dados, escolhido or None, fechado=vi["fechado"])
             if p_atual["chave"] in render.PAINEIS_ROTULOS_TABELA:     # FT6 (RN-GER-021, 7a)
                 render.rotular_tabelas(tela_f, p["modo"] == "atual", p_atual["chave"])
                 render.cabecalho_ft6(tela_f, p_atual["chave"], p["modo"] == "atual")
@@ -609,12 +609,12 @@ def criar_app() -> FastAPI:
                       filtros=None if p_atual["so_bap"] else {"ufs": p_atual["ufs"]},
                       ufs_off=(p_atual["ufs"] or sorted({u for q in paineis for u in q["ufs"]})) if p_atual["so_bap"] else [])
         if not abas:
-            tela_f = render.farol_para_tela(rel["paineis"][nav[0]["chave"]], None)
+            tela_f = render.farol_para_tela(rel["paineis"][nav[0]["chave"]], None, fechado=vi["fechado"])
             return pg(abas=nav, aba=nav[0]["chave"], tela=None, tela_f=tela_f,
                       faixa_ks=render.faixa_painel(tela_f), filtros=None, uf="", du=du)
         atual = next((a for a in abas if a["chave"] == aba), abas[0])
         escolhido = render.escolher_uf(atual, uf or None)
-        tela = render.aba_para_tela(atual, escolhido)
+        tela = render.aba_para_tela(atual, escolhido, fechado=vi["fechado"])
         if p["modo"] == "intervalo":                         # FT4: sem anel e sem %; o número é a soma da série do PC
             tela["cartoes"], fora = render.cartoes_intervalo(tela["brutos"], tela["visao"], p["serie"], p["tempo"],
                                                             p["ini"], p["fim"], escolhido)

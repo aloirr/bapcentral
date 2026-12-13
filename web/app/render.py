@@ -143,9 +143,34 @@ def _faixa_tempo(comp) -> list[dict]:
     return out
 
 
-def cartao(c: dict) -> dict:
+_RX_PROJ_FECHADO = re.compile(
+    r"(?:proje[çc][ãa]o|projetad[oa]s?|proj\.\s*do\s*m[êe]s|no\s+ritmo\s+de\s+hoje|ritmo\s+de\s+hoje|at[ée]\s+agora)",
+    re.I,
+)
+_RX_PROJ_DIV_META = re.compile(r"proje[çc][ãa]o\s*÷\s*meta", re.I)
+COMO_LER_MES_FECHADO = (
+    "Anel: atingimento da meta do mês (real ÷ meta). "
+    "Faixa: variação contra os meses anteriores fechados. "
+    "Barras: por estado (filial da nota)."
+)
+
+
+def sanear_texto_mes_fechado(txt: str) -> str:
+    """1B-06 (RN-GER-007): em mês fechado, remove menções a projeção ou 'No ritmo de hoje'."""
+    s = str(txt or "").strip()
+    if not s or not _RX_PROJ_FECHADO.search(s):
+        return s
+    s = _RX_PROJ_DIV_META.sub("real ÷ meta", s)
+    if not _RX_PROJ_FECHADO.search(s):
+        return s
+    partes = [p.strip() for p in re.split(r"(?<=[.!?])\s+|(?:\s*[·•|;]\s*)", s) if p.strip()]
+    limpas = [p for p in partes if not _RX_PROJ_FECHADO.search(p)]
+    return " ".join(limpas).strip()
+
+
+def cartao(c: dict, fechado: bool = False) -> dict:
     """Um cartão RRM. Com `tempo` (T-0069): o número é o realizado; a projeção só no mês atual; um anel só (`ating`); o
-    comparativo do `tempo`. Sem `tempo` (pacote antigo), como na T-0039."""
+    comparativo do `tempo`. Sem `tempo` (pacote antigo), como na T-0039. Em mês fechado (1B-06, RN-GER-007), remove projeção e 'No ritmo de hoje'."""
     t = c.get("tempo") if isinstance(c.get("tempo"), dict) else None
     out = {"titulo": str(c.get("titulo", "")).upper(), "valor": c.get("valor", ""),
            "legenda": legenda_do_cartao(c.get("legenda")), "chave": str(c.get("chave") or ""),
@@ -153,23 +178,26 @@ def cartao(c: dict) -> dict:
            "faixa": [_faixa(f) for f in (c.get("faixa") or [])[:3]],
            "estados": _barras(c.get("estados")), "ajuda": c.get("ajuda") or "", "proj": "", "proj_rot": "", "per_ant": None,
            "aviso_valor": "", "real_rot": ROTULO_REALIZADO}
-    if not t:
-        return out
-    out["titulo"] = str(t.get("titulo") or c.get("titulo", "")).upper()
-    out["valor"] = t["realizado"]["texto"]
-    periodo = str(t.get("periodo") or "").strip(" ·")
-    pr = t.get("projecao")
-    if pr:
-        out["proj"] = pr["texto"]
-        out["proj_rot"] = f"{ROTULO_PROJECAO_CURTO} ({periodo})" if periodo else ROTULO_PROJECAO
-        out["legenda"] = f"{ROTULO_REALIZADO} · {out['proj_rot']} {out['proj']}"
-    else:
-        out["legenda"] = periodo
-    meta = t.get("meta") or {}
-    out["aneis"] = [_anel(["MÊS", t["ating"], str(meta.get("texto", "")).removeprefix("R$ ")])] if t.get("ating") is not None else []
-    out["faixa"] = _faixa_tempo(t.get("comparativo"))
-    if out["estados"]:
-        out["estados"]["legenda"] = ""                  # a legenda das barras vai uma vez para o ⓘ do título (simulação 01)
+    if t:
+        out["titulo"] = str(t.get("titulo") or c.get("titulo", "")).upper()
+        out["valor"] = t["realizado"]["texto"]
+        periodo = str(t.get("periodo") or "").strip(" ·")
+        pr = None if fechado else t.get("projecao")
+        if pr:
+            out["proj"] = pr["texto"]
+            out["proj_rot"] = f"{ROTULO_PROJECAO_CURTO} ({periodo})" if periodo else ROTULO_PROJECAO
+            out["legenda"] = f"{ROTULO_REALIZADO} · {out['proj_rot']} {out['proj']}"
+        else:
+            out["legenda"] = periodo
+        meta = t.get("meta") or {}
+        out["aneis"] = [_anel(["MÊS", t["ating"], str(meta.get("texto", "")).removeprefix("R$ ")])] if t.get("ating") is not None else []
+        out["faixa"] = _faixa_tempo(t.get("comparativo"))
+        if out["estados"]:
+            out["estados"]["legenda"] = ""                  # a legenda das barras vai uma vez para o ⓘ do título (simulação 01)
+    if fechado:
+        out["legenda"] = sanear_texto_mes_fechado(out["legenda"])
+        if out["estados"] and out["estados"].get("legenda"):
+            out["estados"]["legenda"] = sanear_texto_mes_fechado(out["estados"]["legenda"])
     return out
 
 
@@ -311,7 +339,7 @@ def escolher_uf(aba: dict, uf: str | None = None) -> str | None:
     return uf if uf in f["ufs"] else None
 
 
-def aba_para_tela(aba: dict, uf: str | None = None) -> dict:
+def aba_para_tela(aba: dict, uf: str | None = None, fechado: bool = False) -> dict:
     d, v = aba["dados"], aba["visao"]
     sub = (d.get("sub") or {}).get(v, "")
     cartoes = d.get(v) or []
@@ -321,9 +349,14 @@ def aba_para_tela(aba: dict, uf: str | None = None) -> dict:
         como_ler = COMO_LER_ESTADO
         cartoes = ((aba.get("recortes") or {}).get("uf") or {}).get(uf, {}).get("cartoes") or []
         sub = f"{uf} · estado = filial da nota · {sub}" if sub else f"{uf} · estado = filial da nota"
+    avisos = list(d.get("avisos") or [])
+    if fechado:
+        if como_ler and _RX_PROJ_FECHADO.search(como_ler):
+            como_ler = COMO_LER_MES_FECHADO if not uf else (sanear_texto_mes_fechado(como_ler) or COMO_LER_ESTADO)
+        avisos = [limpo for a in avisos if (limpo := sanear_texto_mes_fechado(a))]
     return {"sub": sub, "uf": uf,
-            "cartoes": [cartao(c) for c in cartoes], "brutos": cartoes, "visao": v,
-            "como_ler": como_ler, "avisos": d.get("avisos") or []}
+            "cartoes": [cartao(c, fechado=fechado) for c in cartoes], "brutos": cartoes, "visao": v,
+            "como_ler": como_ler, "avisos": avisos}
 
 
 # ---------------------------------------------------------------- faróis (T-0017)
@@ -1015,7 +1048,8 @@ def recortes_farol(rel: dict) -> list[str]:
     return sorted(rec) if isinstance(rec, dict) else []
 
 
-def farol_para_tela(rel: dict, uf: str | None = None, rid: str | None = None, perfil: str | None = None) -> dict:
+def farol_para_tela(rel: dict, uf: str | None = None, rid: str | None = None, perfil: str | None = None,
+                    fechado: bool = False) -> dict:
     ufs = recortes_farol(rel)
     uf = (uf or "").upper()
     sem_dado = False
@@ -1050,6 +1084,30 @@ def farol_para_tela(rel: dict, uf: str | None = None, rid: str | None = None, pe
     blocos = limitar_graficos_resumo(sem_graficos_repetidos(agrupar_periodos(blocos)))
     cartoes = kpis_para_tela(kpis, restritas=restritas)
     insights = sem_repeticao(_insights(fonte.get("insights_painel")) or ins_blocos, cartoes)
+    avisos = [str(a) for a in _lista(rel.get("avisos")) if not str(a).startswith("Sem filtro por estado")]
+    if fechado:
+        cartoes = [
+            {**k,
+             "detalhe": sanear_texto_mes_fechado(k.get("detalhe", "")),
+             "linhas": [ln for ln in k.get("linhas", [])
+                        if not _RX_PROJ_FECHADO.search(f"{ln.get('rot', '')} {ln.get('valor', '')}")]}
+            for k in cartoes
+            if not _RX_PROJ_FECHADO.search(k.get("rot", ""))
+        ]
+        insights = [
+            {**i, "texto": txt}
+            for i in insights
+            if (txt := sanear_texto_mes_fechado(i.get("texto", "")))
+        ]
+        avisos = [txt for a in avisos if (txt := sanear_texto_mes_fechado(a))]
+        for b in blocos:
+            if b.get("titulo") and _RX_PROJ_FECHADO.search(b["titulo"]):
+                b["titulo"] = sanear_texto_mes_fechado(b["titulo"])
+            if b.get("tipo") == "placar":
+                for c in b.get("cartoes") or []:
+                    for k_txt in ("frase", "detalhe", "dica"):
+                        if c.get(k_txt) and _RX_PROJ_FECHADO.search(c[k_txt]):
+                            c[k_txt] = sanear_texto_mes_fechado(c[k_txt])
     ditas = {i["texto"] for i in insights}                 # RD-0035: a frase fica só em "O que o painel diz"
     for b in blocos:
         for c in (b.get("cartoes") or []) if b.get("tipo") == "placar" else []:
@@ -1059,7 +1117,7 @@ def farol_para_tela(rel: dict, uf: str | None = None, rid: str | None = None, pe
             "faixa": bool(rel.get("kpis_faixa")),   # cartões em faixa fina, como o PC
             "kpis": cartoes,
             "insights": insights, "blocos": blocos,
-            "avisos": [str(a) for a in _lista(rel.get("avisos")) if not str(a).startswith("Sem filtro por estado")],
+            "avisos": avisos,
             "avisos_info": [str(a) for a in _lista(rel.get("avisos")) if str(a).startswith("Sem filtro por estado")],
             "aviso_uf": (((SEM_DADO_UF.format(uf=uf) + " ") if sem_dado else "") + AVISO_UF
                          if uf and fonte is rel else ""),

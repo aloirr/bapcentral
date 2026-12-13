@@ -218,3 +218,25 @@ def test_T0068_usuarios_fluxo_completo_post_preservado(admin):
 def test_T0068_versao_web_no_saude(cli):
     assert VERSAO == "0.28.0"
     assert cli.get("/saude").json()["versao"] == "0.28.0"
+
+
+# ------------------------------------------------------------------ 8. Onda 2 (V5): UX-3C-05 + contraste + trilha + .rc-topo
+def test_UX_3C_05_V5_parametros_grid_contraste_trilha_e_rc_topo():
+    css = CSS.read_text(encoding="utf-8")
+    js = (Path(__file__).resolve().parents[1] / "app" / "static" / "campanhas.js").read_text(encoding="utf-8")
+    # Parâmetros das campanhas: grade 6/3/2 colunas + inputs 44px no mobile + folga da barra fixa
+    assert "campos-criterios-grid" in js
+    assert ".campos-param>.campos-criterios-grid{" in css
+    assert "grid-template-columns:repeat(6,minmax(0,1fr))" in css
+    assert "@media(max-width:1199px){\n  .campos-param>.campos-criterios-grid{grid-template-columns:repeat(3,minmax(0,1fr))}" in css
+    assert "@media(max-width:767px){\n  .campos-param>.campos-criterios-grid{grid-template-columns:repeat(2,minmax(0,1fr))}" in css
+    assert ".campos-param label{flex:1 1 140px}" in css
+    assert ".campos-param input,.campos-param select{min-height:var(--alvo)}" in css
+    # Trilha clicável sublinhada nos níveis anteriores
+    assert ".bc3-trilha a{color:var(--faixa-texto);opacity:.92;text-decoration:underline;text-underline-offset:2px" in css
+    # Contraste aprovado pelo design-de-marca (.bc3-selo-ok e .bc-usr-sair)
+    assert ".bc3-faixa .bc3-selo.ok,.bc3-selo-ok{color:var(--faixa-texto);background:var(--c-00000026)" in css
+    assert ".bc3-eu button,.bc-usr-sair{" in css and "color:var(--verde-escuro)" in css
+    # .rc-topo alinhado (min-height: 120px)
+    assert ".rc-topo{background:var(--ok-claro);padding:14px 16px 6px;display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem;min-height:120px}" in css
+

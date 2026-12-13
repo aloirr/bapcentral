@@ -37,13 +37,13 @@
 <section class="vz-cx" aria-label="Fontes de dados">
   <h2>Fontes de dados</h2>
   {% if d.fontes %}
-  <div class="tab-wrap">
+  <div class="tab-wrap" id="dados-robo-tab-wrap">
     <table class="tab-dados">
       <thead>
         <tr>
           <th>Fonte</th>
           <th class="data">Última atualização (Manaus)</th>
-          <th>Idade</th>
+          <th class="u-col-pc">Tempo decorrido</th>
           <th>Situação</th>
           <th class="num">Registros</th>
           <th>Observação / Erro</th>
@@ -53,8 +53,8 @@
         {% for f in d.fontes %}
         <tr>
           <td><strong>{{ f.nome }}</strong></td>
-          <td class="data">{{ f.atualizado_txt }}</td>
-          <td>{{ f.idade }}</td>
+          <td class="data">{{ f.atualizado_txt }}<span class="u-tempo-mob">{{ f.idade }}</span></td>
+          <td class="u-col-pc">{{ f.idade }}</td>
           <td><span class="selo {{ f.status_cls }}">{{ f.status_rotulo }}</span></td>
           <td class="num">{{ f.registros }}</td>
           <td>{{ f.erro or "—" }}</td>
@@ -104,7 +104,7 @@
 
 {% if admin %}
 <section class="vz-cx" aria-label="Trocar loja de coleta">
-  <h2>Loja de coleta (T-0040)</h2>
+  <h2>Loja de coleta</h2>
   <p class="vz-nota">Selecione a loja de coleta para a próxima rodada do robô no PC (com cópia de segurança diária antes de alterar a configuração local).</p>
   {% if loja_pendente %}
   <p class="aviso info" role="status">Troca para <strong>{{ loja_pendente.loja }}</strong> solicitada em {{ loja_pendente.quando_txt }} por {{ loja_pendente.login }} — aguardando o robô no PC.</p>

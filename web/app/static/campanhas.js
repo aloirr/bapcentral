@@ -62,10 +62,15 @@
   }
   function campos(pai, item, titulo) {
     const simples = grupo(pai, titulo);
+    const destino = titulo === "Critérios" ? elemento("div") : simples;
+    if (destino !== simples) {
+      destino.className = "campos-criterios-grid";
+      simples.append(destino);
+    }
     const leituras = {};
     for (const [k, v] of Object.entries(item)) {
       leituras[k] = v && typeof v === "object" && !Array.isArray(v)
-        ? campos(pai, v, rotulo(k)) : campo(simples, k, v);
+        ? campos(pai, v, rotulo(k)) : campo(destino, k, v);
     }
     return () => Object.fromEntries(Object.entries(leituras).map(([k, ler]) => [k, ler()]));
   }
