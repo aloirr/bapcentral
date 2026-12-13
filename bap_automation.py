@@ -8034,6 +8034,8 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
     (chaves ausentes = parte fora). Cada parte num try proprio; trava de
     tempo `limite_s` (WEB_PAINEL_EXTRA_LIMITE_S) para tudo o que e extra,
     conferida antes de cada montar: o mes atual nunca espera o mes anterior.
+    Sem `limite_s` (producao), o mes anterior e o historico ganham um
+    orcamento proprio de WEB_PAINEL_EXTRA_LIMITE_S depois dos supervisores.
     Parada pela trava no meio dos supervisores = o por_supervisor inteiro
     sai (nunca pela metade). O mes anterior e montado com MES anterior (o
     painel_diretor so grava o historico quando o corte cai no mes de `hoje`)
@@ -8066,6 +8068,11 @@ def montar_extras_painel_web(rel, raiz, ano: int, mes: int, hoje=None,
             log.warning("Pacote web: Painel por supervisor fora (%s).",
                         type(erro).__name__)
             avisos.append(_aviso_painel_web(AVISO_SUPERVISOR_FORA, "falha"))
+    if limite_s is None:
+        # (1B-05) Em produção, o mês anterior e o histórico têm orçamento
+        # próprio: supervisores lentos do mês atual não derrubam o
+        # comparativo. Com `limite_s` explícito, a trava segue única.
+        prazo = max(prazo, time.monotonic() + WEB_PAINEL_EXTRA_LIMITE_S)
     if WEB_PAINEL_MES_ANTERIOR:
         a_ant, m_ant = _pdr._mes_ant(int(ano), int(mes))
         pasta = Path(pasta_cache or _pasta_cache_web()).resolve()
