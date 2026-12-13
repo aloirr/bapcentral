@@ -639,7 +639,8 @@ def real(tmp_path_factory):
         h2 = hist.read_bytes()
         sups = original(pc_nov)
         ext = ba.montar_extras_painel_web(pc_nov, RAIZ, 2026, 11, hoje=HOJE,
-                                          pasta_cache=tmp / "cache")
+                                          pasta_cache=tmp / "cache",
+                                          limite_s=3600)
         h3 = hist.read_bytes()
         s0 = sups[0]
         pc = {"nov_s0": rn.montar("vc_painel", RAIZ, hoje=HOJE,
@@ -874,3 +875,29 @@ def test_T0039_aviso_antigo_sem_filtro_nao_muda_entrada(ficticio):
     assert aviso not in (pacote.get("avisos") or [])
     assert pacote["mes_anterior"]["avisos"] == ["Aviso independente"]
     assert antigo["avisos"] == [aviso, "Aviso independente"]
+
+
+def test_T0039_1B05_mes_anterior_mantem_orcamento_quando_limite_s_none(ficticio, monkeypatch):
+    """Regressão 1B-05: em produção (limite_s=None), supervisores lentos do mês
+    atual estouram apenas o orçamento dos supervisores; o mês anterior recebe
+    orçamento próprio e segue montado no pacote."""
+    ficticio.relogio = [0.0]
+
+    def _montar_lento(rid, pasta, hoje=None, params=None, **_kw):
+        params = dict(params or {})
+        ficticio.chamadas.append((rid, params))
+        if params.get("MÊS") == "11" and "SUPERVISOR" in params:
+            ficticio.relogio[0] += 350.0
+        else:
+            ficticio.relogio[0] += 10.0
+        return _vc_painel(params, ficticio.sups)
+
+    monkeypatch.setattr(rn, "montar", _montar_lento)
+    monkeypatch.setattr(ba, "time", types.SimpleNamespace(
+        monotonic=lambda: ficticio.relogio[0]))
+    ext = _extras(ficticio)
+    assert "vc_painel_sup" not in ext
+    assert ba._aviso_painel_web(ba.AVISO_SUPERVISOR_FORA, "tempo") in ext["vc_painel_avisos"]
+    assert "vc_painel_ant" in ext and ext["vc_painel_ant"]["mes"] == 10
+    assert ba._aviso_painel_web(ba.AVISO_MES_ANTERIOR_FORA, "tempo") not in ext.get("vc_painel_avisos", [])
+
