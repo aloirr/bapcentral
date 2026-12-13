@@ -465,3 +465,47 @@ def test_T0039_anel_unico_dispensa_o_rotulo_mes(com_painel39):
     assert 'class="anel-rot"' not in ant                                                   # no mês fechado só há o anel do mês
     atual = _corpo(com_painel39.get("/painel?aba=resultado").text)
     assert ">MTD<" in atual and ">MÊS<" in atual                                           # com dois anéis, os dois levam rótulo
+
+
+def test_RN_GER_007_1B06_mes_fechado_saneia_projecao_e_ritmo_de_hoje(admin):
+    """1B-06 (V5): mesmo que um pacote legado mande 'projeção' ou 'No ritmo de hoje' no mês fechado,
+    a web remove essas menções na tela e no Excel sem alterar o mês atual."""
+    import copy, io, zipfile
+    from conftest import pacote_ficticio, postar
+
+    p = pacote_ficticio()
+    vp = copy.deepcopy(rel_painel39())
+    ma = vp["mes_anterior"]
+    res_dados = ma["abas"]["resultado"]["painel"]["blocos"][0]["dados"]
+    res_dados["como_ler"] = "Anel: atingimento (projeção ÷ meta). No ritmo de hoje fecha em R$ 1 mi."
+    res_dados["res"][0]["legenda"] = "projeção do mês R$ 999 mil"
+    res_dados["res"][0]["estados"]["legenda"] = "atingimento da meta do mês (projeção ÷ meta)"
+    ma["paineis"]["resumo"]["painel"]["blocos"].append({
+        "tipo": "insights",
+        "linhas": [
+            ["atencao", "No ritmo de hoje o faturamento fecha abaixo da meta."],
+            ["ok", "Fechamento consolidado do mês anterior."],
+        ],
+    })
+    ma["paineis"]["resumo"]["kpis"].append({"rotulo": "Projeção do mês", "valor": "R$ 999 mil", "cor": "neutro"})
+    p["relatorios"]["vc_painel"] = vp
+    assert postar(admin, p).status_code == 200
+
+    h_res = admin.get("/painel?aba=resultado&mes=ant").text
+    assert "projeção" not in h_res.lower() and "ritmo de hoje" not in h_res.lower()
+    assert "real ÷ meta" in h_res
+
+    h_sum = admin.get("/painel?aba=resumo&mes=ant").text
+    assert "projeção" not in h_sum.lower() and "ritmo de hoje" not in h_sum.lower()
+    assert "Fechamento consolidado do mês anterior." in h_sum
+
+    rx = admin.get("/painel/exportar?aba=resumo&mes=ant")
+    assert rx.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(rx.content)) as z:
+        xml = "".join(z.read(n).decode("utf-8", "ignore") for n in z.namelist() if n.endswith(".xml"))
+    assert "ritmo de hoje" not in xml.lower() and "projeção do mês" not in xml.lower()
+
+    # Controle: mês atual preserva a projeção normalmente (RN-GER-007)
+    h_atual = admin.get("/painel?aba=resultado").text
+    assert "projeção" in h_atual.lower()
+

@@ -277,6 +277,9 @@ def painel_para_xlsx(rel: dict, aba: str, vi: dict, uf: str, gerado_em: str = ""
              [[k.get("rotulo", ""), k.get("valor", ""), k.get("detalhe", "")] for k in rrm.get("kpis_export") or []]
     else:
         ks = [[k.get("rotulo", ""), k.get("valor", ""), k.get("detalhe", "")] for k in fonte.get("kpis") or []]
+    if vi["fechado"]:
+        ks = [[r, v, render.sanear_texto_mes_fechado(d)] for r, v, d in ks
+              if not render._RX_PROJ_FECHADO.search(str(r or ""))]
     tabs.append(_tab_xlsx("Cartões", [("RÓTULO", "texto"), ("VALOR", "texto"), ("DETALHE", "texto")], ks, topo=topo))
     insights = []
     for b in ((fonte.get("painel") or {}).get("blocos") or []):
@@ -297,7 +300,11 @@ def painel_para_xlsx(rel: dict, aba: str, vi: dict, uf: str, gerado_em: str = ""
             tabs.append(_tab_xlsx(b.get("titulo") or "Gráfico", [("ITEM", "texto"), ("VALOR", b.get("formato", "num"))],
                                   [[r, v] for r, v in zip(b.get("rotulos") or [], b.get("valores") or [])], topo=topo))
         elif tp == "insights":
-            insights += [[ln[1]] for ln in b.get("linhas") or [] if len(ln) > 1]
+            for ln in b.get("linhas") or []:
+                if len(ln) > 1:
+                    txt = render.sanear_texto_mes_fechado(ln[1]) if vi["fechado"] else ln[1]
+                    if txt:
+                        insights.append([txt])
     if insights:
         tabs.append(_tab_xlsx("Leitura", [("FRASE", "texto")], insights, topo=topo))
     return tabs

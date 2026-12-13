@@ -186,3 +186,31 @@ def test_T0043_helpers_manaus_e_idade():
     assert dados_robo.fmt_idade("2026-12-06T11:45:00-04:00", ref)[0] == "há 15 min"
     assert dados_robo.fmt_idade("2026-12-04T12:00:00-04:00", ref)[0] == "há 2 dia(s)"
     assert render.PERFIS_DADOS_ROBO == ("admin", "gerente", "diretor")
+
+
+def test_1B09_dados_robo_sem_codigo_interno_de_tarefa(admin):
+    """1B-09 (regra 10: zero bastidor): a tela não mostra código de tarefa."""
+    import re
+
+    assert postar(admin, pacote_ficticio()).status_code == 200
+    h = admin.get("/dados-robo").text
+    assert "<h2>Loja de coleta</h2>" in h
+    assert not re.search(r"\(?T-\d{4}\)?", h)
+
+
+def test_1B09_dados_robo_responsivo_tempo_decorrido_390px(admin):
+    """1B-09 (V5): em <= 700 px, oculta coluna Tempo decorrido (.u-col-pc) e exibe .u-tempo-mob abaixo da data."""
+    from pathlib import Path
+
+    assert postar(admin, _pacote_com_robo()).status_code == 200
+    h = admin.get("/dados-robo").text
+    assert 'id="dados-robo-tab-wrap"' in h
+    assert '<th class="u-col-pc">Tempo decorrido</th>' in h
+    assert '<span class="u-tempo-mob">' in h
+    assert '<td class="u-col-pc">' in h
+    css = (Path(__file__).resolve().parents[1] / "app" / "static" / "estilo.css").read_text(encoding="utf-8")
+    bloco_cel = css.split("@media(max-width:700px){")[-1]
+    assert ".u-tempo-mob{display:none" in css
+    assert ".u-tempo-mob{display:block}" in bloco_cel
+    assert "#dados-robo-tab-wrap .tab-dados th,#dados-robo-tab-wrap .tab-dados td{padding:8px 6px;font-size:12px}" in bloco_cel
+
