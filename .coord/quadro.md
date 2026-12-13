@@ -1,6 +1,8 @@
 # Quadro — BAP Tools
 
-Atualizado em 13/12/2026 06h49 (Manaus). Dono: gerente-projetos.
+Atualizado em 13/12/2026 14h49 (Manaus). Dono: gerente-projetos.
+
+**13/12, 14h49 — Auditoria 12/12/2026 P2/P3 (Onda 1 + Governança + CI Paralelo + Onda 2 `V5`) 100% concluída no `main` (`963d215`):** todos os PRs validados localmente, aprovados (`2/2 LIBERADO`: `revisor-codigo` + `corretor-redundancias`, `0` achados) e mesclados por squash com CI `conferir: SUCCESS` (`bap_dados.VERSAO` mantido em `27`): **Governança e CI Paralelo** (`#346` `T-0078` CI paralelo reduzindo o tempo de ~29–47 min para `8m22s`–`10m44s`, `#347` `T-0079` regra fixa de CI `13/12/2026`, `#349` `render.yaml` `buildFilter` `1B-07/1B-08`), **Onda 1** (`#348` `modulo-web` `1B-04`, `#350` `modulo-robo` `1B-05`) e **Onda 2 visual `V5` + testes** (`#351` `718a521` `modulo-web`: `1B-06` mês fechado sem projeção `RN-GER-007` na tela e Excel, `1B-09` `/dados-robo` sem `T-0040` + mobile `390 px`, `UX-3C-05` Parâmetros `6/3/2` col e contraste V5; `#352` `963d215` `testes`: `1B-05` remoção `xfail` `T0039`, `1B-08` `smoke_relatorios.py`, `1B-10` limpeza `xpass` `T0027`).
 
 **13/12, 06h49 — Auditoria 12/12/2026 P1 concluída no `main` (PRs `#343` `d59953d` e `#342` `ec5931c`):** mesclados por squash com CI `conferir: SUCCESS` e 4/4 pareceres independentes `LIBERADO`: `#343` (`testes`, pausa ativa `MAXIMA_SENHA` em `test_T0066_paridade_recado.py`) e `#342` (`modulo-web`, destrava pausa legada `DADO_PESSOAL` `1B-01`, saúde do pacote `1B-02` e 0 px de overflow horizontal em `390 px` nos Parâmetros `1B-03`).
 

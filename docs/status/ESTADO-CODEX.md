@@ -1,5 +1,7 @@
 # Estado para continuar no Codex (gerente de projetos)
 
+**13/12/2026 (14h49 Manaus) · Auditoria 12/12/2026 P2/P3 (Onda 1 + Governança + CI Paralelo + Onda 2 `V5`) 100% concluída no `main` (`963d215`):** todos os PRs aprovados (`2/2 LIBERADO`: `revisor-codigo` + `corretor-redundancias`) e mesclados por squash com CI paralelo `conferir: SUCCESS` (`bap_dados.VERSAO` mantido em `27`): `#346` (`T-0078` CI paralelo `~8m22s`–`10m44s`), `#347` (`T-0079` regra fixa de CI `13/12/2026`), `#348` (`modulo-web`, `1B-04`), `#349` (`alexandre`, `render.yaml` `buildFilter` `1B-07/1B-08`), `#350` (`modulo-robo`, `1B-05`), `#351` (`718a521`, `modulo-web`, Onda 2 `V5`: `1B-06` mês fechado sem projeção `RN-GER-007`, `1B-09` `/dados-robo` sem `T-0040` + `390 px`, `UX-3C-05` Parâmetros `6/3/2` col e contraste V5) e `#352` (`963d215`, `testes`: `1B-05`, `1B-08` `smoke_relatorios.py`, `1B-10`). Zero PRs abertos; rotina diária do PC preservada sem intervenção manual.
+
 **13/12/2026 (06h49 Manaus) · Auditoria 12/12/2026 P1 no `main` (`ec5931c`):** concluídos por squash com CI `conferir: SUCCESS` os PRs `#343` (`d59953d`, `testes`) e `#342` (`ec5931c`, `modulo-web`, achados `1B-01`, `1B-02` e `1B-03`).
 
 **12/12/2026 · Rodada T-0075.** [Registro da entrega](2026-12-12.md) e [critérios de aceite](../../.coord/tarefas/T-0075.md). Alexandre confirmou a aprovação da Web 0.28.0 e do ciclo diário do PC. Nas próximas aprovações, apresentar as capturas visíveis na conversa, sem depender de links.
