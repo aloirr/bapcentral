@@ -199,7 +199,6 @@ def test_RN_VIS_005_tag_da_imagem_e_a_versao_do_playwright():
 
 
 # ---------------------------------------------------------------------------- COPY × buildFilter × .dockerignore
-@pytest.mark.xfail(strict=True, reason="buildFilter sem painel_farol.py: governança do Alexandre")
 def test_RN_VIS_005_todo_arquivo_do_copy_esta_no_build_filter():
     """Mudou um arquivo da imagem (ou o próprio Dockerfile) = a imagem refaz. Sem isso, o cron roda código velho."""
     texto = _ler(DOCKERFILE)

@@ -57,6 +57,7 @@ services:
         - visitas_nucleo.py
         - relatorios_nucleo.py
         - bap_dados.py
+        - painel_farol.py
         - requirements-visitas.txt
         - .dockerignore
     envVars:
