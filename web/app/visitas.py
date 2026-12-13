@@ -895,6 +895,11 @@ class Visitas:
         return _Trava(self)
 
     # -- estado
+    @staticmethod
+    def _pausa_legada_dado_pessoal(pausado) -> bool:
+        """1B-01 (T-0071): pausa legada por DADO_PESSOAL foi abolida (lotes são saneados com LOTE_SANEADO)."""
+        return pausado == "DADO_PESSOAL" or (isinstance(pausado, dict) and pausado.get("codigo") == "DADO_PESSOAL")
+
     def _ler(self, agora_: datetime) -> dict:
         try:
             e = json.loads((self.pasta / "estado.json").read_text(encoding="utf-8"))
@@ -911,6 +916,9 @@ class Visitas:
         corte = _corte(agora_)                                        # o índice só guarda os últimos 40 dias
         for k in ("indice", "pc"):
             e[k] = {d: v for d, v in e[k].items() if d >= corte}
+        if self._pausa_legada_dado_pessoal(e.get("pausado")):       # 1B-01: destrava pausa legada DADO_PESSOAL preservando histórico
+            e["pausado"] = None
+            self._gravar(e)
         self._vencer(e, agora_)
         self._tirar_pedido_parado(e, agora_)
         return e

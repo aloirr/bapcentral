@@ -61,6 +61,37 @@ def carimbo(ind, rid, ent=None, info=None):
     return (ent or {}).get("gerado_em") or (info["gerado_em"] if info else None)
 
 
+def resumo_pacote_saude(info: dict | None, agora_: datetime | None = None, limite_h: float = 24.0) -> dict:
+    """1B-02: mantém o contrato de `pacote` em `/saude` e expõe indicadores aditivos de completude e defasagem."""
+    esperados = acesso.rids_da_lista()
+    presentes = set((info or {}).get("farois") or ())
+    faltando = [r for r in esperados if r not in presentes]
+    idade_h: float | None = None
+    gerado_em = (info or {}).get("gerado_em")
+    if gerado_em:
+        try:
+            dt = datetime.fromisoformat(gerado_em)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=MANAUS)
+            ref = agora_ or datetime.now(MANAUS)
+            if ref.tzinfo is None:
+                ref = ref.replace(tzinfo=MANAUS)
+            idade_h = round(max(0.0, (ref.astimezone(MANAUS) - dt.astimezone(MANAUS)).total_seconds() / 3600.0), 1)
+        except (TypeError, ValueError):
+            idade_h = None
+    return {
+        "formatos": pacotes.FORMATOS,
+        "lote": info["lote"] if info else None,
+        "farois": len(presentes),
+        "origem": info["origem"] if info else None,
+        "farois_esperados": len(esperados),
+        "farois_faltando": faltando,
+        "completo": bool(info) and not faltando,
+        "idade_horas": idade_h,
+        "defasado": idade_h is not None and idade_h > limite_h,
+    }
+
+
 def fmt_manaus(iso: str | None) -> str:
     try:
         d = datetime.fromisoformat(iso)
@@ -248,14 +279,13 @@ def criar_app() -> FastAPI:
         tz = os.environ.get("TZ")
         motivo = fuso_motivo()
         mem = pacotes.memoria(ind)
+        agora_m = datetime.now(MANAUS)
         extra = {"memoria_alerta": True} if (mem["pico_mb"] or 0) > 400 else {}
         return {"status": "ok", "versao": VERSAO, **extra,
-                "pacote": {"formatos": pacotes.FORMATOS, "lote": info["lote"] if info else None,
-                           "farois": len(info["farois"]) if info else 0,
-                           "origem": info["origem"] if info else None},
+                "pacote": resumo_pacote_saude(info, agora_m),
                 "memoria": mem,
                 **({"aviso_pacote": aviso_disco[0]} if aviso_disco else {}),
-                "hora_manaus": datetime.now(MANAUS).strftime("%Y-%m-%d %H:%M:%S"),
+                "hora_manaus": agora_m.strftime("%Y-%m-%d %H:%M:%S"),
                 "tz": tz, "tz_ok": motivo is None, "telas_bloqueadas": motivo is not None,
                 "motivo": motivo, "visitas": vis.saude(),
                 "ultimo_pacote": info["gerado_em"] if info else None}
