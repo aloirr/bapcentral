@@ -1,0 +1,59 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "BAP - GitHub OIDC para a instancia macuxi-bap em Sao Paulo",
+  "Parameters": {
+    "Instancia": {
+      "Type": "String",
+      "AllowedPattern": "arn:aws:lightsail:sa-east-1:883332786767:Instance/[0-9a-fA-F-]{36}"
+    }
+  },
+  "Resources": {
+    "AcessoBap": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "macuxi-bap-lightsail",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [{
+            "Effect": "Allow",
+            "Principal": {"Federated": "arn:aws:iam::883332786767:oidc-provider/token.actions.githubusercontent.com"},
+            "Action": "sts:AssumeRoleWithWebIdentity",
+            "Condition": {"StringEquals": {
+              "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+              "token.actions.githubusercontent.com:repository_id": "1465404255",
+              "token.actions.githubusercontent.com:job_workflow_ref": "aloirr/bapcentral/.github/workflows/bap-vm-aws.yml@refs/heads/main",
+              "token.actions.githubusercontent.com:sub": [
+                "repo:aloirr@29822524/bapcentral@1465404255:ref:refs/heads/main",
+                "repo:aloirr/bapcentral:ref:refs/heads/main"
+              ]
+            }}
+          }]
+        },
+        "Policies": [{
+          "PolicyName": "AcessoTemporarioBap",
+          "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "lightsail:GetInstanceAccessDetails",
+                  "lightsail:OpenInstancePublicPorts",
+                  "lightsail:CloseInstancePublicPorts"
+                ],
+                "Resource": {"Ref": "Instancia"},
+                "Condition": {"StringEquals": {"aws:RequestedRegion": "sa-east-1"}}
+              },
+              {
+                "Effect": "Allow",
+                "Action": "lightsail:GetInstancePortStates",
+                "Resource": "*",
+                "Condition": {"StringEquals": {"aws:RequestedRegion": "sa-east-1"}}
+              }
+            ]
+          }
+        }]
+      }
+    }
+  }
+}

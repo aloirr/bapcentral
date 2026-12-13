@@ -1,0 +1,45 @@
+name: BAP — credencial temporária do Lightsail
+on:
+  workflow_call:
+    inputs:
+      ssh:
+        type: boolean
+        required: true
+permissions: {}
+jobs:
+  diagnostico:
+    if: >-
+      github.repository == 'aloirr/bapcentral' && github.repository_id == '1465404255' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      github.workflow_ref == 'aloirr/bapcentral/.github/workflows/bap-vm.yml@refs/heads/main' &&
+      github.actor_id == '29822524' && github.triggering_actor == 'aloirr' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    concurrency:
+      group: macuxi-bap-lightsail
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/lightsail
+          sparse-checkout-cone-mode: false
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          aws-region: sa-east-1
+          allowed-account-ids: '883332786767'
+          role-to-assume: arn:aws:iam::883332786767:role/macuxi-bap-lightsail
+          role-session-name: BAP-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+          retry-max-attempts: 2
+      - name: Validar identidade e acesso temporário
+        env:
+          TESTAR_SSH: ${{ inputs.ssh }}
+        run: bash .github/lightsail/conferir.sh
+      - name: Confirmar fechamento em caso de interrupção
+        if: ${{ always() && inputs.ssh }}
+        run: bash .github/lightsail/conferir.sh fechar
