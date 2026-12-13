@@ -89,3 +89,13 @@ Python 3.12; as telas atuais são Tkinter (Windows). Tudo em **português do Bra
 - Parecer do `corretor-redundancias` sem achado em aberto (toda tarefa) e, quando couber, do `designer-ux` (tela, PDF, e-mail) e do `design-de-marca` (identidade visual), no head SHA do PR.
 - `node scripts/coord.mjs verificar --base origin/main` sem violação.
 - Quadro, backlog e docs atualizados. Recado `entrega` ao `alexandre` com "como testar em 5 passos".
+
+## Regra fixa de integração contínua · 13/12/2026
+
+Alexandre definiu este padrão para os projetos atuais e novos do ecossistema Macuxi e BAP.
+
+- Medir o tempo total, a fila e as etapas mais lentas antes e depois da mudança. Comparar execuções verdes de escopo equivalente. Registrar os tempos reais e distinguir estimativas.
+- Executar etapas independentes em paralelo quando houver ganho. Dividir suítes longas por duração, mantendo testes que compartilham estado no mesmo grupo. Isolar bancos, diretórios e artefatos. Respeitar a memória, a capacidade dos executores e o orçamento.
+- Preservar escopo, testes, Guardiões, revisões e aprovações. Comprovar que a divisão cobre cada caso uma única vez, inclusive testes novos. Manter a verificação final obrigatória e bloquear falha, cancelamento ou ausência de qualquer etapa exigida para o escopo.
+- Cancelar somente execuções superadas do mesmo PR. Separar chaves de cache por ferramenta e grupo. Não reutilizar credenciais, dados de clientes ou resultados de outra revisão como evidência.
+- Manter publicação, migrações e deploy sob as autorizações próprias. Ao iniciar um projeto, incluir estas regras nas instruções do repositório e validar o CI no primeiro PR.
