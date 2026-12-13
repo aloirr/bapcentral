@@ -1,13 +1,8 @@
 """T-0027: (a) parcial no pacote só no farol que a tem, nunca no vc_painel; (b) o corte do pacote grande começa
-pela imagem da parcial; (c) a máquina oficial do pós-venda é o notebook. Dados fictícios.
-
-(b) e (c) entram antes do código (ordem testes -> modulo-robo/modulo-posvenda): `xfail` não estrito, ficam
-verdes antes e depois."""
+pela imagem da parcial; (c) a máquina oficial do pós-venda é o notebook. Dados fictícios."""
 import base64
 import copy
 import json
-
-import pytest
 
 import bap_automation as ba
 import pos_venda as pv

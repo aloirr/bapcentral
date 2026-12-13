@@ -198,12 +198,6 @@ for rid, area, titulo, _f in rn.CATALOGO + [
                f"{len(r['tabelas'])} tabela(s), {time.time() - t:.1f}s")
     except Exception as erro:                            # noqa: BLE001
         checar(False, f"{area[:12]:12} | {titulo}: {type(erro).__name__}: {erro}")
-
-
-def _montar_ou_cache(rid):
-    return (_REL_CATALOGO[rid]
-            if rid in _REL_CATALOGO else rn.montar(rid, AQUI))
-
 # --------------------------------------------------------------------------
 print("\n[4] PEDIDOS EM ABERTO: A SITUACAO COM O DIA")
 abertos = [i for i in bd.carregar(AQUI, "tabela")["itens"] if i["tipo"] == "VEA"
@@ -1975,7 +1969,7 @@ if TEM_DADOS:
                "e 45 de 241; out 61 de 666)")
 
 # ---- painel executivo (reuniao)
-_pe = _montar_ou_cache("vc_painel")
+_pe = rn.montar("vc_painel", AQUI)
 _blocos = (_pe.get("painel") or {}).get("blocos") or []
 _pz = {b_.get("titulo"): b_ for b_ in _blocos if b_["tipo"] in ("pizza",
                                                                 "grupo")}
@@ -1983,7 +1977,8 @@ _f_pe = rn.montar("vc_painel", AQUI, params={"CATEGORIA": "BATERIAS"})
 # T-0060 (decisão 43, RN-GER-007): o cartão Real do mês corrente diz até que
 # dia. Regra explícita, sem depender da data do PC: com hoje fixo num DU
 # (19/11/2026, quinta) o rótulo é exatamente "Real · até 19/11"
-_pe_r = __import__("copy").deepcopy(_pe26)
+_pe_r = rn.montar("vc_painel", AQUI, hoje=date(2026, 11, 19),
+                  params={"ANO": "2026", "MÊS": "11"})
 checar(len(_blocos) == 8 and len(_pz["Por filial"]["linhas"][0]) == 12
        and [p_["nome"] for p_ in _pe["parametros"]][-11:] == [
            "UF", "CIDADE", "SUPERVISOR", "VENDEDOR", "SEGMENTO", "CATEGORIA",
@@ -3628,7 +3623,7 @@ checar('("meta_exec"' not in _src_ana
        "Executivos")
 
 # ---- 06/10: Painel Executivo com a VISAO PEDIDO (caixa Somar pedidos)
-_pa = _montar_ou_cache("vc_painel")
+_pa = rn.montar("vc_painel", AQUI)
 _pb = rn.montar("vc_painel", AQUI, params={"PEDIDOS": "SIM"})
 _ctx_p = rn.Contexto(AQUI)
 _vea = sum(i_["valor"] for i_ in _ctx_p.tabela["itens"] if i_["tipo"] == "VEA")
@@ -4023,7 +4018,7 @@ _dc_a = rn.desconto_comercial(_ctx_a, _vnd_a)
 _sp_a = rn.saldos_dos_pedidos(_ctx_a).values()
 _dc_s = (sum(x_["dcom"] for x_ in _sp_a) / sum(x_["base"] for x_ in _sp_a)
          * 100.0) if _sp_a else None
-_pa_a = _montar_ou_cache("vc_painel")
+_pa_a = rn.montar("vc_painel", AQUI)
 _ma_a = rn.montar("vc_meta", AQUI)
 _seg_a = next(t_ for t_ in _pa_a["tabelas"] if t_["titulo"] == "Por segmento")
 _tp_a = next(t_ for t_ in rn.montar("pv_pedidos", AQUI)["tabelas"]
@@ -5281,7 +5276,7 @@ checar("Mês a mês" not in _tit22s
        "Farol de Saldo: FATURADO real (sem as devoluções), um VLR TABELA "
        "(com o financeiro), sem autorização/situação e sem Mês a mês")
 # (16/10) Painel Executivo = painel + indicadores executivos
-_rp16 = _montar_ou_cache("vc_painel")
+_rp16 = rn.montar("vc_painel", AQUI)
 _tp16 = [t_["titulo"] for t_ in _rp16["tabelas"]]
 checar(any(t_.startswith("Executivos · ") and t_.endswith("tri")
            for t_ in _tp16) and "Executivos · analítico" in _tp16
