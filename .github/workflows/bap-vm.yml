@@ -1,0 +1,21 @@
+name: BAP — verificar acesso à VM
+on:
+  workflow_dispatch:
+    inputs:
+      ssh:
+        description: "Testar SSH com abertura temporária de 22/TCP para o IP do executor"
+        type: boolean
+        default: false
+permissions: {}
+jobs:
+  acesso:
+    if: >-
+      github.repository_id == '1465404255' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '29822524' && github.triggering_actor == 'aloirr' &&
+      github.run_attempt == '1'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/bap-vm-aws.yml
+    with:
+      ssh: ${{ inputs.ssh }}

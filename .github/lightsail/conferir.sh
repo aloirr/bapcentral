@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export AWS_REGION=sa-east-1 AWS_DEFAULT_REGION=sa-east-1 AWS_PAGER="" AWS_MAX_ATTEMPTS=2
+vm=macuxi-bap
+pasta="${RUNNER_TEMP:?}/bap-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+um_ip() {
+  python3 -c 'import ipaddress,sys; ip=ipaddress.IPv4Address(sys.argv[1]); sys.exit(not ip.is_global)' "$1"
+}
+lightsail() {
+  aws lightsail "$@" --instance-name "$vm" --output json --cli-connect-timeout 6 --cli-read-timeout 12
+}
+estado() {
+  lightsail get-instance-port-states |
+    jq -ce '[.portStates[] | select(.state=="open" and (.protocol=="tcp" or .protocol=="all")
+      and .fromPort<=22 and .toPort>=22) | [.fromPort,.toPort,.protocol,
+      .cidrListAliases//[],.cidrs//[],.ipv6Cidrs//[]]]'
+}
+base='[[22,22,"tcp",["lightsail-connect"],[],[]]]'
+regra() { printf 'fromPort=22,toPort=22,protocol=tcp,cidrs=[%s/32]' "$1"; }
+fechar() {
+  [[ -f "$pasta/origem" ]] || return 0
+  local origem atual
+  origem=$(cat "$pasta/origem") || return 1
+  um_ip "$origem" || return 1
+  for espera in 1 3 6 9; do
+    sleep "$espera"
+    atual=$(estado) || continue
+    if [[ "$atual" == "$base" ]]; then
+      echo "Acesso SSH restrito ao console do Lightsail."
+      return 0
+    fi
+    if jq -e --arg cidr "$origem/32" 'any(.[]; .[0]==22 and .[1]==22 and .[2]=="tcp" and (.[4]|index($cidr)!=null))' <<<"$atual" >/dev/null; then
+      lightsail close-instance-public-ports --port-info "$(regra "$origem")" >/dev/null || continue
+    elif [[ "$atual" == '[]' ]]; then
+      lightsail open-instance-public-ports --port-info 'fromPort=22,toPort=22,protocol=tcp,cidrs=[],cidrListAliases=[lightsail-connect]' >/dev/null || continue
+    fi
+  done
+  echo "::error::Revisar o firewall SSH da VM BAP." >&2
+  return 1
+}
+if [[ ${1:-} == fechar ]]; then fechar; exit; fi
+[[ $# == 0 && ( ${TESTAR_SSH:-} == true || ${TESTAR_SSH:-} == false ) ]]
+mkdir -m 700 "$pasta"
+limpar() {
+  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts}
+  fechar || exit 1
+}
+trap limpar EXIT
+trap 'exit 1' HUP INT TERM
+identidade=$(aws sts get-caller-identity --query Arn --output text)
+test "$identidade" = "arn:aws:sts::883332786767:assumed-role/macuxi-bap-lightsail/BAP-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+echo "Identidade OIDC confirmada."
+test "$(estado)" = "$base" || { echo "::error::Regra SSH inicial divergente."; exit 1; }
+lightsail get-instance-access-details --protocol ssh >"$pasta/acesso"
+ip=$(jq -er '.accessDetails | select(.instanceName=="macuxi-bap" and .username=="ubuntu" and .protocol=="ssh") | .ipAddress' "$pasta/acesso")
+um_ip "$ip"
+jq -er '.accessDetails.privateKey' "$pasta/acesso" >"$pasta/chave"
+jq -er '.accessDetails.certKey' "$pasta/acesso" >"$pasta/chave-cert.pub"
+jq -er '.accessDetails.hostKeys[] | [.algorithm,.publicKey] | @tsv' "$pasta/acesso" |
+  awk -v ip="$ip" '{print ip,$1,($2==$1?$3:$2)}' >"$pasta/hosts"
+ssh-keygen -lf "$pasta/hosts" >/dev/null
+ssh-keygen -Lf "$pasta/chave-cert.pub" >/dev/null
+test "$(ssh-keygen -y -P '' -f "$pasta/chave" | ssh-keygen -lf - | awk '{print $2}')" = \
+     "$(ssh-keygen -lf "$pasta/chave-cert.pub" | awk '{print $2}')"
+echo "Certificado SSH temporário e chaves de host conferidos."
+[[ $TESTAR_SSH == true ]] || exit 0
+origem=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com)
+um_ip "$origem"
+test "$(estado)" = "$base"
+printf '%s\n' "$origem" >"$pasta/origem"
+lightsail open-instance-public-ports --port-info "$(regra "$origem")" >/dev/null
+sleep 6
+estado | jq -e --arg cidr "$origem/32" '
+  length>0 and all(.[]; .[0]==22 and .[1]==22 and .[2]=="tcp" and .[5]==[])
+  and ([.[][3][]] | unique)==["lightsail-connect"] and ([.[][4][]]|unique)==[$cidr]' >/dev/null
+timeout 35 ssh -F /dev/null -i "$pasta/chave" -T -o IdentitiesOnly=yes -o BatchMode=yes \
+  -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
+  -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" \
+  'test "$(id -un)" = ubuntu && test -x "$HOME/bap-preparo/venv/bin/python" && test -d "$HOME/bap-preparo/bapcentral/web" && test -d "$HOME/bap-preparo/bapajudacatalogo/servicos"' >/dev/null
+echo "SSH e diretórios BAP conferidos."

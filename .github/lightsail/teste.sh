@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Sem tráfego externo. A CA, os certificados e o firewall são locais e descartáveis.
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+export RUNNER_TEMP GITHUB_RUN_ATTEMPT=1 GITHUB_RUN_ID=7
+RUNNER_TEMP=$(mktemp -d)
+trap 'rm -rf -- "$RUNNER_TEMP"' EXIT
+p=$RUNNER_TEMP
+export p
+ssh-keygen -q -t ed25519 -N '' -f "$p/ca"
+ssh-keygen -q -t ed25519 -N '' -f "$p/cli"
+ssh-keygen -q -s "$p/ca" -I teste -n ubuntu -V +5m "$p/cli.pub"
+cat >"$p/aws" <<'FAKE'
+#!/usr/bin/env bash
+set -eu
+echo "$2" >>"$p/chamadas"
+case "$2" in
+  get-caller-identity)
+    if [[ $CASO == conta ]]; then echo 0
+    elif [[ $* == *Account* ]]; then echo 883332786767
+    else echo "arn:aws:sts::883332786767:assumed-role/macuxi-bap-lightsail/BAP-$GITHUB_RUN_ID-1"; fi;;
+  get-open-id-connect-provider) echo '{"ClientIDList":["sts.amazonaws.com"]}';;
+  get-static-ip) echo '{"staticIp":{"attachedTo":"macuxi-bap","isAttached":true,"ipAddress":"192.0.2.1"}}';;
+  get-instance)
+    jq -n --arg n "$CASO" '{instance:{name:(if $n=="outra" then "outra" else "macuxi-bap" end),state:{name:"running"},username:"ubuntu",isStaticIp:true,publicIpAddress:"192.0.2.1",arn:"arn:aws:lightsail:sa-east-1:883332786767:Instance/00000000-0000-0000-0000-000000000000"}}';;
+  validate-template) jq empty oidc.json;;
+  deploy) [[ $* == *"macuxi-bap-oidc"* && $* == *"Instancia=arn:aws:lightsail:"* ]];;
+  get-role) echo arn:aws:iam::883332786767:role/macuxi-bap-lightsail;;
+  get-instance-port-states)
+    jq -n --argjson c "$(cat "$p/estado")" '{portStates:[{fromPort:22,toPort:22,protocol:"tcp",state:"open",cidrListAliases:["lightsail-connect"],cidrs:$c}]}' ;;
+  get-instance-access-details)
+    jq -n --rawfile k "$p/cli" --rawfile c "$p/cli-cert.pub" --rawfile pub "$p/ca.pub" --arg n "$CASO" \
+      '{accessDetails:{ipAddress:"1.1.1.1",protocol:"ssh",instanceName:"macuxi-bap",username:"ubuntu",privateKey:$k,certKey:$c,
+        hostKeys:(if $n=="semhost" then [] else [{algorithm:"ssh-ed25519",publicKey:$pub}] end)}}' ;;
+  open-instance-public-ports)
+    [[ $* == *"cidrs=[8.8.8.8/32]"* ]] || exit 3
+    echo '["8.8.8.8/32"]' >"$p/estado"
+    [[ $CASO != interrupcao ]];;
+  close-instance-public-ports)
+    [[ $* == *"cidrs=[8.8.8.8/32]"* && $CASO != falhafechar ]] || exit 3
+    echo '[]' >"$p/estado";;
+  *) exit 2;;
+esac
+FAKE
+echo -e '#!/bin/sh\necho 8.8.8.8' >"$p/curl"
+echo -e '#!/bin/sh\nexit 0' >"$p/sleep"
+cat >"$p/ssh" <<'FAKE'
+#!/bin/sh
+echo ssh >>"$p/chamadas"
+case "$*" in
+  *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*) test "$CASO" != falhassh;;
+  *) exit 7;;
+esac
+FAKE
+chmod 700 "$p"/{aws,curl,sleep,ssh}
+export PATH="$p:$PATH"
+for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao falhafechar; do
+  export CASO
+  export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
+  export TESTAR_SSH=true
+  [[ $CASO != base ]] || TESTAR_SSH=false
+  echo '[]' >"$p/estado"
+  [[ $CASO != firewall ]] || echo '["0.0.0.0/0"]' >"$p/estado"
+  : >"$p/chamadas"
+  script=conferir.sh
+  case $CASO in instalar|outra|conta) script=ativar.sh;; esac
+  rc=0
+  bash "$script" >"$p/log" 2>&1 || rc=$?
+  if grep -q 'PRIVATE KEY' "$p/log"; then exit 1; fi
+  test ! -e "$p/bap-$GITHUB_RUN_ID-1/chave"
+  test ! -e "$p/bap-$GITHUB_RUN_ID-1/acesso"
+  case $CASO in
+    instalar) test "$rc" = 0; grep -q deploy "$p/chamadas";;
+    outra|conta) test "$rc" != 0; if grep -q deploy "$p/chamadas"; then exit 1; fi;;
+    firewall|semhost|base)
+      if grep -Eq 'open-instance|close-instance|^ssh' "$p/chamadas"; then exit 1; fi
+      if [[ $CASO == base ]]; then test "$rc" = 0; else test "$rc" != 0; fi;;
+    falhafechar)
+      test "$rc" != 0; grep -q 'Revisar o firewall' "$p/log"
+      CASO=recuperar bash conferir.sh fechar
+      test "$(cat "$p/estado")" = '[]';;
+    *)
+      if [[ $CASO == sucesso ]]; then test "$rc" = 0; else test "$rc" != 0; fi
+      if [[ $CASO != interrupcao ]]; then grep -q '^ssh' "$p/chamadas"; fi
+      grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]';;
+  esac
+  echo "OK $CASO"
+done
