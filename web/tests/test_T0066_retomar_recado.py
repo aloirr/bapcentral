@@ -432,19 +432,25 @@ def test_RN_VIS_007_o_cliente_http_manda_o_token_so_no_header_com_tempo_curto_e_
     assert recados._SemRedirecionar().redirect_request(None, None, 301, "", {}, "https://outro.exemplo") is None
 
 
-# ---------------------------------------------------------------- a tela e o POST (T-0071: sem trava de recado do Alexandre)
+# ---------------------------------------------------------------- a tela e o POST (T-0071 / 1B-01: DADO_PESSOAL destrava sozinha; pausas ativas retomam em 1 clique sem recado)
 def test_T0071_pausa_dado_pessoal_herdada_retoma_em_1_clique_sem_recado_e_sem_chamar_github(ambiente, admin):
-    pausar(ambiente)
+    # 1B-01: pausa legada DADO_PESSOAL em disco destrava automaticamente na leitura sem chamar o GitHub
+    pausar(ambiente, "DADO_PESSOAL")
+    pag_livre = abrir(admin)
+    assert 'id="bt-retomar"' not in pag_livre
+    assert pausa_atual(ambiente) is None and ambiente.chamadas == []
+
+    # Pausa ativa legítima (ex.: MAXIMA_BLOQUEIO) continua retomando em 1 clique sem recado e sem chamar GitHub
+    pausar(ambiente, "MAXIMA_BLOQUEIO")
     pag = abrir(admin)
     assert retomar_ativo(pag) and nota(pag) == ""
     assert "Número do recado do Alexandre" not in pag and 'name="recado"' not in pag
-    assert "O Espelho da Máxima trouxe, no dia 26/11, uma célula que parecia CPF; os valores sensíveis são descartados sem gravar. O admin retoma aqui." in pag
     assert ambiente.chamadas == []
     assert botao(pag, "bt-retomar").index("bt-principal") > 0 and pag.index('id="bt-retomar"') < pag.index('id="bt-diag"')
     assert "Retomado." in retomar(admin)
     assert pausa_atual(ambiente) is None and ambiente.chamadas == []
     reg = pedidos(ambiente)[-1]
-    assert reg["retomar"] is True and reg["codigo"] == "DADO_PESSOAL" and reg["recado"] == "" and reg["perfil"] == "admin"
+    assert reg["retomar"] is True and reg["codigo"] == "MAXIMA_BLOQUEIO" and reg["recado"] == "" and reg["perfil"] == "admin"
 
 
 def test_RN_VIS_007_as_outras_pausas_nao_mudam_e_nunca_chamam_o_github(ambiente, admin):
@@ -464,7 +470,7 @@ def test_RN_VIS_007_as_outras_pausas_nao_mudam_e_nunca_chamam_o_github(ambiente,
 
 def test_T0071_so_o_admin_pode_retomar_e_nunca_chama_github(ambiente, admin):
     from test_T0045_visitas import logar
-    pausar(ambiente)
+    pausar(ambiente, "MAXIMA_BLOQUEIO")
     ger = logar(None, admin, "ger.t66", "gerente")
     tg = ger.get("/visitas/atualizar").text
     assert "Desde 30/11 12h31" in tg and "Rodar diagnóstico" not in tg and ">Retomar<" not in tg
@@ -475,7 +481,7 @@ def test_T0071_so_o_admin_pode_retomar_e_nunca_chama_github(ambiente, admin):
 
 
 def test_RN_VIS_010_html_da_atualizacao_traz_as_marcas_para_a_troca(ambiente, admin):
-    pausar(ambiente)
+    pausar(ambiente, "MAXIMA_BLOQUEIO")
     pag = admin.get("/visitas/atualizar", headers={"X-Requested-With": "fetch"}).text
     assert 'data-atualiza="20"' in pag and '<div class="vz-slot" data-vz="diag-recado" data-vz-digitavel></div>' in pag
     assert 'data-vz="diag-barra"' in pag and 'id="bt-retomar"' in barra(pag)

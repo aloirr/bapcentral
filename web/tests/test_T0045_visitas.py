@@ -279,14 +279,20 @@ def test_RN_VIS_005_pausa_so_sai_pelo_retomar_do_admin(v, admin, relogio):
 
 
 def test_RN_VIS_007_retomar_dado_pessoal_sem_trava_de_recado(v, admin, relogio):
-    """T-0071: DADO_PESSOAL não pausa mais; e se existir uma pausa antiga herdada no disco, o admin retoma em 1 clique."""
+    """T-0071 / 1B-01: DADO_PESSOAL não pausa mais e pausa legada em disco destrava automaticamente; pausas ativas retomam em 1 clique sem recado."""
     r = conceder(v, "diagnostico").json()
     fim(v, r["id"], "DADO_PESSOAL", fase="filtro", achados=[{"coluna": "ENDERECO", "tipo": "email", "n": 1}])
     assert v.get("/api/visitas/trabalho", headers=H).json()["pausado"] is None
-    # Simula pausa herdada de produção em disco e confirma retomada em 1 clique sem recado
+    # Pausa legada DADO_PESSOAL em disco destrava automaticamente na leitura sem perder histórico
     arq = v.app_dados / "visitas" / "estado.json"
     e = json.loads(arq.read_text(encoding="utf-8"))
     e["pausado"] = {"codigo": "DADO_PESSOAL", "desde": "2026-11-30T11:43:00-04:00"}
+    arq.write_text(json.dumps(e), encoding="utf-8")
+    assert v.get("/api/visitas/trabalho", headers=H).json()["pausado"] is None
+    assert json.loads(arq.read_text(encoding="utf-8"))["pausado"] is None
+    # Pausa ativa legítima (ex.: MAXIMA_BLOQUEIO) continua retomando em 1 clique sem recado nem nome de usuário
+    e = json.loads(arq.read_text(encoding="utf-8"))
+    e["pausado"] = {"codigo": "MAXIMA_BLOQUEIO", "desde": "2026-11-30T11:43:00-04:00"}
     arq.write_text(json.dumps(e), encoding="utf-8")
     csrf = token_form(admin, "/visitas/atualizar")
     admin.post("/visitas/retomar", data={"csrf": csrf})
@@ -531,7 +537,7 @@ def test_UX_regra12_retomar_sem_campo_de_recado_no_bloco_admin(v, admin, relogio
     arq = v.app_dados / "visitas" / "estado.json"
     v.get("/api/visitas/trabalho", headers=H)
     e = json.loads(arq.read_text(encoding="utf-8"))
-    e["pausado"] = {"codigo": "DADO_PESSOAL", "desde": "2026-11-30T11:43:00-04:00"}
+    e["pausado"] = {"codigo": "MAXIMA_BLOQUEIO", "desde": "2026-11-30T11:43:00-04:00"}
     arq.write_text(json.dumps(e), encoding="utf-8")
     t = admin.get("/visitas/atualizar").text
     bloco = t.split('class="vz-cx vz-admin"')[1].split("</section>")[0]

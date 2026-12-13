@@ -161,12 +161,21 @@ def test_T0071_visitas_dado_pessoal_saneia_sem_pausar_e_sem_gravar_cpf(tmp_path)
 
 
 def test_T0071_pausa_dado_pessoal_herdada_do_disco_retoma_em_1_clique_sem_recado(admin, amb):
-    # Simula o estado.json real de produção que estava travado em DADO_PESSOAL desde 30/11
+    # 1B-01: estado.json legado de produção travado em DADO_PESSOAL destrava automaticamente na leitura
     vis_dir = amb / "visitas"
     vis_dir.mkdir(parents=True, exist_ok=True)
     estado = dict(visitas._ESTADO_VAZIO)
     estado["pausado"] = {"codigo": "DADO_PESSOAL", "desde": "2026-11-30T11:43:00-04:00"}
     (vis_dir / "estado.json").write_text(json.dumps(estado), encoding="utf-8")
+
+    html_livre = admin.get("/visitas/atualizar").text
+    assert 'id="bt-retomar"' not in html_livre
+    assert json.loads((vis_dir / "estado.json").read_text(encoding="utf-8"))["pausado"] is None
+
+    # E qualquer pausa ativa legítima (ex.: MAXIMA_SENHA) segue retomando em 1 clique sem recado
+    estado_pausa = dict(visitas._ESTADO_VAZIO)
+    estado_pausa["pausado"] = {"codigo": "MAXIMA_SENHA", "desde": "2026-11-30T11:43:00-04:00"}
+    (vis_dir / "estado.json").write_text(json.dumps(estado_pausa), encoding="utf-8")
 
     html = admin.get("/visitas/atualizar").text
     assert 'id="bt-retomar"' in html
