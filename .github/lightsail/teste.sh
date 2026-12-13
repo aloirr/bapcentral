@@ -28,6 +28,13 @@ case "$2" in
   deploy) [[ $* == *"macuxi-bap-oidc"* && $* == *"Instancia=arn:aws:lightsail:"* ]];;
   get-role) echo arn:aws:iam::883332786767:role/macuxi-bap-lightsail;;
   get-instance-port-states)
+    if [[ -f $p/pendente ]]; then
+      echo consulta >>"$p/pendente"
+      if [[ $(wc -l <"$p/pendente") == 4 ]]; then
+        echo '["8.8.8.8/32"]' >"$p/estado"
+        rm "$p/pendente"
+      fi
+    fi
     jq -n --argjson c "$(cat "$p/estado")" '{portStates:[{fromPort:22,toPort:22,protocol:"tcp",state:"open",cidrListAliases:["lightsail-connect"],cidrs:$c}]}' ;;
   get-instance-access-details)
     jq -n --rawfile k "$p/cli" --rawfile c "$p/cli-cert.pub" --rawfile pub "$p/ca.pub" --arg n "$CASO" \
@@ -35,6 +42,8 @@ case "$2" in
         hostKeys:(if $n=="semhost" then [] else [{algorithm:"ssh-ed25519",publicKey:$pub}] end)}}' ;;
   open-instance-public-ports)
     [[ $* == *"cidrs=[8.8.8.8/32]"* ]] || exit 3
+    if [[ $CASO == tardia ]]; then touch "$p/pendente"; exit 1; fi
+    if [[ $CASO == incerta ]]; then exit 1; fi
     echo '["8.8.8.8/32"]' >"$p/estado"
     [[ $CASO != interrupcao ]];;
   close-instance-public-ports)
@@ -55,7 +64,7 @@ esac
 FAKE
 chmod 700 "$p"/{aws,curl,sleep,ssh}
 export PATH="$p:$PATH"
-for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao falhafechar; do
+for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar; do
   export CASO
   export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
   export TESTAR_SSH=true
@@ -76,13 +85,16 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
     firewall|semhost|base)
       if grep -Eq 'open-instance|close-instance|^ssh' "$p/chamadas"; then exit 1; fi
       if [[ $CASO == base ]]; then test "$rc" = 0; else test "$rc" != 0; fi;;
+    incerta)
+      test "$rc" != 0; grep -q 'Revisar o firewall' "$p/log"
+      if grep -q 'restrito ao console' "$p/log"; then exit 1; fi;;
     falhafechar)
       test "$rc" != 0; grep -q 'Revisar o firewall' "$p/log"
       CASO=recuperar bash conferir.sh fechar
       test "$(cat "$p/estado")" = '[]';;
     *)
       if [[ $CASO == sucesso ]]; then test "$rc" = 0; else test "$rc" != 0; fi
-      if [[ $CASO != interrupcao ]]; then grep -q '^ssh' "$p/chamadas"; fi
+      if [[ $CASO != interrupcao && $CASO != tardia ]]; then grep -q '^ssh' "$p/chamadas"; fi
       grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]';;
   esac
   echo "OK $CASO"

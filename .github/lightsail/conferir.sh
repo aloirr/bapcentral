@@ -20,17 +20,24 @@ base='[[22,22,"tcp",["lightsail-connect"],[],[]]]'
 regra() { printf 'fromPort=22,toPort=22,protocol=tcp,cidrs=[%s/32]' "$1"; }
 fechar() {
   [[ -f "$pasta/origem" ]] || return 0
-  local origem atual
+  local origem atual espera estavel=0
   origem=$(cat "$pasta/origem") || return 1
   um_ip "$origem" || return 1
-  for espera in 1 3 6 9; do
+  for espera in 1 2 3 5 8 10 10 10 10 10; do
     sleep "$espera"
-    atual=$(estado) || continue
+    atual=$(estado) || { estavel=0; continue; }
     if [[ "$atual" == "$base" ]]; then
+      # O Lightsail pode efetivar a abertura depois de expirar a chamada.
+      # Não confirmar a restauração sem ter visto a regra desta execução.
+      [[ -f "$pasta/observada" ]] || continue
+      estavel=$((estavel+1))
+      ((estavel >= 2)) || continue
       echo "Acesso SSH restrito ao console do Lightsail."
       return 0
     fi
+    estavel=0
     if jq -e --arg cidr "$origem/32" 'any(.[]; .[0]==22 and .[1]==22 and .[2]=="tcp" and (.[4]|index($cidr)!=null))' <<<"$atual" >/dev/null; then
+      touch "$pasta/observada"
       lightsail close-instance-public-ports --port-info "$(regra "$origem")" >/dev/null || continue
     elif [[ "$atual" == '[]' ]]; then
       lightsail open-instance-public-ports --port-info 'fromPort=22,toPort=22,protocol=tcp,cidrs=[],cidrListAliases=[lightsail-connect]' >/dev/null || continue
@@ -69,11 +76,12 @@ origem=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com)
 um_ip "$origem"
 test "$(estado)" = "$base"
 printf '%s\n' "$origem" >"$pasta/origem"
-lightsail open-instance-public-ports --port-info "$(regra "$origem")" >/dev/null
+AWS_MAX_ATTEMPTS=1 lightsail open-instance-public-ports --port-info "$(regra "$origem")" >/dev/null
 sleep 6
 estado | jq -e --arg cidr "$origem/32" '
   length>0 and all(.[]; .[0]==22 and .[1]==22 and .[2]=="tcp" and .[5]==[])
   and ([.[][3][]] | unique)==["lightsail-connect"] and ([.[][4][]]|unique)==[$cidr]' >/dev/null
+touch "$pasta/observada"
 timeout 35 ssh -F /dev/null -i "$pasta/chave" -T -o IdentitiesOnly=yes -o BatchMode=yes \
   -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
   -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" \
