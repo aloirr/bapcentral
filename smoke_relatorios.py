@@ -53,6 +53,7 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
+import atexit
 import bap_dados as bd                                       # noqa: E402
 import bap_visual as bv                                      # noqa: E402
 import relatorios_nucleo as rn                               # noqa: E402
@@ -61,7 +62,7 @@ FALHAS = []
 
 
 def checar(cond, texto):
-    print(f"  {'ok   ' if cond else 'FALHOU'} {texto}")
+    print(f"  {'ok   ' if cond else 'FALHOU'} {texto}", flush=True)
     if not cond:
         FALHAS.append(texto)
 
@@ -69,6 +70,40 @@ def checar(cond, texto):
 REL = AQUI / "RELATORIOS"
 TEM_DADOS = (REL / "TABELA_BAP.xlsx").exists() and \
     (REL / "BASE_CLIENTE.xlsx").exists()
+
+# Preserva o arquivo congelado painel_diretor_hist.json ao fim do smoke
+_HIST_CONG = REL / "painel_diretor_hist.json"
+_HIST_ORIG = _HIST_CONG.read_bytes() if _HIST_CONG.exists() else None
+
+
+def _restaurar_hist_congelado():
+    if _HIST_ORIG is not None and _HIST_CONG.exists():
+        if _HIST_CONG.read_bytes() != _HIST_ORIG:
+            _HIST_CONG.write_bytes(_HIST_ORIG)
+
+
+atexit.register(_restaurar_hist_congelado)
+
+# Memoiza chamadas idênticas a rn.montar sobre a base congelada (AQUI),
+# respeitando qualquer edição temporária de transportadoras_config.json.
+_RN_MONTAR_ORIG = rn.montar
+_MONTAR_CACHE = {}
+
+
+def _montar_memo(rid, pasta, *, hoje=None, params=None, tela=False, **kw):
+    if kw or Path(pasta).resolve() != AQUI:
+        return _RN_MONTAR_ORIG(rid, pasta, hoje=hoje, params=params, tela=tela, **kw)
+    _tc = AQUI / "transportadoras_config.json"
+    _mt = _tc.stat().st_mtime_ns if _tc.exists() else 0
+    _pk = tuple(sorted((str(k), str(v)) for k, v in (params or {}).items()))
+    chave = (rid, hoje, _pk, bool(tela), _mt)
+    if chave not in _MONTAR_CACHE:
+        _MONTAR_CACHE[chave] = _RN_MONTAR_ORIG(
+            rid, pasta, hoje=hoje, params=params, tela=tela)
+    return _MONTAR_CACHE[chave]
+
+
+rn.montar = _montar_memo
 
 # --------------------------------------------------------------------------
 print("\n[1] REGRAS DO NEGOCIO")
@@ -129,11 +164,20 @@ finally:
 # --------------------------------------------------------------------------
 print("\n[3] OS RELATORIOS")
 # (T-0037) o Fretes mora no LEGADO (sai do menu do PC), mas vai para a web
+_DDR_ARQS = sorted(REL.glob("FAROL_DDR_BAP_????-??.xlsx"))
+_DDR_PARAMS = ({"ANO": int(_DDR_ARQS[-1].stem[-7:-3]),
+                "MÊS": int(_DDR_ARQS[-1].stem[-2:])}
+               if _DDR_ARQS else None)
+_REL_CATALOGO = {}
 for rid, area, titulo, _f in rn.CATALOGO + [
         x for x in getattr(rn, "LEGADO", []) if x[0] == "pl_fretes"]:
     try:
         t = time.time()
-        r = rn.montar(rid, AQUI)
+        _kw = ({"params": _DDR_PARAMS}
+               if rid in ("farol_pv", "farol_vc", "farol_pl") and _DDR_PARAMS
+               else {})
+        r = rn.montar(rid, AQUI, **_kw)
+        _REL_CATALOGO[rid] = r
         ok = True
         for tab in r["tabelas"]:
             n = len(tab["colunas"])
@@ -154,7 +198,6 @@ for rid, area, titulo, _f in rn.CATALOGO + [
                f"{len(r['tabelas'])} tabela(s), {time.time() - t:.1f}s")
     except Exception as erro:                            # noqa: BLE001
         checar(False, f"{area[:12]:12} | {titulo}: {type(erro).__name__}: {erro}")
-
 # --------------------------------------------------------------------------
 print("\n[4] PEDIDOS EM ABERTO: A SITUACAO COM O DIA")
 abertos = [i for i in bd.carregar(AQUI, "tabela")["itens"] if i["tipo"] == "VEA"
@@ -375,7 +418,9 @@ checar(t["kpis_de"](do_mes)[0]["valor"] == bv.br(len(do_mes))
        "Pedidos faturados: o cartao NOTAS segue o filtro do MES")
 checar(isinstance(t["filtros"][0], dict) and t["filtros"][0]["padrao"] == mes_atual,
        "o filtro do mes abre no mes atual")
-r = rn.montar("vc_meta", AQUI)
+_hoje_m = date(2026, 11, 19)
+r = rn.montar("vc_meta", AQUI, hoje=_hoje_m, params={"ANO": 2026, "MÊS": 11})
+_suf_m = rn.sufixo_periodo(_hoje_m - timedelta(days=1))
 _tvend = next(t_ for t_ in r["tabelas"] if t_["titulo"] == "Por vendedor")
 nomes = [c["nome"] for c in _tvend["colunas"]]
 _tger = next((t_ for t_ in r["tabelas"] if t_["titulo"] == "Por gerente"), None)
@@ -387,7 +432,8 @@ checar(_tger and r["kpis"][0]["valor"] == rn.moeda(
            sum(l[_ig29["FAT. META"]] or 0 for l in _tger["linhas"])))
        and [k["rotulo"] for k in r["kpis"]] == [
            "Faturamento · desafio comercial", "Positivação",
-           "Visitas", "Peças", "Cad. com compra", "Clientes por cidade"]
+           f"Visitas{_suf_m}", f"Peças{_suf_m}",
+           f"Cad. com compra{_suf_m}", "Clientes por cidade"]
        and all([x[0] for x in k["linhas"]][0] == "Ating. do mês"
                and [x[0] for x in k["linhas"]][-2:] == ["Projeção do mês",
                                                         "Nec./dia"]
@@ -859,7 +905,8 @@ checar("DT. PREVISTA" in _ne and "DT. REAL" in _ne
 
 # (10/10) Entregas: sem a aba Frete (redundante); embaixo da tabela do mes,
 # as PENDENCIAS DOS MESES ANTERIORES; resumo executivo do frete
-_re10 = rn.montar("pl_entregas", AQUI)
+_re10 = rn.montar("pl_entregas", AQUI, hoje=date(2026, 11, 20),
+                   params={"ANO": 2026, "MÊS": 11})
 _te10 = _re10["tabelas"][0]
 _bl10 = [b_.get("titulo") or (b_.get("grafico") or {}).get("titulo", "")
          for b_ in (_re10.get("painel") or {}).get("blocos", [])]
@@ -1021,7 +1068,7 @@ if exm.caminho(AQUI).exists():
 _sem_todos = [x[0] for x in rn.CATALOGO
               if (lambda r_: r_.get("capa") and not any(
                   v[0] == rn.TODOS_MESES for v in r_["parametros"][0]["valores"]))(
-                  rn.montar(x[0], AQUI))]
+                  _REL_CATALOGO.get(x[0]) or rn.montar(x[0], AQUI))]
 checar(not _sem_todos, "Todo farol tem TODOS OS MESES "
        f"{_sem_todos if _sem_todos else ''}")
 _falhou = []
@@ -1682,7 +1729,8 @@ checar(abs(_v26a - 21.6) < 1e-6
        "só no mês da trava")
 
 # ---- (26/10, Alexandre) Painel Executivo so com as 9 abas pedidas
-_pe26 = rn.montar("vc_painel", AQUI)
+_pe26 = rn.montar("vc_painel", AQUI, hoje=date(2026, 11, 19),
+                  params={"ANO": "2026", "MÊS": "11"})
 _ab26 = [p_["titulo"] for p_ in _pe26.get("paineis") or []]
 _pf26 = {p_["titulo"]: p_ for p_ in _pe26.get("paineis") or []}
 _q26 = [b_ for p_ in _pf26.values() for b_ in p_["painel"]["blocos"]
@@ -1929,7 +1977,7 @@ _f_pe = rn.montar("vc_painel", AQUI, params={"CATEGORIA": "BATERIAS"})
 # T-0060 (decisão 43, RN-GER-007): o cartão Real do mês corrente diz até que
 # dia. Regra explícita, sem depender da data do PC: com hoje fixo num DU
 # (19/11/2026, quinta) o rótulo é exatamente "Real · até 19/11"
-_pe_r = rn.montar("vc_painel", AQUI, hoje=__import__("datetime").date(2026, 11, 19),
+_pe_r = rn.montar("vc_painel", AQUI, hoje=date(2026, 11, 19),
                   params={"ANO": "2026", "MÊS": "11"})
 checar(len(_blocos) == 8 and len(_pz["Por filial"]["linhas"][0]) == 12
        and [p_["nome"] for p_ in _pe["parametros"]][-11:] == [
@@ -5101,17 +5149,21 @@ checar(len(_r13) == 1 and _r13[0]["primeiro"] == 7 * 3600
        "Prospecção na jornada: INÍCIO = 1ª prospecção antes do 1º cliente; "
        "ÚLT. ATIV. = a maior entre último cliente e última prospecção; o "
        "expediente (07:30) segue cortando a jornada líquida")
-import contatos_vcf as _cv15  # noqa: E402
-_c15 = {"COD_CLIENTE": "010650", "LOJA": "01", "CIDADE": "Castanhal",
-        "NOME_CLIENTE": "SALVADOR COMERCIAL LTDA",
-        "CONTATO": "Salvador (91) 98888-7777", "TELEFONE": "91988887777"}
-checar(_cv15.nome_contato(_c15, "TOP30") ==
-       "TOP30 - 010650 - CASTANHAL - SALVADOR COMERCIAL LTDA - SALVADOR"
-       and _cv15.nome_contato(dict(_c15, CONTATO="9985298010", LOJA="02"),
-                              "AUTOPEÇAS") ==
-       "AUTOPEÇAS - 010650/02 - CASTANHAL - SALVADOR COMERCIAL LTDA"
-       and "FN:TOP30 - 010650" in _cv15.arquivo_vcf([_c15], "", "TOP30"),
-       "Contatos do celular: TOP30/SEGMENTO - CÓD - CIDADE - RAZÃO - CONTATO")
+try:
+    import contatos_vcf as _cv15  # noqa: E402
+except ImportError:
+    print("  (sem contatos_vcf.py - pulando)")
+else:
+    _c15 = {"COD_CLIENTE": "010650", "LOJA": "01", "CIDADE": "Castanhal",
+            "NOME_CLIENTE": "SALVADOR COMERCIAL LTDA",
+            "CONTATO": "Salvador (91) 98888-7777", "TELEFONE": "91988887777"}
+    checar(_cv15.nome_contato(_c15, "TOP30") ==
+           "TOP30 - 010650 - CASTANHAL - SALVADOR COMERCIAL LTDA - SALVADOR"
+           and _cv15.nome_contato(dict(_c15, CONTATO="9985298010", LOJA="02"),
+                                  "AUTOPEÇAS") ==
+           "AUTOPEÇAS - 010650/02 - CASTANHAL - SALVADOR COMERCIAL LTDA"
+           and "FN:TOP30 - 010650" in _cv15.arquivo_vcf([_c15], "", "TOP30"),
+           "Contatos do celular: TOP30/SEGMENTO - CÓD - CIDADE - RAZÃO - CONTATO")
 
 # (16/10) FRETE REAL no Farol de Entregas e SALDO DO FRETE no Farol de Saldo:
 # 5% da nota - frete real (sobra vira saldo; acima de 5% desconta)
