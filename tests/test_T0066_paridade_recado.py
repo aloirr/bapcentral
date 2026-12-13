@@ -241,8 +241,9 @@ def _visitas_lido(web, monkeypatch, tmp_path, http):
 def test_RN_VIS_007_retomar_lido_com_a_pausa_mudando_no_meio_e_RECADO_FALTA(web, monkeypatch, tmp_path):
     recados, visitas = web
     r = recado_do_coord("Retomar as visitas")
-    _pausar(tmp_path)
-    gh = _GitHubQueMudaAPausa([(r["id1"], r["texto1"])], tmp_path)
+    codigo = "DADO_PESSOAL" if "DADO_PESSOAL" in visitas.PAUSAM else "MAXIMA_SENHA"
+    _pausar(tmp_path, codigo)
+    gh = _GitHubQueMudaAPausa([(r["id1"], r["texto1"])], tmp_path, codigo)
     v = _visitas_lido(web, monkeypatch, tmp_path, gh)
     if "DADO_PESSOAL" in visitas.PAUSAM:
         assert _recusa(visitas, v, r["id1"], _agora(recados)) == visitas.RECADO_FALTA
@@ -278,7 +279,8 @@ def test_RN_VIS_007_retomar_de_outra_pausa_com_token_e_PAUSA_MUDOU_sem_ler_o_git
 
 def test_RN_VIS_007_retomar_lido_com_falha_de_leitura_e_409_com_RECADO_NAO_LEU(web, monkeypatch, tmp_path):
     recados, visitas = web
-    _pausar(tmp_path)
+    codigo = "DADO_PESSOAL" if "DADO_PESSOAL" in visitas.PAUSAM else "MAXIMA_SENHA"
+    _pausar(tmp_path, codigo)
     v = _visitas_lido(web, monkeypatch, tmp_path, lambda url, token, timeout: (500, b""))
     if "DADO_PESSOAL" in visitas.PAUSAM:
         assert _recusa(visitas, v, f"R-20261130-131803-{REMETENTE}", _agora(recados)) == visitas.RECADO_NAO_LEU
