@@ -121,10 +121,13 @@ class Usuarios:
     @staticmethod
     def _checa_senha(senha: str):
         s = senha or ""
+        if s != s.strip():
+            raise Erro("A senha não pode ter espaço no começo nem no fim.")
+        uteis = "".join(c for c in s if not c.isspace())
         tem_letra = any(c.isalpha() for c in s)
         tem_especial = any(not c.isalnum() and not c.isspace() for c in s)
-        if len(s) < SENHA_MIN or not tem_letra or not tem_especial:
-            raise Erro(f"A senha precisa de pelo menos {SENHA_MIN} caracteres, com letras e caractere especial.")
+        if len(uteis) < SENHA_MIN or not tem_letra or not tem_especial:
+            raise Erro(f"A senha precisa de pelo menos {SENHA_MIN} caracteres úteis, com letras e caractere especial.")
 
     def criar(self, login: str, senha: str, perfil: str, marcados=None, quem: str = ""):
         """`marcados` (T-0050): faróis marcados na criação; None = o perfil puro."""
