@@ -27,3 +27,15 @@ O modo padrão continua sendo o diagnóstico. Os demais modos exigem SSH, a main
 3. Antes de `copiar`, interromper alterações nos três serviços antigos e aguardar o término da tarefa de visitas. Confirmar a pausa do agendamento antigo. Em copiar, ativar e visitas enviar recibo cifrado com o mesmo identificador de corte, operação e confirmação explícita do responsável sobre as três manutenções, a pausa e o fim da execução anterior. Validade de dez minutos. A VM confere os arquivos com a origem e guarda cópia separada, privativa de root. Não substituir destinos ocupados. Em caso de falha antes da ativação, manter a VM fechada e reabrir a origem.
 4. O modo `ativar` exige cópia recente e conferida. Conferir os dois sites públicos e atualizar os clientes que usam os endereços antigos. Usar `visitas` apenas se não houver outro agendamento ativo. Em `encerrar`, remover também a chave pública temporária do Render. Manter os discos originais preservados.
 5. Em `recuar`, a VM interrompe os serviços e volta a sinalizar manutenção. Se já recebeu escritas, reconciliá-las antes de retornar o tráfego ao Render. Nenhuma operação apaga os discos de origem. Em perda do executor, conferir imediatamente a regra SSH no Lightsail.
+
+## Conferência após a migração
+
+No fluxo manual da VM, selecione `validar-copias`, SSH ligado e envelope vazio.
+A operação restaura cada arquivo compactado do corte em diretório temporário privado,
+confere o SHA-256 do pacote e o inventário completo contra o manifesto do corte.
+O diretório temporário é removido ao final de cada tentativa. A operação também exige
+os três serviços ativos com saúde HTTP 200 e o timer de Visitas ativo. A última coleta
+real deve ser conferida à parte. Nenhum serviço é reiniciado. A conferência não acessa
+o Render nem os diretórios de dados em uso e não atesta mudanças posteriores ao corte.
+
+Teste local com dados fictícios usando `python3 .github/lightsail/teste-recuperacao.py`.

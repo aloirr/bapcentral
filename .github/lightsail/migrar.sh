@@ -5,7 +5,9 @@ umask 077
 test "$(id -un)" = ubuntu
 hostname -I | tr ' ' '\n' | grep -Fxq 172.26.8.210
 base=/var/lib/bap-migracao
-sudo install -d -o root -g root -m 700 "$base"
+if [[ $1 != validar-copias ]]; then
+  sudo install -d -o root -g root -m 700 "$base"
+fi
 # Sessões interrompidas não podem se sobrepor ao operador que retomou o trabalho.
 exec 8>"$HOME/.bap-migracao.lock"
 flock -n 8
@@ -78,6 +80,22 @@ case "$operacao" in
   recuar)
     etapa=interrupcao
     sudo bash servicos-bap.sh recuar
+    ;;
+  validar-copias)
+    etapa=restauracao-temporaria
+    sudo python3 -I receber.py validar-copias
+    echo "Três cópias restauradas em pastas temporárias e conferidas por SHA-256." >&3
+    etapa=servicos
+    for nome in bap-central.service bap-catalogo.service bap-placas.service bap-visitas.timer; do
+      systemctl is-active --quiet "$nome"
+    done
+    for porta in 8101 8102 8103; do
+      [[ $(curl --noproxy '*' --max-time 8 -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$porta/saude") == 200 ]] || {
+        echo "Falha na saúde de um serviço local." >&3
+        exit 1
+      }
+    done
+    echo "Central, Catálogo e Placas saudáveis. Agendamento de Visitas ativo." >&3
     ;;
   encerrar)
     sudo test -f "$base/ativo"

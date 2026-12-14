@@ -212,11 +212,48 @@ def conferir():
             exigir(ler_origem(n, Path(d)) == manifesto[n]['disco'])
 
 
+def validar_copias():
+    """Restaura o corte isoladamente. Os arquivos ativos podem ter mudado desde então."""
+    exigir((BASE / 'ativo').is_file() and (BASE / 'ativacao').is_file())
+    nome = (BASE / 'pronta').read_text()
+    exigir(re.fullmatch(r'copia-[a-z0-9_]+', nome))
+    pasta = BASE / nome
+    exigir(pasta.is_dir() and not pasta.is_symlink())
+    registro = pasta / 'manifesto'
+    exigir(registro.is_file() and not registro.is_symlink())
+    manifesto = json.loads(registro.read_text())
+    exigir(set(manifesto) == set(DISCOS))
+    for disco in DISCOS:
+        pacote = pasta / (disco + '.tar.gz')
+        exigir(pacote.is_file() and not pacote.is_symlink())
+        exigir(resumo(pacote) == manifesto[disco]['copia'])
+        with tempfile.TemporaryDirectory(dir=BASE) as destino, tarfile.open(pacote, 'r:gz') as tar:
+            itens = tar.getmembers()
+            exigir(0 < len(itens) <= 200000)
+            tamanho = sum(m.size for m in itens)
+            exigir(tamanho < 2**31 and shutil.disk_usage(BASE).free > tamanho + 2**30)
+            nomes = set()
+            for m in itens:
+                p = PurePosixPath(m.name)
+                exigir(not p.is_absolute() and '..' not in p.parts and p not in nomes)
+                exigir(m.isdir() or m.isfile())
+                nomes.add(p)
+            tar.extractall(destino, filter='data')
+            arquivos = inventario(Path(destino))
+            exigir(arquivos and arquivos == manifesto[disco]['disco'])
+            if disco == 'placas':
+                exigir('veiculos.jsonl' in arquivos)
+            else:
+                exigir(json.loads((Path(destino) / 'usuarios.json').read_bytes())['usuarios'])
+
+
 if __name__ == '__main__':
     os.umask(0o077)
     exigir(os.getuid() == 0 and BASE.is_dir() and not BASE.is_symlink()
            and BASE.stat().st_uid == 0 and stat.S_IMODE(BASE.stat().st_mode) == 0o700)
-    if sys.argv[1] == 'visitas':
+    if sys.argv[1] == 'validar-copias':
+        validar_copias()
+    elif sys.argv[1] == 'visitas':
         confirmar('visitas')
     elif sys.argv[1] == 'acesso':
         for disco in DISCOS:
