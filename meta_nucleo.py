@@ -3510,21 +3510,17 @@ def _vendas_por_nivel(realizado: dict, equipe: dict, corte_b=None) -> dict:
                      **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS}}
     soma = {n: defaultdict(vazio) for n in NIVEIS_DA_VENDA}
     nomes = {}
+    ger_unico = _gerente_unico(equipe)
     for cod, v in (realizado.get("por_vendedor") or {}).items():
-        ficha = equipe.get(cod)
         # A CHAVE E A MESMA QUE O AGRUPAMENTO USA, nao uma inventada aqui:
         # chave_da_linha() e por codigo no vendedor e por NOME no
         # supervisor e no gerente. Montar a chave na mao fez todas as
         # linhas cairem em "(FORA DO PLANNER)" na primeira versao disto.
-        if ficha:
-            chaves = {n: chave_da_linha(n, ficha) for n in NIVEIS_DA_VENDA}
-        else:
-            # Vendeu e o PLANNER nao conhece o codigo. No SUPERVISOR e no
-            # GERENTE tudo isso junta numa linha so - eles nao tem onde
-            # pendurar. No VENDEDOR cada codigo ganha a SUA linha: e
-            # assim que se descobre que existe venda saindo no "000000".
-            chaves = {n: FORA_DO_PLANNER for n in NIVEIS_DA_VENDA}
-            chaves["vendedor"] = cod
+        chaves = _chaves_do_vendedor(cod, equipe, ger_unico)
+        if not equipe.get(cod):
+            # Vendeu e o PLANNER nao conhece o codigo. No VENDEDOR cada
+            # codigo ganha a SUA linha: e assim que se descobre que existe
+            # venda saindo no "000000".
             nomes.setdefault("vendedor", {})[cod] = (
                 f"{FORA_DO_PLANNER} {cod}" if cod != SEM_VENDEDOR_NA_NOTA
                 else cod)
@@ -3579,14 +3575,33 @@ NIVEL_BAP = "bap"
 NIVEIS_DA_FAMILIA = (NIVEL_BAP, "gerente", "supervisor", "vendedor")
 
 
-def _chaves_do_vendedor(cod: str, equipe: dict) -> dict:
+_NAO_CALCULADO = object()
+
+
+def _gerente_unico(equipe: dict):
+    """(02/12, Alexandre: "69, 72 e 74 - qual o correto?") A chave do gerente
+    quando o PLANNER tem UM gerente so. Ai ele responde pela empresa inteira:
+    a venda e a positivacao de quem esta FORA DO PLANNER sobem para ele, e o
+    numero do gerente fecha com o do Painel Executivo. Com mais de um
+    gerente devolve None e o fora do Planner fica na linha propria."""
+    gerentes = {chave_da_linha("gerente", f) for f in (equipe or {}).values()}
+    # "(sem gerente)", "(FORA DO PLANNER)": linhas tecnicas, nao pessoas
+    gerentes = {g for g in gerentes if _texto(g) and not _texto(g).startswith("(")}
+    return next(iter(gerentes)) if len(gerentes) == 1 else None
+
+
+def _chaves_do_vendedor(cod: str, equipe: dict,
+                        gerente_unico=_NAO_CALCULADO) -> dict:
     """As tres chaves (gerente, supervisor, vendedor) de um codigo."""
     ficha = equipe.get(cod)
     if ficha:
         saida = {n: chave_da_linha(n, ficha) for n in NIVEIS_DA_VENDA}
     else:
+        if gerente_unico is _NAO_CALCULADO:
+            gerente_unico = _gerente_unico(equipe)
         saida = {n: FORA_DO_PLANNER for n in NIVEIS_DA_VENDA}
         saida["vendedor"] = cod
+        saida["gerente"] = gerente_unico or FORA_DO_PLANNER
     saida[NIVEL_BAP] = "BAP"
     return saida
 
@@ -3597,9 +3612,10 @@ def pessoas_da_familia(realizado: dict, resultado: dict,
     if nivel == NIVEL_BAP:
         return ["BAP"]
     equipe = _equipe_por_vendedor((resultado or {}).get("clientes") or [])
+    ger_unico = _gerente_unico(equipe)
     vistas = set()
     for (cod, _familia) in (realizado.get("por_familia") or {}):
-        vistas.add(_chaves_do_vendedor(cod, equipe)[nivel])
+        vistas.add(_chaves_do_vendedor(cod, equipe, ger_unico)[nivel])
     return sorted(vistas)
 
 
@@ -3613,11 +3629,12 @@ def visao_por_familia(realizado: dict, resultado: dict,
     REALIZADO e o mesmo FAT TOTAL que o acompanhamento mostra para ela.
     """
     equipe = _equipe_por_vendedor((resultado or {}).get("clientes") or [])
+    ger_unico = _gerente_unico(equipe)
     nivel = nivel if nivel in NIVEIS_DA_FAMILIA else NIVEL_BAP
     junto: dict[str, dict] = {}
     for (cod, familia), v in (realizado.get("por_familia") or {}).items():
         if nivel != NIVEL_BAP and chave:
-            if _chaves_do_vendedor(cod, equipe)[nivel] != chave:
+            if _chaves_do_vendedor(cod, equipe, ger_unico)[nivel] != chave:
                 continue
         alvo = junto.get(familia)
         if alvo is None:
@@ -3692,6 +3709,7 @@ def _trocar_pelo_vendedor_da_nota(recortes: dict, resultado: dict,
     if not (realizado.get("por_vendedor") or {}):
         return
     equipe = _equipe_por_vendedor(resultado.get("clientes") or [])
+    ger_unico = _gerente_unico(equipe)
     soma, nomes = _vendas_por_nivel(realizado, equipe, corte_b)
     # (09/10) A POSITIVACAO TAMBEM E DE QUEM VENDEU: o cliente conta para o
     # vendedor que bateu a nota (liquido dele > 0 no cliente), igual ao
@@ -3704,7 +3722,7 @@ def _trocar_pelo_vendedor_da_nota(recortes: dict, resultado: dict,
         for vend, v in (c.get("por_vend") or {}).items():
             if (v.get("liquido") or 0) <= 0:
                 continue
-            ch = _chaves_do_vendedor(vend, equipe)
+            ch = _chaves_do_vendedor(vend, equipe, ger_unico)
             for nivel in NIVEIS_DA_VENDA:
                 pos[nivel][ch[nivel]].add(cod_c)
 
@@ -3738,6 +3756,7 @@ def _trocar_pelo_vendedor_da_nota(recortes: dict, resultado: dict,
                 linha[f"real_{k}"] = valores[f"real_{k}"]
             linha["real_pecas_b"] = valores["real_pecas_b"]
             linha["positivados"] = len(pos[nivel].get(chave, ()))
+            linha["clientes_positivados"] = sorted(pos[nivel].get(chave, ()))
             _refechar_acompanhamento(linha)
         # quem tem carteira mas NAO vendeu nada no proprio codigo zera o
         # realizado - senao ficaria com o da carteira, que nao e dele
@@ -3750,6 +3769,7 @@ def _trocar_pelo_vendedor_da_nota(recortes: dict, resultado: dict,
                 linha[f"real_{k}"] = 0.0
             linha["real_pecas_b"] = 0.0
             linha["positivados"] = 0
+            linha["clientes_positivados"] = []
             _refechar_acompanhamento(linha)
 
 
@@ -3902,6 +3922,40 @@ def zonas_dos_supervisores(caminho=None) -> dict:
     return saida
 
 
+def _descontar_fora_do_planner(linhas: list, extras_sup: dict) -> None:
+    """(02/12, Alexandre: "valide o faturamento") A venda de quem esta FORA
+    DO PLANNER ja sobe para o supervisor da zona do cliente. A linha
+    "(FORA DO PLANNER)" do supervisor fica so com o que NENHUMA zona pegou -
+    senao o TOTAL dos supervisores passa o do gerente (171.233 x 169.119 em
+    novembro/26)."""
+    pego = {"faturado": 0.0, "devolvido": 0.0, "realizado": 0.0,
+            "real_pecas_b": 0.0,
+            **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS}}
+    clientes = set()
+    for ex in (extras_sup or {}).values():
+        fp = ex.get("fora_planner") or {}
+        for campo in pego:
+            pego[campo] += fp.get(campo) or 0.0
+        clientes |= ex.get("clientes_positivados") or set()
+    # o cliente que um supervisor ja positivou (pela equipe ou pela zona)
+    # tambem sai da linha de fora
+    for linha in linhas:
+        if not linha.get("fora_do_planner"):
+            clientes |= set(linha.get("clientes_positivados") or ())
+    for linha in linhas:
+        if not (linha.get("fora_do_planner")
+                and linha.get("chave") == FORA_DO_PLANNER):
+            continue
+        for campo, valor in pego.items():
+            linha[campo] = (linha.get(campo) or 0.0) - valor
+        if "clientes_positivados" in linha:
+            linha["clientes_positivados"] = sorted(
+                set(linha.get("clientes_positivados") or ()) - clientes)
+            linha["positivados"] = len(linha["clientes_positivados"])
+        _fechar_positivacao(linha)
+        _refechar_acompanhamento(linha)
+
+
 def _extras_das_zonas_do_supervisor(linhas: list, realizado: dict,
                                     zonas_sup: dict, corte_b=None) -> dict:
     """{supervisor: o que somar a ele} - nas zonas dele, toda venda feita
@@ -3916,11 +3970,19 @@ def _extras_das_zonas_do_supervisor(linhas: list, realizado: dict,
             equipe[_texto(l.get("supervisor")).upper()].add(
                 _cod_vendedor(l["cod_vendedor"]))
     saida = {}
+    # (02/12) quem esta no PLANNER (tem carteira): o resto e FORA DO PLANNER
+    no_planner = set().union(*equipe.values()) if equipe else set()
     for nome, info in zonas_sup.items():
         time = equipe.get(nome, set()) | {info["cod"]}
         ex = {"faturado": 0.0, "devolvido": 0.0, "realizado": 0.0,
-              "positivados": 0, "cadastros_no_mes": 0,
-              "cadastros_com_compra": 0, "clientes": 0,
+              "cadastros_no_mes": 0, "cadastros_com_compra": 0,
+              "clientes": 0, "clientes_positivados": set(),
+              # o que a zona pegou de quem esta FORA DO PLANNER: sai da
+              # linha "(FORA DO PLANNER)" do supervisor, senao conta 2 vezes
+              "fora_planner": {"faturado": 0.0, "devolvido": 0.0,
+                               "realizado": 0.0, "real_pecas_b": 0.0,
+                               **{f"real_{k}": 0.0
+                                  for k, _, _ in CATEGORIAS}},
               "zonas": sorted(info["zonas"]), "real_pecas_b": 0.0,
               **{f"real_{k}": 0.0 for k, _, _ in CATEGORIAS}}
         # os clientes das zonas dele: de quem e a carteira (da equipe ou nao)
@@ -3942,25 +4004,38 @@ def _extras_das_zonas_do_supervisor(linhas: list, realizado: dict,
                 ex["clientes"] += 1
                 ex["cadastros_no_mes"] += l.get("cadastrado_no_mes", 0)
                 ex["cadastros_com_compra"] += l.get("cadastro_com_compra", 0)
-                # (09/10) a positivacao agora e de quem vendeu: se a
-                # equipe vendeu para ele, ja subiu pelo vendedor
-                pv_ = real.get("por_vend") or {}
-                da_eq_ = any((v_.get("liquido") or 0) > 0
-                             for k_, v_ in pv_.items()
-                             if _cod_vendedor(k_) in time)
-                ex["positivados"] += 0 if da_eq_ else real.get("positivou", 0)
+            # (09/10) a positivacao e de quem vendeu: se a equipe vendeu
+            # para ele, ja subiu pelo vendedor. (02/12) Vale para TODO
+            # cliente da zona, da carteira da equipe ou nao: o que so foi
+            # comprado de quem nao e da equipe (ex.: codigo fora do Planner)
+            # positiva para o supervisor da zona - igual ao faturamento.
+            pv_ = real.get("por_vend") or {}
+            da_eq_ = any((v_.get("liquido") or 0) > 0
+                         for k_, v_ in pv_.items()
+                         if _cod_vendedor(k_) in time)
+            if not da_eq_ and real.get("positivou"):
+                ex["clientes_positivados"].add(cod)
             # a VENDA: toda nota de quem nao e da equipe, seja o cliente da
             # carteira dela ou nao (a da equipe ja sobe pelo vendedor)
             for vend, v in (real.get("por_vend") or {}).items():
                 if _cod_vendedor(vend) in time:
                     continue
+                pecas_b_ = _soma_ate(
+                    v.get("pecas_por_dia"), corte_b, v["real_pecas"])
                 ex["faturado"] += v["faturado"]
                 ex["devolvido"] += v["devolvido"]
                 ex["realizado"] += v["liquido"]
                 for k, _, _ in CATEGORIAS:
                     ex[f"real_{k}"] += v[f"real_{k}"]
-                ex["real_pecas_b"] += _soma_ate(
-                    v.get("pecas_por_dia"), corte_b, v["real_pecas"])
+                ex["real_pecas_b"] += pecas_b_
+                if _cod_vendedor(vend) not in no_planner:
+                    fp = ex["fora_planner"]
+                    fp["faturado"] += v["faturado"]
+                    fp["devolvido"] += v["devolvido"]
+                    fp["realizado"] += v["liquido"]
+                    for k, _, _ in CATEGORIAS:
+                        fp[f"real_{k}"] += v[f"real_{k}"]
+                    fp["real_pecas_b"] += pecas_b_
         saida[nome] = ex
     return saida
 
@@ -4124,13 +4199,16 @@ def acompanhar(resultado: dict, realizado: dict, visitas=None,
             if ex:                    # os clientes das zonas do supervisor
                 # so o RESULTADO: a meta fica a soma dos vendedores ativos
                 for campo in ("faturado", "devolvido", "realizado",
-                              "positivados", "cadastros_no_mes",
-                              "cadastros_com_compra"):
+                              "cadastros_no_mes", "cadastros_com_compra"):
                     linha[campo] = (linha.get(campo) or 0) + ex[campo]
                 for k, _, _ in CATEGORIAS:
                     linha[f"real_{k}"] += ex[f"real_{k}"]
                 linha["real_pecas_b"] = (
                     (linha.get("real_pecas_b") or 0.0) + ex["real_pecas_b"])
+                linha["clientes_positivados"] = sorted(
+                    set(linha.get("clientes_positivados") or ())
+                    | ex["clientes_positivados"])
+                linha["positivados"] = len(linha["clientes_positivados"])
                 linha["real_zonas_proprias"] = ex["realizado"]
                 linha["clientes_zonas_proprias"] = ex["clientes"]
                 linha["zonas_proprias"] = ", ".join(ex["zonas"])
@@ -4142,6 +4220,8 @@ def acompanhar(resultado: dict, realizado: dict, visitas=None,
             _fechar_visita(linha)
             _fechar_cadastro(linha)
             _refechar_acompanhamento(linha)
+        if recorte == "supervisor":
+            _descontar_fora_do_planner(recortes[recorte], extras_sup)
         for linha in recortes[recorte]:
             _fechar_gaps(linha, dias, dias_rh)
             _fechar_rh(linha, dias_rh)
@@ -4349,6 +4429,17 @@ def _refechar_acompanhamento(linha: dict) -> None:
                                if linha[f"meta_{k}"] else 0.0)
 
 
+def clientes_positivados_distintos(linhas: list):
+    """(02/12) Clientes DISTINTOS que positivaram nas linhas do bloco.
+    Devolve None quando as linhas nao trazem `clientes_positivados`."""
+    if not any("clientes_positivados" in l for l in (linhas or ())):
+        return None
+    unicos = set()
+    for l in linhas:
+        unicos.update(l.get("clientes_positivados") or ())
+    return unicos
+
+
 def _total_acompanhamento(linhas: list) -> dict:
     """A linha TOTAL de UMA aba do acompanhamento: a soma daquela aba."""
     soma = total_do_recorte(linhas, "TOTAL")
@@ -4361,6 +4452,15 @@ def _total_acompanhamento(linhas: list) -> dict:
                   "cadastros_no_mes", "cadastros_com_compra",
                   "limite_disponivel", "valor_em_atraso"):
         soma[campo] = sum(l.get(campo) or 0 for l in linhas)
+    # (02/12) POSITIVACAO NO TOTAL = CLIENTES DISTINTOS. O cliente que
+    # comprou de dois vendedores conta para cada um (RV), mas no TOTAL conta
+    # uma vez - senao o total dos vendedores (74) nao bate com o gerente e o
+    # Painel Executivo (70). A soma das linhas fica em positivados_soma.
+    unicos = clientes_positivados_distintos(linhas)
+    if unicos is not None:
+        soma["positivados_soma"] = soma["positivados"]
+        soma["positivados"] = len(unicos)
+        soma["clientes_positivados"] = sorted(unicos)
     soma["conversao_cadastro"] = (
         soma["cadastros_com_compra"] / soma["cadastros_no_mes"] * 100.0
         if soma["cadastros_no_mes"] else 0.0)
