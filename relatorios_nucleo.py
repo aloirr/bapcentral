@@ -11417,6 +11417,7 @@ def _exportar_rh(ctx, parcial=None):
     formato (vendedor: a linha dele; supervisor: ele e a equipe dele;
     gerente: tudo), sem as assinaturas - e o que vai por e-mail.
     """
+    import meta_nucleo as mn_                       # noqa: PLC0415
     dados = meta_do_periodo(ctx)
     ac, comp = dados["acomp"], dados["competencia"]
     resta_b_ = _resta_b(ac)         # a parcial de RV e inteira do grupo B
@@ -11533,13 +11534,18 @@ def _exportar_rh(ctx, parcial=None):
             grupos.append(("", 2))
         return cs, grupos
 
-    def total(ls, com_sup=False):
+    def total(ls, com_sup=False, unicos=None):
+        """(02/12) `unicos` = os clientes DISTINTOS que positivaram no bloco:
+        a POSITIVACAO do TOTAL e esse numero, nao a soma das linhas (o
+        cliente que comprou de dois vendedores conta uma vez so)."""
         k = (2 if com_sup else 1) + o
         tot = ["TOTAL"] + ([""] if com_sup else []) + ([None] if o else [])
         for i in range(3):
             j = k + i * 4
             meta = sum(l[j] or 0 for l in ls)
             real = sum(l[j + 1] or 0 for l in ls)
+            if i == 1 and unicos is not None:
+                real = len(unicos)
             rv = [l[j + 3] for l in ls if l[j + 3] is not None]
             tot += [meta, real, pct_de(real, meta), sum(rv) if rv else None]
         j_rv = k + 12                     # a coluna RV TOTAL
@@ -11572,7 +11578,14 @@ def _exportar_rh(ctx, parcial=None):
     for chave, titulo, com_sup in (("gerente", "Gerente", False),
                                    ("supervisor", "Supervisores", False),
                                    ("vendedor", "Vendedores", True)):
-        ls = [l for l in ac["recortes"].get(chave, []) if _pessoa_rh(l)
+        # (02/12) no bloco dos VENDEDORES entra tambem quem vendeu FORA DO
+        # PLANNER (sem meta e sem RV): sem ele o TOTAL dos vendedores nao
+        # fechava com o do gerente e o dos supervisores.
+        ls = [l for l in ac["recortes"].get(chave, [])
+              if (_pessoa_rh(l) or (chave == "vendedor"
+                                    and l.get("fora_do_planner")
+                                    and ((l.get("realizado") or 0)
+                                         or l.get("positivados"))))
               and _do_parcial(parcial, chave, l)
               and not _inativo_sem_nada(l)]
         if parcial and not ls:
@@ -11583,10 +11596,19 @@ def _exportar_rh(ctx, parcial=None):
                                -(l.get("meta") or 0)) if com_sup
                 else (0, "", -(l.get("meta") or 0)))
         linhas = [linha(l, com_sup) for l in ls]
+        unicos = mn_.clientes_positivados_distintos(ls)
         cs, grupos = colunas(com_sup)
         t_ = tabela(titulo, cs, linhas, [tom(x) for x in linhas],
                     filtros=("SUPERVISOR",) if com_sup else (),
-                    total=total(linhas, com_sup) if len(linhas) > 1 else None)
+                    total=total(linhas, com_sup, unicos)
+                    if len(linhas) > 1 else None)
+        if extra and unicos is not None and len(linhas) > 1:
+            soma_pos = sum(l.get("positivados") or 0 for l in ls)
+            if soma_pos != len(unicos):
+                t_["obs_total"] = (
+                    f"positivação = {br(len(unicos))} clientes distintos "
+                    f"(soma das linhas {br(soma_pos)}: cliente que comprou "
+                    "de mais de uma pessoa conta uma vez no total)")
         t_["grupos"] = grupos
         t_["cores_celulas"] = [cores(x, com_sup) for x in linhas]
         if extra:           # (04/11) o Excel do RH: nivel e regra aplicada
@@ -11595,6 +11617,8 @@ def _exportar_rh(ctx, parcial=None):
             def regra_(l):
                 if l.get("vendedor_ativo") is False:
                     return "inativo no Planner do mês: sem meta e sem RV"
+                if l.get("fora_do_planner"):
+                    return "código fora do Planner: sem meta e sem RV"
                 if chave == "gerente":
                     return ("sem tabela de RV para o gerente · "
                             + texto(l.get("faixa_rh") or ""))
@@ -11639,7 +11663,6 @@ def _exportar_rh(ctx, parcial=None):
         rv_o = None                 # RV da pessoa com o real ate ontem
         if lp_ is not None and hj_ is not None:
             try:
-                import meta_nucleo as mn_               # noqa: PLC0415
                 rv_o = rv_ate_ontem(
                     mn_.rv_da_linha, _par_meta(ctx), chave_p, lp_, hj_,
                     mn_.fechar_atingimentos)

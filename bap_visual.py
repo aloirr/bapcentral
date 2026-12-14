@@ -2808,10 +2808,25 @@ def _exportar_excel_rv(rel: dict, caminho) -> Path:
                     l_m = get_column_letter(jj - 2)
                     l_r = get_column_letter(jj - 1)
                     cel.value = (f'=IFERROR({l_r}{lin}/{l_m}{lin},"")')
+                elif c["nome"] == "POSIT. REAL" and t.get("total") \
+                        and c["nome"] in idx:
+                    # (02/12) positivacao do TOTAL = clientes DISTINTOS (o
+                    # nucleo ja manda o numero); a SOMA das linhas conta duas
+                    # vezes o cliente que comprou de dois vendedores
+                    total_t = t["total"]
+                    if isinstance(total_t, (list, tuple)) \
+                            and idx[c["nome"]] < len(total_t):
+                        cel.value = total_t[idx[c["nome"]]]
                 else:
                     cel.value = f"=SUM({col_l}{primeira}:{col_l}{lin - 1})"
                 cel.font = Font(bold=True)
                 fmt(cel, c.get("tipo"), c["nome"])
+            if com_regra and t.get("obs_total"):
+                cel = ws.cell(lin, j_regra, t["obs_total"])
+                cel.font = Font(size=8, color=SUAVE[1:])
+                cel.alignment = Alignment(wrap_text=True, vertical="center")
+                ws.row_dimensions[lin].height = max(
+                    ws.row_dimensions[lin].height or 0, 36)
             celulas_total.append(
                 f"{get_column_letter(destino['TOTAL A PAGAR'])}{lin}")
             lin += 1
@@ -3369,6 +3384,10 @@ def exportar_pdf(rel: dict, caminho, max_linhas: int = 1500) -> Path:
             hist.append(Spacer(1, 4))
             hist.append(Paragraph(t["nota_pdf"], ParagraphStyle(
                 "np", parent=est_sub, textColor=cor(VERMELHO))))
+        if t.get("obs_total"):
+            hist.append(Spacer(1, 2))
+            hist.append(Paragraph(
+                f"{_titulo_tabela(t)}: {t['obs_total']}.", est_aviso))
     if rel.get("assinaturas"):
         hist.append(Spacer(1, 2 if uma else 34))
         n_a = len(rel["assinaturas"])
