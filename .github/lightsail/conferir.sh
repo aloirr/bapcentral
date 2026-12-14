@@ -51,7 +51,7 @@ if [[ ${1:-} == fechar ]]; then fechar; exit; fi
 operacao=${OPERACAO:-diagnostico}
 case "$operacao" in
   diagnostico) ;;
-  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias) [[ $TESTAR_SSH == true ]] ;;
+  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|arturo-hml) [[ $TESTAR_SSH == true ]] ;;
   *) exit 1 ;;
 esac
 if [[ $operacao =~ ^(configurar|copiar|ativar|visitas)$ ]]; then
@@ -61,11 +61,15 @@ else
 fi
 mkdir -m 700 "$pasta"
 limpar() {
-  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope}
+  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,arturo.tar.gz}
   fechar || exit 1
 }
 trap limpar EXIT
 trap 'exit 1' HUP INT TERM
+if [[ $operacao == arturo-hml ]]; then
+  node "$(dirname "$0")/arturo.mjs" receber "$pasta/arturo.tar.gz"
+fi
+unset ARTURO_HML GH_TOKEN
 identidade=$(aws sts get-caller-identity --query Arn --output text)
 test "$identidade" = "arn:aws:sts::883332786767:assumed-role/macuxi-bap-lightsail/BAP-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 echo "Identidade OIDC confirmada."
@@ -93,6 +97,17 @@ estado | jq -e --arg cidr "$origem/32" '
   length>0 and all(.[]; .[0]==22 and .[1]==22 and .[2]=="tcp" and .[5]==[])
   and ([.[][3][]] | unique)==["lightsail-connect"] and ([.[][4][]]|unique)==[$cidr]' >/dev/null
 touch "$pasta/observada"
+conectar() {
+  timeout "$1" ssh -F /dev/null -i "$pasta/chave" -T -o IdentitiesOnly=yes -o BatchMode=yes \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
+      -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" "$2"
+}
+if [[ $operacao == arturo-hml ]]; then
+  # Só código da revisão aprovada. A entrada padrão leva apenas o tar conferido.
+  destino=$(python3 -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$(dirname "$0")/arturo.sh")
+  conectar 255 "$destino" <"$pasta/arturo.tar.gz"
+  exit 0
+fi
 if [[ $operacao != diagnostico ]]; then
   cd "$(dirname "$0")"
   # O comando é fixo, sem shell fornecido pelo operador. Só o envelope cifrado segue via stdin.
@@ -109,13 +124,10 @@ bash migrar.sh
 REMOTO
   )
   tar -cf - migrar.sh receber.py preparar-bap.sh servicos-bap.sh -C "$pasta" envelope |
-    timeout 580 ssh -F /dev/null -i "$pasta/chave" -T -o IdentitiesOnly=yes -o BatchMode=yes \
-      -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
-      -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" "$destino $operacao"
+    conectar 580 "$destino $operacao"
   exit 0
 fi
-timeout 35 ssh -F /dev/null -i "$pasta/chave" -T -o IdentitiesOnly=yes -o BatchMode=yes \
-  -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
-  -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" \
-  'test "$(id -un)" = ubuntu && test -x "$HOME/bap-preparo/venv/bin/python" && test -d "$HOME/bap-preparo/bapcentral/web" && test -d "$HOME/bap-preparo/bapajudacatalogo/servicos"' >/dev/null
+# O diagnóstico deve expandir HOME no servidor.
+# shellcheck disable=SC2016
+conectar 35 'test "$(id -un)" = ubuntu && test -x "$HOME/bap-preparo/venv/bin/python" && test -d "$HOME/bap-preparo/bapcentral/web" && test -d "$HOME/bap-preparo/bapajudacatalogo/servicos"' >/dev/null
 echo "SSH e diretórios BAP conferidos."
