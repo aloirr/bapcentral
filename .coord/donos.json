@@ -244,6 +244,10 @@
       "dono": "modulo-robo"
     },
     {
+      "padrao": "ENVIAR_SITE_SEM_VPN.bat",
+      "dono": "modulo-robo"
+    },
+    {
       "padrao": "bap_dados.py",
       "dono": "engenheiro-dados"
     },
