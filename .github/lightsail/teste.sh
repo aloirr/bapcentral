@@ -57,17 +57,40 @@ echo -e '#!/bin/sh\nexit 0' >"$p/sleep"
 cat >"$p/ssh" <<'FAKE'
 #!/bin/sh
 echo ssh >>"$p/chamadas"
+case "$CASO" in arturo_ok|arturo_falha)
+  test -z "${ARTURO_HML:-}" && test -z "${GH_TOKEN:-}" || exit 4
+  case "$*" in *migrar.sh*|*executar.sh*) exit 5;; *PrivateNetwork=yes*homologar.mjs*) :;; *) exit 6;; esac
+  sha256sum >"$p/enviado" || exit 8
+  test "$CASO" = arturo_ok || exit 9;;
+esac
 case "$*" in
   *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*) test "$CASO" != falhassh;;
   *) exit 7;;
 esac
 FAKE
-chmod 700 "$p"/{aws,curl,sleep,ssh}
+cat >"$p/gh" <<'FAKE'
+#!/bin/sh
+set -eu
+test -z "${ARTURO_HML:-}"
+test "$2" = "repos/aloirr/bapcentral/git/blobs/$(cut -d: -f1 "$p/recibo")"
+cat "$p/blob"
+FAKE
+chmod 700 "$p"/{aws,curl,sleep,ssh,gh}
+node teste-arturo.mjs
+arturo=(arturo_sem_ssh arturo_envelope arturo_sem_segredo arturo_livre)
+if [[ -s $p/recibo ]]; then arturo+=(arturo_ok arturo_falha); fi
 export PATH="$p:$PATH"
-for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar; do
+for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}"; do
   export CASO
   export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
-  export TESTAR_SSH=true
+  export TESTAR_SSH=true OPERACAO=diagnostico PACOTE_AGE='' ARTURO_HML='' GH_TOKEN=''
+  if [[ $CASO == arturo_* ]]; then OPERACAO='arturo-hml'; fi
+  case $CASO in
+    arturo_sem_ssh) TESTAR_SSH=false;;
+    arturo_envelope) PACOTE_AGE=indevido;;
+    arturo_livre) OPERACAO='arturo-hml; true';;
+    arturo_ok|arturo_falha) ARTURO_HML=$(cat "$p/recibo"); GH_TOKEN=ficticio; : >"$p/enviado";;
+  esac
   [[ $CASO != base ]] || TESTAR_SSH=false
   echo '[]' >"$p/estado"
   [[ $CASO != firewall ]] || echo '["0.0.0.0/0"]' >"$p/estado"
@@ -79,7 +102,14 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   if grep -q 'PRIVATE KEY' "$p/log"; then exit 1; fi
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/chave"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/acesso"
+  test ! -e "$p/bap-$GITHUB_RUN_ID-1/arturo.tar.gz"
   case $CASO in
+    arturo_ok|arturo_falha)
+      if [[ $CASO == arturo_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
+      grep -q '^5af62699a4ed74af5487243a08acd5f3809f660f44b1d51cf33580fe56040413 ' "$p/enviado"
+      if grep -Fqf "$p/recibo" "$p/log"; then exit 1; fi
+      grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]';;
+    arturo_*) test "$rc" != 0; test ! -s "$p/chamadas";;
     instalar) test "$rc" = 0; grep -q deploy "$p/chamadas";;
     outra|conta) test "$rc" != 0; if grep -q deploy "$p/chamadas"; then exit 1; fi;;
     firewall|semhost|base)

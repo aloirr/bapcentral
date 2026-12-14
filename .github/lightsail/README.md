@@ -39,3 +39,75 @@ real deve ser conferida à parte. Nenhum serviço é reiniciado. A conferência 
 o Render nem os diretórios de dados em uso e não atesta mudanças posteriores ao corte.
 
 Teste local com dados fictícios usando `python3 .github/lightsail/teste-recuperacao.py`.
+
+## Ensaio privado e descartável do Arturo (T-0081)
+
+A única operação nova é `arturo-hml`. Usa o mesmo fluxo manual, titular, main, OIDC,
+certificado do Lightsail, verificação do host, janela SSH /32 e conferência de fechamento.
+Exige SSH marcado e campo `pacote` vazio. Não chama a migração. Não serve para instalar
+o Arturo, alterar o serviço pessoal ou publicar uma URL.
+
+### Procedência e verificação local
+
+| Objeto | Identificador fixado nesta revisão |
+| --- | --- |
+| Commit Git SHA-256 do Arturo | `bbad7259098b64db8dd796e1025da4752de64608fb6bdce91da121020d5f4dbb` |
+| SHA-256 de Arturo-retomada-bbad725.zip | `ee50d21829d1f908bee16c05d56bc578441a0694dbfc4acc65cd30a18596b91b` |
+| SHA-256 de Arturo-homologacao.tar.gz | `5af62699a4ed74af5487243a08acd5f3809f660f44b1d51cf33580fe56040413` |
+
+Na origem, use o checkout SHA-256 preservado e o ZIP original. A ferramenta compara
+o HEAD e o arquivo de fontes com `git archive` da revisão, confere o ZIP completo e
+extrai em memória somente os membros esperados. A referência de confiança são os
+hashes revisados no PR. Não há atestado de assinatura do autor. Na troca de versão,
+reconstruir e comparar o módulo de homologação, a interface, as dependências e os SQLs
+antes de revisar novos hashes.
+
+Com Git, Python 3, Node 22+, jq e OpenSSH, a partir da raiz do repositório, execute
+os cinco passos locais. O GitHub, a AWS e o SSH do ensaio são simulados.
+
+1. `node scripts/coord.mjs verificar --base origin/main`
+2. `node .github/lightsail/arturo.mjs conferir "$ARTURO_ZIP" "$ARTURO_GIT"`
+3. `ARTURO_ZIP="$ARTURO_ZIP" ARTURO_GIT="$ARTURO_GIT" bash .github/lightsail/teste.sh`
+4. `bash .github/lightsail/teste-unidade.sh`
+5. `python3 .github/lightsail/teste-recuperacao.py`
+
+Use caminhos absolutos nas variáveis. Sem o ZIP e o Git privados, o passo 3 também
+roda com as variáveis ausentes, omitindo os dois casos de transporte positivo.
+
+### Entrega e execução após aprovações separadas
+
+1. Após autorização nominal do merge, conferir a revisão efetiva da main. Só depois
+   de autorização para o ensaio, em cliente local confiável, usar
+   `node .github/lightsail/arturo.mjs entregar "$ARTURO_ZIP" "$ARTURO_GIT"`.
+   O cliente requer a CLI gh autenticada com acesso de gravação a Contents e Secrets
+   apenas no bapcentral. O executor mantém as permissões originais. Sem acesso ao
+   cofre, parar antes da entrega. Não fornecer a chave pelo campo de entrada do fluxo.
+2. O cliente gera uma chave AES-256-GCM aleatória, autentica o contexto da revisão
+   e envia ao GitHub apenas o tar cifrado como objeto Git sem referência. O objeto
+   cifrado pode permanecer acessível pelo identificador. A chave e o identificador
+   vão juntos para o segredo temporário `ARTURO_HML_BBAD725`. Não executar entregas
+   simultâneas. Não guardar a chave em arquivos, commits, argumentos ou logs.
+3. Mantenha o cliente aberto. Em até 15 minutos, o titular pode disparar uma vez
+   `bap-vm.yml` na main com as opções acima. A janela limita a aceitação pelo código,
+   sem expiração nativa do segredo. O cliente retira e confere a ausência do segredo
+   ao fim da janela ou quando interrompido normalmente. Se o cliente for perdido ou
+   a remoção falhar, conferir e remover o segredo no GitHub imediatamente. Qualquer
+   falha de entrega exige conferir o cofre antes de repetir.
+4. O executor autentica e confere o tar antes de abrir a porta. O tar fica em pasta
+   privativa, segue por stdin via SSH e é removido ao sair. A unidade transitória
+   `arturo-hml-bbad725.service` confere novamente o tar, o inventário e o binário
+   Node preexistente. Só o usuário dinâmico extrai o pacote e roda o teste com
+   `--liftoff-only`. A conta, a borda Cloudflare simulada, o banco PGlite e a porta
+   127.0.0.1:3411 ficam no ensaio isolado. Não há tráfego externo, DNS ou e-mail.
+5. Exigir sucesso do primeiro acesso, rejeição da senha anterior e novo login, além
+   de HTTP 200 nos serviços locais e estabilidade das unidades antes e depois.
+   Conferir o fechamento do SSH e a retirada do segredo separadamente.
+
+### Reversão
+
+A unidade termina em sucesso ou falha, com limite de 120 segundos e mais 10 para
+parada. O systemd descarta processos, usuário, rede e arquivos temporários. Em
+interrupção, aguardar esse limite e conferir somente a unidade transitória. Se ainda
+ativa, parar exclusivamente `arturo-hml-bbad725.service`. Não usar a operação
+`recuar` da BAP. Não parar ou restaurar `arturo.service` nem serviços da BAP.
+Se o executor for perdido, aplicar também a conferência de firewall descrita acima.

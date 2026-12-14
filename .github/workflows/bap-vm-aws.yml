@@ -1,6 +1,9 @@
 name: BAP — credencial temporária do Lightsail
 on:
   workflow_call:
+    secrets:
+      arturo:
+        required: false
     inputs:
       operacao:
         type: string
@@ -44,6 +47,8 @@ jobs:
           retry-max-attempts: 2
       - name: Validar identidade e acesso temporário
         env:
+          ARTURO_HML: ${{ secrets.arturo }}
+          GH_TOKEN: ${{ inputs.operacao == 'arturo-hml' && github.token || '' }}
           OPERACAO: ${{ inputs.operacao }}
           PACOTE_AGE: ${{ inputs.pacote }}
           TESTAR_SSH: ${{ inputs.ssh }}
