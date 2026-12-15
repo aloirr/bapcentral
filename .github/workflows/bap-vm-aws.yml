@@ -5,6 +5,10 @@ on:
       arturo:
         required: false
     inputs:
+      somente_https_arturo:
+        type: boolean
+        required: false
+        default: false
       destinatario:
         type: string
         required: false
@@ -51,8 +55,9 @@ jobs:
       - name: Validar identidade e acesso temporário
         env:
           ARTURO_HML: ${{ inputs.operacao == 'arturo-hml' && secrets.arturo || '' }}
+          SOMENTE_HTTPS_ARTURO: ${{ inputs.somente_https_arturo }}
           ARTURO_WEB_DESTINATARIO: ${{ inputs.destinatario }}
-          GH_TOKEN: ${{ inputs.operacao == 'arturo-hml' && github.token || '' }}
+          GH_TOKEN: ${{ !inputs.somente_https_arturo && inputs.operacao == 'arturo-hml' && github.token || '' }}
           OPERACAO: ${{ inputs.operacao }}
           PACOTE_AGE: ${{ inputs.pacote }}
           TESTAR_SSH: ${{ inputs.ssh }}

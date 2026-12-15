@@ -124,9 +124,11 @@ Se o executor for perdido, aplicar também a conferência de firewall descrita a
 
 ## Primeira implantação do Arturo Web (T-0084)
 
-`arturo-implantar` instala somente o servidor 0.7.0 na `macuxi-bap`. A operação usa
-o mesmo titular, primeira tentativa na main, OIDC, certificado temporário, host
-conferido, trava e regra SSH /32 do diagnóstico. O merge não dispara a instalação.
+Na `macuxi-bap`, a operação `arturo-implantar` tem dois modos exclusivos.
+Por padrão, instala o servidor 0.7.0. Marcar `somente_https_arturo` seleciona
+a manutenção prévia do proxy e impede a instalação do servidor nessa execução.
+Ambos exigem o titular, primeira tentativa na main, OIDC, certificado temporário,
+host conferido, trava e regra SSH /32 do diagnóstico. O merge não dispara o fluxo.
 O acesso do diagnóstico foi conferido no
 [run 49508079234](https://github.com/aloirr/bapcentral/actions/runs/49508079234).
 
@@ -167,7 +169,52 @@ O acesso do diagnóstico foi conferido no
    aceita recarga do arquivo por sinal com o mesmo PID. Em versão anterior,
    o bloco [virtualhost.caddy](arturo-web/virtualhost.caddy) precisa estar ativo
    por manutenção previamente autorizada, concatenado literalmente ao modelo.
-   A operação nunca reinicia o proxy nem modifica os modelos do BAP.
+   Com `somente_https_arturo=false`, a instalação mantém o processo do proxy
+   e os modelos do BAP.
+
+### Manutenção do HTTPS antes da instalação (T-0089)
+
+A [execução 49659302397](https://github.com/aloirr/bapcentral/actions/runs/49659302397)
+confirmou OIDC, certificado, SSH e a entrega assinada na VM. Parou em `caddy`
+antes de provisionar o banco ou a conta. O processo em uso não confirmou
+recarga por sinal. Houve duas confirmações de fechamento do SSH.
+
+A manutenção fixa de `bap-vm.yml` se aplica a esse estado inicial.
+**Exige janela e autorização explícita para reiniciar o proxy compartilhado.**
+O HTTPS dos sites BAP pode sofrer interrupção breve.
+
+1. Conferir autorização, CI, titular, SHA da main e histórico sem operação
+   concorrente ou incerta. Preparar a origem na Cloudflare mantendo o proxy,
+   o redirecionamento geral e `/baixar`. Deixar passar o desafio HTTP do ACME.
+   Selecionar `operacao=arturo-implantar` com `somente_https_arturo=true` e
+   `ssh=true`. Deixar `pacote` e `destinatario` vazios. Sem a opção marcada,
+   o fluxo nunca deduz manutenção pela ausência do destinatário.
+2. Antes da troca, a operação exige os serviços saudáveis, os recursos e as
+   portas da primeira instalação livres, PostgreSQL 16 ou 17 disponível e
+   Caddy do Ubuntu com versão exata `2.6.2`. Uma consulta sem resultado ou
+   outra versão interrompe a manutenção. O fluxo confere a unidade original
+   sem complementos, o processo e os hashes do modelo e do arquivo ativo. Valida com o Caddy
+   existente as duas configurações, inclusive a de recuo. Nenhum pacote da
+   aplicação ou credencial de login participa desta operação.
+3. A troca atômica acrescenta unicamente `virtualhost.caddy` ao Caddyfile. O
+   único reinício permitido é o de `bap-proxy.service`. Conferir as quatro
+   rotas HTTPS do BAP, a identidade dos demais serviços e o certificado da
+   origem do Arturo. Antes de instalar o servidor, a prova local espera
+   redirecionamento HTTP 308 e HTTPS 502 na porta de destino ainda livre.
+   Esse 502 não autoriza publicar o painel.
+4. Exigir o sucesso da execução e os dois fechamentos do SSH. Em falha após
+   a troca, a operação tenta repor somente o arquivo desta execução e pode
+   reiniciar o mesmo proxy para restabelecer a configuração anterior. Restaurar
+   na Cloudflare a configuração de entrada e conferir os sites e `/baixar`.
+   Em interrupção, recuo incerto ou falha de limpeza, preservar o estado e
+   solicitar inspeção. A limpeza pode falhar com a configuração já aplicada.
+   Nunca repetir a operação automaticamente.
+5. Após o aceite e a autorização de instalação, seguir [Execução e aceite](#execução-e-aceite)
+   em nova execução de `arturo-implantar`, com `somente_https_arturo=false`,
+   novo destinatário e `pacote` vazio. O executor busca o servidor assinado.
+   O instalador reconhece o bloco já ativo e exige a permanência do processo
+   do proxy durante toda a instalação. Manter o redirecionamento geral até o
+   aceite de saúde e login na origem.
 
 ### Primeira conta sem cofre de Actions (T-0087)
 
@@ -233,8 +280,8 @@ preservar o estado e pedir inspeção autorizada. Nunca repetir o provisionament
 Após aprovação nominal do PR de governança, CI verde, merge e autorização
 específica da instalação, confirmar o titular, o SHA da main e a inexistência
 de execução concorrente ou incerta. Usar o formulário de `bap-vm.yml` com
-`arturo-implantar`, SSH marcado, `pacote` vazio e `destinatario` igual ao código
-público AT1 do titular. As outras operações exigem este último campo vazio.
+`arturo-implantar`, SSH marcado, `somente_https_arturo` desmarcado, `pacote`
+vazio e `destinatario` igual ao código público AT1 do titular. As outras operações exigem este último campo vazio.
 A lista de arquivos, o destino e os comandos são fixos. O ensaio antigo e a migração BAP não participam.
 
 - O executor valida o ponto público, a assinatura e o pacote antes de abrir SSH.
@@ -279,5 +326,6 @@ bash teste-acesso.sh
 bash teste-banco.sh
 bash teste-servico.sh
 bash teste-proxy.sh
+bash teste-https.sh
 bash teste-fluxo.sh
 ```

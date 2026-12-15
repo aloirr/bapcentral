@@ -57,6 +57,16 @@ echo -e '#!/bin/sh\nexit 0' >"$p/sleep"
 cat >"$p/ssh" <<'FAKE'
 #!/bin/sh
 echo ssh >>"$p/chamadas"
+case "$CASO" in https_*)
+  test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
+  case "$*" in
+    *migrar.sh*|*homologar.mjs*|*"$sentinela"*) exit 5;;
+    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*preparar-https.sh*" -- https") :;;
+    *) exit 6;;
+  esac
+  tar -xf - -C "$p/manutencao" || exit 8
+  test "$CASO" = https_ok || exit 11;;
+esac
 case "$CASO" in web_*)
   test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}" || exit 4
   case "$*" in
@@ -120,16 +130,30 @@ export PATH="$p:$PATH"
 web=(web_sem_ssh web_envelope web_livre web_sem_codigo web_invalido web_privado web_fora web_assinatura web_ok web_falha)
 atualizar=(atualizar_sem_ssh atualizar_envelope atualizar_destinatario atualizar_livre atualizar_ok atualizar_falha)
 export sentinela
+web+=(https_sem_ssh https_envelope https_destinatario https_livre https_direto https_diagnostico
+      https_hml https_visitas https_valor https_vazio https_ok https_falha)
 sentinela=$(node arturo-web/acesso.mjs gerar | node arturo-web/acesso.mjs publico)
 for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}" "${atualizar[@]}"; do
   export CASO
   export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
   export TESTAR_SSH=true OPERACAO=diagnostico PACOTE_AGE='' ARTURO_HML='' GH_TOKEN=''
-  export ARTURO_WEB_DESTINATARIO=''
+  export ARTURO_WEB_DESTINATARIO='' SOMENTE_HTTPS_ARTURO=false
+  if [[ $CASO == https_* ]]; then OPERACAO='arturo-implantar'; SOMENTE_HTTPS_ARTURO=true; fi
   if [[ $CASO == arturo_* ]]; then OPERACAO='arturo-hml'; fi
   if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_DESTINATARIO=$sentinela; fi
   if [[ $CASO == atualizar_* ]]; then OPERACAO='atualizar-bap'; fi
   case $CASO in
+    https_sem_ssh) TESTAR_SSH=false;;
+    https_envelope) PACOTE_AGE=indevido;;
+    https_destinatario) ARTURO_WEB_DESTINATARIO=$sentinela;;
+    https_livre) OPERACAO='arturo-implantar; true';;
+    https_direto) OPERACAO='arturo-https-manutencao';;
+    https_diagnostico) OPERACAO=diagnostico;;
+    https_hml) OPERACAO='arturo-hml';;
+    https_visitas) OPERACAO=visitas;;
+    https_valor) SOMENTE_HTTPS_ARTURO=sim;;
+    https_vazio) SOMENTE_HTTPS_ARTURO='';;
+    https_ok|https_falha) mkdir "$p/manutencao";;
     web_sem_ssh) TESTAR_SSH=false;;
     web_envelope) PACOTE_AGE=indevido;;
     web_livre) OPERACAO='arturo-implantar; true';;
@@ -165,6 +189,19 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/entrega"
   if grep -Fq "$sentinela" "$p/log"; then exit 1; fi
   case $CASO in
+    https_ok|https_falha)
+      if [[ $CASO == https_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
+      grep -Fxq 'Arturo HTTPS: manutenção exclusiva solicitada.' "$p/log"
+      arquivos=(banco.sh proxy.sh virtualhost.caddy servico.sh instalar.sh preparar-https.sh)
+      printf '%s\n' "${arquivos[@]}" | sort >"$p/lista"
+      find "$p/manutencao" -mindepth 1 -printf '%P\n' | sort | cmp "$p/lista" -
+      for arq in "${arquivos[@]}"; do cmp "arturo-web/$arq" "$p/manutencao/$arq"; done
+      mv "$p/manutencao" "$p/$CASO"
+      test "$(grep -c '^ssh$' "$p/chamadas")" = 1
+      grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
+      bash conferir.sh fechar >>"$p/log"
+      test "$(grep -c 'restrito ao console' "$p/log")" = 2;;
+    https_*) test "$rc" != 0; test ! -s "$p/chamadas";;
     web_ok|web_falha)
       if [[ $CASO == web_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       cmp arturo-web/instalar.sh "$p/recebido/instalar.sh"
