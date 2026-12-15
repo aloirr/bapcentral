@@ -118,7 +118,7 @@ def conferir(pasta):
 def preparar():
     pasta = Path("entrega")
     pasta.mkdir(mode=0o700)
-    # Se o repositório também configurar as variáveis, elas devem coincidir.
+    # Se o ambiente local informar valores opcionais, exigir coincidência com os valores fixos.
     for nome, esperado in (("ARTURO_WEB_CHAVE", CHAVE), ("ARTURO_WEB_ISSUE", ISSUE)):
         valor = os.environ.get(nome, "")
         exigir(not valor or valor.encode("ascii") == esperado, "configuração divergente")

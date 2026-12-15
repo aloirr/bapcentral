@@ -11,6 +11,10 @@ on:
         description: Envelope age em Base64 para configurar ou confirmar o corte em copiar, ativar e visitas.
         type: string
         required: false
+      destinatario:
+        description: Código público AT1 do aparelho, somente para arturo-implantar. Nunca informe senha ou chave privada.
+        type: string
+        required: false
       ssh:
         description: "Testar SSH com abertura temporária de 22/TCP para o IP do executor"
         type: boolean
@@ -28,8 +32,8 @@ jobs:
     uses: ./.github/workflows/bap-vm-aws.yml
     secrets:
       arturo: ${{ inputs.operacao == 'arturo-hml' && secrets.ARTURO_HML_BBAD725 || '' }}
-      senha_web: ${{ inputs.operacao == 'arturo-implantar' && secrets.ARTURO_WEB_SENHA_INICIAL || '' }}
     with:
       ssh: ${{ inputs.ssh }}
       operacao: ${{ inputs.operacao }}
       pacote: ${{ inputs.pacote }}
+      destinatario: ${{ inputs.destinatario }}

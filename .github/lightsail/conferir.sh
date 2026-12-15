@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ $- != *x* ]]
-senha_web=${ARTURO_WEB_SENHA:-}
-unset ARTURO_WEB_SENHA
-export -n senha_web
+destinatario=${ARTURO_WEB_DESTINATARIO:-}
+unset ARTURO_WEB_DESTINATARIO
 umask 077
 export AWS_REGION=sa-east-1 AWS_DEFAULT_REGION=sa-east-1 AWS_PAGER="" AWS_MAX_ATTEMPTS=2
 vm=macuxi-bap
@@ -53,6 +52,7 @@ fechar() {
 if [[ ${1:-} == fechar ]]; then fechar; exit; fi
 [[ $# == 0 && ( ${TESTAR_SSH:-} == true || ${TESTAR_SSH:-} == false ) ]]
 operacao=${OPERACAO:-diagnostico}
+[[ $operacao == arturo-implantar || -z $destinatario ]]
 case "$operacao" in
   diagnostico) ;;
   preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|arturo-hml|arturo-implantar) [[ $TESTAR_SSH == true ]] ;;
@@ -66,7 +66,7 @@ fi
 mkdir -m 700 "$pasta"
 limpar() {
   local rc=$?
-  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,arturo.tar.gz,senha} || rc=1
+  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,arturo.tar.gz,destinatario} || rc=1
   if [[ $operacao == arturo-implantar ]]; then rm -rf -- "$pasta/entrega" || rc=1; fi
   fechar || rc=1
   exit "$rc"
@@ -79,12 +79,12 @@ fi
 unset ARTURO_HML GH_TOKEN
 if [[ $operacao == arturo-implantar ]]; then
   web=$(realpath "$(dirname "$0")/arturo-web")
-  printf '%s' "$senha_web" >"$pasta/senha"
-  unset senha_web
-  python3 -I "$web/conferir-login.py" validar <"$pasta/senha"
+  # Apenas o ponto público do aparelho. A VM e o titular criam as chaves privadas localmente.
+  printf '%s' "$destinatario" >"$pasta/destinatario"
+  node "$web/acesso.mjs" validar <"$pasta/destinatario"
   (cd "$pasta" && timeout 90 python3 -I "$web/entrega.py" preparar)
 fi
-unset senha_web ARTURO_WEB_CHAVE ARTURO_WEB_ISSUE
+unset destinatario ARTURO_WEB_CHAVE ARTURO_WEB_ISSUE
 identidade=$(aws sts get-caller-identity --query Arn --output text)
 test "$identidade" = "arn:aws:sts::883332786767:assumed-role/macuxi-bap-lightsail/BAP-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 echo "Identidade OIDC confirmada."
@@ -122,7 +122,7 @@ if [[ $operacao == arturo-implantar ]]; then
   # Nem o operador nem a release podem substituir os scripts da instalação.
   destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$web/receber.sh")
   tar -cf - -C "$web" banco.sh proxy.sh virtualhost.caddy servico.sh iniciar.sh instalar.sh \
-      conferir-login.py entrega.py -C "$pasta" senha entrega | conectar 570 "$destino"
+      acesso.mjs conferir-login.py entrega.py -C "$pasta" destinatario entrega | conectar 570 "$destino"
   exit 0
 fi
 if [[ $operacao == arturo-hml ]]; then
