@@ -535,7 +535,9 @@ def test_T0069_indicadores_sem_intervalo_saem_e_um_aviso_so_diz_isso(com_tempo):
     assert "% CONVERSÃO NOS VISITADOS" not in c and "% 1ª VISITA" not in c and ">—<" not in c
     aviso = intervalo.AVISO_INTERVALO_SEM_INDICADORES.format(indicadores="% Conversão nos visitados e % 1ª visita")
     assert aviso == "% Conversão nos visitados e % 1ª visita não se somam em intervalo de datas. Veja por mês."
-    assert c.count(aviso) == 1 and '<p class="aviso atencao">' + aviso in c
+    assert c.count(aviso) == 1 and '<p class="aviso atencao">' + aviso not in c
+    painel_notif = c.split('class="bap-notif-painel"', 1)[1].split('class="bap-notif-rodape"', 1)[0]
+    assert aviso in painel_notif
     assert intervalo.AVISO_INTERVALO_SEM_INDICADOR not in c
     assert "rrm-sem" not in c
     mes = _corpo(com_tempo.get("/painel?aba=produtividade").text)

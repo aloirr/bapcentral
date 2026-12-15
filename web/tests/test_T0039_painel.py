@@ -90,9 +90,10 @@ def test_T0039_supervisor_invalido_no_mes_fechado_avisa_so_naquela_competencia(a
     anterior = pacote["relatorios"]["vc_painel"]["mes_anterior"]
     anterior["supervisores"].append("")
     assert postar(admin, pacote).status_code == 200
-    aviso = pacotes.AVISO_SUPERVISOR_RECUSADO
-    assert aviso not in admin.get("/painel").text
-    assert admin.get("/painel?mes=ant").text.count(aviso) == 1
+    aviso_tit = pacotes.AVISO_SUPERVISOR_RECUSADO.removesuffix(". Veja no PC.")
+    assert aviso_tit not in admin.get("/painel").text
+    ant_html = admin.get("/painel?mes=ant").text
+    assert ant_html.count(aviso_tit) == 1 and "Veja no PC." in ant_html and 'class="bap-notif-painel"' in ant_html
 
 
 @pytest.mark.parametrize("nome", ["_interno", "", "x" * 61])
@@ -178,7 +179,8 @@ def test_T0039_pacote_com_mes_anterior_invalido_chega_e_mostra_o_aviso(admin):
     p["relatorios"]["vc_painel"]["mes_anterior"]["fechado"] = False
     assert postar(admin, p).status_code == 200
     h = admin.get("/painel").text
-    assert pacotes.AVISO_MES_ANTERIOR_RECUSADO in h and 'aria-label="Mês"' not in h and 'aria-label="Supervisor"' in h
+    aviso_tit = pacotes.AVISO_MES_ANTERIOR_RECUSADO.removesuffix(". Veja no PC.")
+    assert aviso_tit in h and "Veja no PC." in h and 'class="bap-notif-painel"' in h and 'aria-label="Mês"' not in h and 'aria-label="Supervisor"' in h
 
 
 # ------------------------------------------------------------------ tela (§10.14.2, §10.7.6)

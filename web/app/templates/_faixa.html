@@ -34,12 +34,51 @@
 </nav>
 {% endif %}{% endmacro %}
 
+{# T-0087: Sininho de notificações (paridade 1:1 ERP/FDV · tokens oficiais BAP AUTOPARTS).
+   Desktop (`pc=true`): renderiza a lista SSR uma única vez (sem duplicação de texto).
+   Celular (`pc=false`): renderiza apenas o gatilho e a casca do painel; bc3.js sincroniza a partir do host desktop. #}
+{% macro sino_notificacoes(notificacoes=None, pc=true) %}
+{% set notifs = notificacoes or [] %}
+{% set qtd = notifs|length %}
+{% set rot_sino = 'Notificações, nenhuma não lida' if qtd == 0 else ('Notificações, 1 não lida' if qtd == 1 else 'Notificações, ' ~ qtd ~ ' não lidas') %}
+{% set suf = 'pc' if pc else 'cel' %}
+<div class="bap-sino-caixa{{ ' bap-sino-pc' if pc else ' bap-sino-cel' }}" data-sino-host="{{ suf }}">
+  <button type="button" class="bap-sino" aria-label="{{ rot_sino }}" aria-haspopup="dialog" aria-expanded="false">
+    <svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/></svg>
+    <span class="bap-sino-ponto" aria-hidden="true"{% if qtd == 0 %} hidden{% endif %}></span>
+  </button>
+  <div class="bap-notif-painel" role="dialog" aria-labelledby="bap-notif-tit-{{ suf }}" tabindex="-1" hidden>
+    <h2 id="bap-notif-tit-{{ suf }}" class="bap-notif-cab">Notificações</h2>
+    <div class="bap-notif-lista">
+      {% if pc and qtd > 0 %}
+      <ul class="bap-notif-ul">
+        {% for n in notifs %}
+        <li>{% if n.href %}<a class="bap-notif-item" href="{{ n.href }}" data-notif-id="{{ n.id }}" data-href-rot="{{ n.href_rot }}">{% else %}<button type="button" class="bap-notif-item" data-notif-id="{{ n.id }}">{% endif %}
+          <span class="bap-notif-icone"><svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/></svg></span>
+          <span class="bap-notif-corpo">
+            <span class="bap-notif-titulo" data-lida="nao"><span class="bap-notif-ponto" aria-hidden="true"></span><span class="bap-notif-tit-txt">{{ n.titulo }}</span><span class="sr"> (não lida)</span></span>
+            {% if n.texto %}<span class="bap-notif-texto">{{ n.texto }}</span>{% endif %}
+            {% if n.href and n.href_rot %}<span class="bap-notif-acao">{{ n.href_rot }}</span>{% endif %}
+            {% if n.quando %}<span class="bap-notif-quando">{{ n.quando }}</span>{% endif %}
+          </span>
+        {% if n.href %}</a>{% else %}</button>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="bap-notif-estado">Nenhuma notificação</p>
+      {% endif %}
+    </div>
+    <div class="bap-notif-rodape"><button type="button" class="bap-notif-limpar"{% if qtd == 0 %} disabled{% endif %}>Marcar todas como lidas</button></div>
+  </div>
+</div>
+{% endmacro %}
+
 {# a faixa das telas sem farol (Usuários, Trocar senha, Parcial, Editar, Painel sem dados): título e, se houver, números.
    Mesma altura da faixa dos faróis (§4.2). `ks` = [{rot, valor}] #}
-{% macro faixa_simples(titulo, ks=[], trilha=None) %}
+{% macro faixa_simples(titulo, ks=[], trilha=None, notificacoes=None) %}
 <header class="bc3-faixa simples">
   {{ trilha_nav(trilha) }}
-  <div class="bc3-tt"><h1>{{ titulo }}</h1></div>
+  <div class="bc3-tt"><h1>{{ titulo }}</h1>{{ sino_notificacoes(notificacoes) }}</div>
   {{ numeros(ks) }}
 </header>
 {% endmacro %}
