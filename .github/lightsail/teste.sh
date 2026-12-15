@@ -57,6 +57,18 @@ echo -e '#!/bin/sh\nexit 0' >"$p/sleep"
 cat >"$p/ssh" <<'FAKE'
 #!/bin/sh
 echo ssh >>"$p/chamadas"
+case "$CASO" in web_*)
+  test -z "${ARTURO_WEB_SENHA:-}${ARTURO_HML:-}${GH_TOKEN:-}${senha_web:-}" || exit 4
+  case "$*" in
+    *migrar.sh*|*homologar.mjs*|*"$sentinela"*) exit 5;;
+    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*instalar.sh*) :;;
+    *) exit 6;;
+  esac
+  tar -xf - -C "$p/recebido" || exit 8
+  test "$(cat "$p/recebido/senha")" = "$sentinela" || exit 9
+  test -f "$p/recebido/entrega/conferida" || exit 10
+  test "$CASO" = web_ok || exit 11;;
+esac
 case "$CASO" in arturo_ok|arturo_falha)
   test -z "${ARTURO_HML:-}" && test -z "${GH_TOKEN:-}" || exit 4
   case "$*" in *migrar.sh*|*executar.sh*) exit 5;; *PrivateNetwork=yes*homologar.mjs*) :;; *) exit 6;; esac
@@ -75,17 +87,41 @@ test -z "${ARTURO_HML:-}"
 test "$2" = "repos/aloirr/bapcentral/git/blobs/$(cut -d: -f1 "$p/recibo")"
 cat "$p/blob"
 FAKE
-chmod 700 "$p"/{aws,curl,sleep,ssh,gh}
+# O exercício do transporte não depende da release pública. A assinatura
+# e a extração são testadas separadamente em arturo-web/teste-entrega.py.
+export python_real
+python_real=$(command -v python3)
+cat >"$p/python3" <<'FAKE'
+#!/bin/sh
+case "${2:-}" in
+  */arturo-web/entrega.py)
+    test "$1" = -I && test "$3" = preparar || exit 1
+    test -z "${ARTURO_WEB_SENHA:-}${senha_web:-}" || exit 2
+    case "$CASO" in web_ok|web_falha) mkdir entrega && touch entrega/conferida;; *) exit 3;; esac;;
+  *) exec "$python_real" "$@";;
+esac
+FAKE
+chmod 700 "$p"/{aws,curl,sleep,ssh,gh,python3}
 node teste-arturo.mjs
 arturo=(arturo_sem_ssh arturo_envelope arturo_sem_segredo arturo_livre)
 if [[ -s $p/recibo ]]; then arturo+=(arturo_ok arturo_falha); fi
 export PATH="$p:$PATH"
-for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}"; do
+web=(web_sem_ssh web_envelope web_livre web_sem_senha web_assinatura web_ok web_falha)
+export sentinela
+sentinela="$(openssl rand -hex 24)a1!"
+for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}"; do
   export CASO
   export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
   export TESTAR_SSH=true OPERACAO=diagnostico PACOTE_AGE='' ARTURO_HML='' GH_TOKEN=''
+  export ARTURO_WEB_SENHA=''
   if [[ $CASO == arturo_* ]]; then OPERACAO='arturo-hml'; fi
+  if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_SENHA=$sentinela; fi
   case $CASO in
+    web_sem_ssh) TESTAR_SSH=false;;
+    web_envelope) PACOTE_AGE=indevido;;
+    web_livre) OPERACAO='arturo-implantar; true';;
+    web_sem_senha) ARTURO_WEB_SENHA='';;
+    web_ok|web_falha) mkdir -p "$p/recebido";;
     arturo_sem_ssh) TESTAR_SSH=false;;
     arturo_envelope) PACOTE_AGE=indevido;;
     arturo_livre) OPERACAO='arturo-hml; true';;
@@ -103,7 +139,18 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/chave"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/acesso"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/arturo.tar.gz"
+  test ! -e "$p/bap-$GITHUB_RUN_ID-1/senha"
+  test ! -e "$p/bap-$GITHUB_RUN_ID-1/entrega"
+  if grep -Fq "$sentinela" "$p/log"; then exit 1; fi
   case $CASO in
+    web_ok|web_falha)
+      if [[ $CASO == web_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
+      cmp arturo-web/instalar.sh "$p/recebido/instalar.sh"
+      test ! -e "$p/recebido/migrar.sh"; test ! -e "$p/recebido/arturo.sh"
+      test "$(grep -c '^ssh$' "$p/chamadas")" = 1
+      grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
+      bash conferir.sh fechar >/dev/null;;
+    web_*) test "$rc" != 0; test ! -s "$p/chamadas";;
     arturo_ok|arturo_falha)
       if [[ $CASO == arturo_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       grep -q '^5af62699a4ed74af5487243a08acd5f3809f660f44b1d51cf33580fe56040413 ' "$p/enviado"

@@ -5,7 +5,7 @@ on:
       operacao:
         description: Operação fixa na VM dedicada do BAP
         type: choice
-        options: [diagnostico, preparar, configurar, copiar, ativar, visitas, recuar, encerrar, validar-copias, arturo-hml]
+        options: [diagnostico, preparar, configurar, copiar, ativar, visitas, recuar, encerrar, validar-copias, arturo-hml, arturo-implantar]
         default: diagnostico
       pacote:
         description: Envelope age em Base64 para configurar ou confirmar o corte em copiar, ativar e visitas.
@@ -28,6 +28,7 @@ jobs:
     uses: ./.github/workflows/bap-vm-aws.yml
     secrets:
       arturo: ${{ inputs.operacao == 'arturo-hml' && secrets.ARTURO_HML_BBAD725 || '' }}
+      senha_web: ${{ inputs.operacao == 'arturo-implantar' && secrets.ARTURO_WEB_SENHA_INICIAL || '' }}
     with:
       ssh: ${{ inputs.ssh }}
       operacao: ${{ inputs.operacao }}

@@ -1,0 +1,14 @@
+http://arturo.macuxifdv.com.br {
+    redir https://arturo.macuxifdv.com.br{uri} 308
+}
+arturo.macuxifdv.com.br {
+    route {
+        import entrada
+        reverse_proxy 127.0.0.1:3411 {
+            import ip
+            header_up Host arturo.macuxifdv.com.br
+            header_up X-Forwarded-Host arturo.macuxifdv.com.br
+            header_up X-Forwarded-Proto https
+        }
+    }
+}
