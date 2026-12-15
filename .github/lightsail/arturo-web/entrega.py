@@ -6,12 +6,10 @@ import hashlib
 import io
 import json
 import os
-import re
 import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -19,7 +17,13 @@ SHA = "d3f26c9ac1631053ee651ff6e5155dbbc6650c3b842ba2690732e2e7056fd860"
 ARQUIVO = f"arturo-v0.7.0-{SHA}.tar.zst"
 PACOTE = "6413fd474159e2f162f02abda3c2a30550bde016df99c7d0bae4450efe9c6afc"
 SOMAS = "4e95ec6e9cf02cbdb8dc8a333ad3283747934073cc46bf1b1980ebcd9ca5ca32"
-ORIGEM = "https://github.com/aloirr/Arturo/releases/download/v0.7.0/"
+# O commit que distribui os quatro arquivos é distinto da revisão do produto.
+DISTRIBUICAO = "36c63ad9a5d951591b0446bc054096dacc653a918005e9f1b59826eacc2d67a1"
+ORIGEM = f"https://raw.githubusercontent.com/aloirr/Arturo/{DISTRIBUICAO}/docs/servidor/v0.7.0/"
+# Âncora pública da aprovação #57, fora da entrega e sujeita à revisão do BAP.
+CHAVE = b"lozXNA5BAWbtIAOpVuGl8hDkmCfMf3VPTi6oHaun5S8="
+ISSUE = b"57"
+APROVACAO = "2026-12-15T15:58:45Z"
 LIMITE = {ARQUIVO: 677651, "SHA256SUMS": 256, "manifesto.json": 2048, "manifesto.json.sig": 90}
 CONTEUDO = (
     "AVISOS.txt", "apps/api/src/001-personal.sql", "apps/api/src/002-maestro.sql",
@@ -49,16 +53,12 @@ def decodificar(valor, tamanho):
 
 class Redirecionamento(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        url = urllib.parse.urlsplit(newurl)
-        exigir(url.scheme == "https" and url.netloc in (
-            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
-        ), "destino")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        raise ValueError("destino")
 
 
 def baixar(pasta):
-    # Nenhum cabeçalho de autorização, configuração de usuário ou URL do operador.
-    cliente = urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirecionamento())
+    # A rede segue o ambiente do executor. URL fixa, TLS e nenhum token do GitHub.
+    cliente = urllib.request.build_opener(Redirecionamento())
     for nome, limite in LIMITE.items():
         with cliente.open(ORIGEM + nome, timeout=20) as resposta:
             dados = resposta.read(limite + 1)
@@ -67,7 +67,7 @@ def baixar(pasta):
 
 
 def assinatura(manifesto, chave, assinatura):
-    # SPKI Ed25519. A âncora vem da variável protegida, nunca da release.
+    # SPKI da chave Ed25519 pública conferida pelo BAP.
     with tempfile.TemporaryDirectory() as tmp:
         raiz = Path(tmp)
         (raiz / "ed25519.der").write_bytes(bytes.fromhex("302a300506032b6570032100")
@@ -86,19 +86,17 @@ def conferir(pasta):
         p = pasta / nome
         exigir(not p.is_symlink() and p.is_file() and 0 < p.stat().st_size <= limite, "arquivo")
         arquivos[nome] = p.read_bytes()
-    exigir(re.fullmatch(rb"[1-9][0-9]{0,9}", arquivos["issue"]), "issue")
+    exigir(arquivos["chave"] == CHAVE and arquivos["issue"] == ISSUE, "confiança")
     manifesto = arquivos["manifesto.json"]
     assinatura(manifesto, arquivos["chave"], arquivos["manifesto.json.sig"])
-    data = json.loads(manifesto)["aprovado_em_utc"]
-    exigir(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z", data), "data")
-    exigir(dt.datetime.fromisoformat(data) <= dt.datetime.now(dt.UTC),
+    exigir(dt.datetime.fromisoformat(APROVACAO) <= dt.datetime.now(dt.UTC),
            "aprovação futura")
     versao = {"produto": "arturo", "versao": "0.7.0", "sha": SHA}
     esperado = {
         **versao, "pacote_arquivo": ARQUIVO, "pacote_sha256": PACOTE,
         "sha256sums_interno_sha256": SOMAS, "imagens_digests": {}, "mail_incluido": False,
-        "migracao_head": "003-studio.sql", "issue_numero": int(arquivos["issue"]),
-        "aprovado_por": "aloirr", "aprovado_em_utc": data,
+        "migracao_head": "003-studio.sql", "issue_numero": int(ISSUE),
+        "aprovado_por": "aloirr", "aprovado_em_utc": APROVACAO,
     }
     exigir(manifesto == canonico(esperado), "manifesto")
     exigir(arquivos["SHA256SUMS"] == f"{PACOTE}  {ARQUIVO}\n".encode(), "soma externa")
@@ -120,12 +118,12 @@ def conferir(pasta):
 def preparar():
     pasta = Path("entrega")
     pasta.mkdir(mode=0o700)
-    chave = os.environ["ARTURO_WEB_CHAVE"].encode("ascii")
-    issue = os.environ["ARTURO_WEB_ISSUE"].encode("ascii")
-    decodificar(chave, 32)
-    exigir(re.fullmatch(rb"[1-9][0-9]{0,9}", issue), "issue")
-    (pasta / "chave").write_bytes(chave)
-    (pasta / "issue").write_bytes(issue)
+    # Se o repositório também configurar as variáveis, elas devem coincidir.
+    for nome, esperado in (("ARTURO_WEB_CHAVE", CHAVE), ("ARTURO_WEB_ISSUE", ISSUE)):
+        valor = os.environ.get(nome, "")
+        exigir(not valor or valor.encode("ascii") == esperado, "configuração divergente")
+    (pasta / "chave").write_bytes(CHAVE)
+    (pasta / "issue").write_bytes(ISSUE)
     baixar(pasta)
     conferir(pasta)
 
