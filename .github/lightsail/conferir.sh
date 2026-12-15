@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+[[ $- != *x* ]]
+senha_web=${ARTURO_WEB_SENHA:-}
+unset ARTURO_WEB_SENHA
+export -n senha_web
 umask 077
 export AWS_REGION=sa-east-1 AWS_DEFAULT_REGION=sa-east-1 AWS_PAGER="" AWS_MAX_ATTEMPTS=2
 vm=macuxi-bap
@@ -51,7 +55,7 @@ if [[ ${1:-} == fechar ]]; then fechar; exit; fi
 operacao=${OPERACAO:-diagnostico}
 case "$operacao" in
   diagnostico) ;;
-  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|arturo-hml) [[ $TESTAR_SSH == true ]] ;;
+  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|arturo-hml|arturo-implantar) [[ $TESTAR_SSH == true ]] ;;
   *) exit 1 ;;
 esac
 if [[ $operacao =~ ^(configurar|copiar|ativar|visitas)$ ]]; then
@@ -61,8 +65,11 @@ else
 fi
 mkdir -m 700 "$pasta"
 limpar() {
-  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,arturo.tar.gz}
-  fechar || exit 1
+  local rc=$?
+  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,arturo.tar.gz,senha} || rc=1
+  if [[ $operacao == arturo-implantar ]]; then rm -rf -- "$pasta/entrega" || rc=1; fi
+  fechar || rc=1
+  exit "$rc"
 }
 trap limpar EXIT
 trap 'exit 1' HUP INT TERM
@@ -70,6 +77,14 @@ if [[ $operacao == arturo-hml ]]; then
   node "$(dirname "$0")/arturo.mjs" receber "$pasta/arturo.tar.gz"
 fi
 unset ARTURO_HML GH_TOKEN
+if [[ $operacao == arturo-implantar ]]; then
+  web=$(realpath "$(dirname "$0")/arturo-web")
+  printf '%s' "$senha_web" >"$pasta/senha"
+  unset senha_web
+  python3 -I "$web/conferir-login.py" validar <"$pasta/senha"
+  (cd "$pasta" && timeout 90 python3 -I "$web/entrega.py" preparar)
+fi
+unset senha_web ARTURO_WEB_CHAVE ARTURO_WEB_ISSUE
 identidade=$(aws sts get-caller-identity --query Arn --output text)
 test "$identidade" = "arn:aws:sts::883332786767:assumed-role/macuxi-bap-lightsail/BAP-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 echo "Identidade OIDC confirmada."
@@ -102,6 +117,14 @@ conectar() {
       -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
       -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" "$2"
 }
+if [[ $operacao == arturo-implantar ]]; then
+  # O receptor, as unidades e as sondas vêm exclusivamente desta revisão da main.
+  # Nem o operador nem a release podem substituir os scripts da instalação.
+  destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$web/receber.sh")
+  tar -cf - -C "$web" banco.sh proxy.sh virtualhost.caddy servico.sh iniciar.sh instalar.sh \
+      conferir-login.py entrega.py -C "$pasta" senha entrega | conectar 570 "$destino"
+  exit 0
+fi
 if [[ $operacao == arturo-hml ]]; then
   # Só código da revisão aprovada. A entrada padrão leva apenas o tar conferido.
   destino=$(python3 -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$(dirname "$0")/arturo.sh")

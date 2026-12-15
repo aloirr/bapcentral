@@ -111,3 +111,98 @@ interrupção, aguardar esse limite e conferir somente a unidade transitória. S
 ativa, parar exclusivamente `arturo-hml-bbad725.service`. Não usar a operação
 `recuar` da BAP. Não parar ou restaurar `arturo.service` nem serviços da BAP.
 Se o executor for perdido, aplicar também a conferência de firewall descrita acima.
+
+## Primeira implantação do Arturo Web (T-0084)
+
+`arturo-implantar` instala somente o servidor 0.7.0 na `macuxi-bap`. A operação usa
+o mesmo titular, primeira tentativa na main, OIDC, certificado temporário, host
+conferido, trava e regra SSH /32 do diagnóstico. O merge não dispara a instalação.
+O acesso do diagnóstico foi conferido no
+[run 49508079234](https://github.com/aloirr/bapcentral/actions/runs/49508079234).
+
+### Antes de autorizar a execução
+
+1. Aprovar a release do servidor em uma issue do Arturo. Seguir o
+   [contrato de assinatura da versão](https://github.com/aloirr/Arturo/blob/d3f26c9ac1631053ee651ff6e5155dbbc6650c3b842ba2690732e2e7056fd860/docs/decisoes/0007-servico.md).
+   A chave privada de assinatura fica fora do GitHub e da VM. Publicar somente
+   os quatro arquivos aprovados da versão em `aloirr/Arturo/releases/download/v0.7.0/`.
+   Nunca publicar a retomada privada, o arquivo de homologação ou o banco pessoal.
+
+   | Arquivo | Conferência |
+   | --- | --- |
+   | `arturo-v0.7.0-<sha>.tar.zst` | SHA do Git `d3f26c9ac1631053ee651ff6e5155dbbc6650c3b842ba2690732e2e7056fd860` |
+   | `SHA256SUMS` | SHA-256 do pacote `6413fd474159e2f162f02abda3c2a30550bde016df99c7d0bae4450efe9c6afc` |
+   | `manifesto.json` | Produto, revisão, inventário, migração `003-studio.sql`, issue, aprovação de `aloirr` e instante UTC |
+   | `manifesto.json.sig` | Assinatura Ed25519 em Base64 dos bytes exatos do manifesto |
+
+2. Configurar as variáveis de Actions `ARTURO_WEB_ED25519` (32 bytes da chave
+   pública de confiança em Base64, de canal independente da release) e
+   `ARTURO_WEB_ISSUE` (número decimal da issue aprovada). Definir a senha inicial
+   da conta `aloirr` em `ARTURO_WEB_SENHA_INICIAL`, um Secret de Actions do BAP.
+   Usar senha exclusiva, de 24 a 96 caracteres ASCII visíveis, sem espaços, com
+   letra, dígito e símbolo. Não enviar senha pelo campo do fluxo, recado ou log.
+   Só a operação de implantação recebe essa credencial. A máquina guarda o sal
+   e o resultado do scrypt. Após o aceite, retirar o Secret da primeira instalação.
+3. Garantir cópias recuperáveis e janela coordenada. A VM Ubuntu 24.04 x86-64
+   precisa dos binários do PostgreSQL 16 ou 17, Python 3.12, zstd, OpenSSL 3,
+   systemd, 1,5 GiB de memória livre e 2 GiB disponíveis em /opt e /var/lib.
+   A cópia do executável Node 24.22.3 é conferida por SHA-256. A instalação
+   recusa contas, diretórios, unidades ou portas já ocupados pelo novo produto.
+4. Preparar o DNS de origem e emissão TLS de `arturo.macuxifdv.com.br` mantendo
+   o encaminhamento geral e `/baixar`. Garantir que o desafio ACME alcance a
+   origem ou usar certificado já provisionado. Conferir o Caddyfile com o
+   modelo ativo do BAP. Caddy 2.11 ou superior na série 2, em modo compatível,
+   aceita recarga do arquivo por sinal com o mesmo PID. Em versão anterior,
+   o bloco [virtualhost.caddy](arturo-web/virtualhost.caddy) precisa estar ativo
+   por manutenção previamente autorizada, concatenado literalmente ao modelo.
+   A operação nunca reinicia o proxy nem modifica os modelos do BAP.
+
+### Execução e aceite
+
+Após aprovação nominal do PR de governança, CI verde, merge e autorização
+específica da instalação, confirmar o titular, o SHA da main e a inexistência
+de execução concorrente ou incerta. Usar o formulário de `bap-vm.yml` com
+`arturo-implantar`, SSH marcado e `pacote` vazio. A lista de arquivos, o
+destino e os comandos são fixos. O ensaio antigo e a migração BAP não participam.
+
+- O executor exige senha válida, assinatura e pacote íntegro antes de abrir SSH.
+  A origem repete a verificação antes da extração. Só a revisão aprovada do BAP
+  fornece o instalador. Não se executa script de instalação proveniente do tar.
+- O cluster exclusivo `arturo-web-pg.service` usa `127.0.0.1:55411`, diretório
+  `/var/lib/arturo-web-pg`, banco `arturo_web` e papéis distintos de aplicação
+  e migração. Somente o esquema novo recebe as migrações do Arturo. A primeira
+  conta é criada uma vez, com o banco vazio e sem habilitar cadastro público.
+- `arturo-web.service` escuta em `127.0.0.1:3411`. Conferir `/v1/saude` com
+  banco, modo, SHA e versão exatos, cadastro fechado, login, cookie protegido,
+  projeto autenticado, logout e recusa do cookie revogado. As provas ocorrem
+  em loopback e no HTTPS do Caddy com validação do certificado e do nome.
+- Conferir a saúde e a identidade do Arturo pessoal em 3401, Central, Catálogo,
+  Placas, proxy e timer de Visitas. O aceite repete também as quatro sondas
+  HTTPS do BAP diretamente pelo Caddy, inclusive os códigos 405 e 404 de
+  Placas sem consultar nenhum veículo. Exigir os dois registros de fechamento
+  SSH e o resultado final do run. Em falha, o recuo só desfaz a troca de Caddy
+  desta execução e desabilita e para as unidades novas que ela iniciou.
+  Preservar arquivos, contas e dados. Em interrupção ou recuo incerto, inspecionar
+  a origem e o firewall antes de qualquer ação. Não repetir a instalação.
+- A publicação na Cloudflare é uma decisão separada. Após o aceite da origem,
+  usar a API para retirar exclusivamente o encaminhamento geral do Arturo.
+  Preservar `/baixar`. Repetir saúde e login em HTTPS pelo domínio e restaurar
+  o encaminhamento anterior se a verificação pública falhar.
+
+### Testes sem acesso à VM
+
+Executar na raiz com um usuário local sem privilégios. Definir `ARTURO_CANDIDATO`
+com o caminho absoluto do tar.zst 0.7.0 para incluir a prova dos bytes reais.
+As chaves do teste são efêmeras. `ARTURO_PGBIN` e `ARTURO_PSQL` permitem
+selecionar os binários locais do PostgreSQL 16 ou 17.
+
+```bash
+bash .github/lightsail/teste.sh
+cd .github/lightsail/arturo-web
+python3 -I teste-entrega.py
+python3 -I teste-login.py
+bash teste-banco.sh
+bash teste-servico.sh
+bash teste-proxy.sh
+bash teste-fluxo.sh
+```

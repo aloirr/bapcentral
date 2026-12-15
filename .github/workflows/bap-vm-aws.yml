@@ -4,6 +4,8 @@ on:
     secrets:
       arturo:
         required: false
+      senha_web:
+        required: false
     inputs:
       operacao:
         type: string
@@ -48,6 +50,9 @@ jobs:
       - name: Validar identidade e acesso temporário
         env:
           ARTURO_HML: ${{ secrets.arturo }}
+          ARTURO_WEB_SENHA: ${{ secrets.senha_web }}
+          ARTURO_WEB_CHAVE: ${{ inputs.operacao == 'arturo-implantar' && vars.ARTURO_WEB_ED25519 || '' }}
+          ARTURO_WEB_ISSUE: ${{ inputs.operacao == 'arturo-implantar' && vars.ARTURO_WEB_ISSUE || '' }}
           GH_TOKEN: ${{ inputs.operacao == 'arturo-hml' && github.token || '' }}
           OPERACAO: ${{ inputs.operacao }}
           PACOTE_AGE: ${{ inputs.pacote }}
