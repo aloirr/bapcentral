@@ -65,11 +65,15 @@ baixar() {
   [[ -z $(find "$destino/$nome" -type l -print -quit) ]]
   printf '%s %s\n' "$nome" "$revisao" >>"$destino/REVISOES"
 }
-baixar central bapcentral 718a521c1a939c2168f2d4d4a7b0c16f82061ad3 /web/app/ /web/requirements.txt
-baixar catalogo bapajudacatalogo af1c012aa13f4444e7aea427e9d6d59b7fb44757 \
+REV_CENTRAL="30bdaa888ee81aa275c814c30dc00a53ea10142f"
+REV_CATALOGO="f906ff618847eecf23a593e117dc592487327cb4"
+REV_PLACAS="d49fc9523c2b70ec7728fb19e3306081d2b8de6d"
+REV_VISITAS="30bdaa888ee81aa275c814c30dc00a53ea10142f"
+baixar central bapcentral "$REV_CENTRAL" /web/app/ /web/requirements.txt
+baixar catalogo bapajudacatalogo "$REV_CATALOGO" \
   /servicos/login/ /site/ '/catalogo_grafico/entregas/*.pdf' '/catalogo_grafico/entregas/*.pptx'
-baixar placas bapajudacatalogo d49fc9523c2b70ec7728fb19e3306081d2b8de6d /servicos/placas/
-baixar visitas bapcentral 4010a5964c509ea860f949685abdfa2509855550 \
+baixar placas bapajudacatalogo "$REV_PLACAS" /servicos/placas/
+baixar visitas bapcentral "$REV_VISITAS" \
   /nuvem/visitas/ /requirements-visitas.txt /visitas_maxima.py /visitas_nucleo.py \
   /relatorios_nucleo.py /bap_dados.py /painel_farol.py
 
@@ -90,7 +94,7 @@ tar -xJf "$tmp/node.tar.xz" -C node --strip-components=1 "$arquivo/bin/node" "$a
 etapa=catalogo
 # Só na cópia da VM. /contar e /mais-vistos usam a mesma base de /veiculo.
 # Os POSTs precisam de Origin exato. Não enviar URL da página, cookies ou credenciais.
-python3 - <<'PY'
+python3 -I - <<'PY'
 from pathlib import Path
 
 def substituir(arquivo, antes, depois):
@@ -100,13 +104,19 @@ def substituir(arquivo, antes, depois):
         raise SystemExit(f"Rever empacotamento de {arquivo}")
     caminho.write_text(texto.replace(antes, depois), encoding="utf-8")
 
-substituir("catalogo/site/app.js", '"https://bapajudacatalogo-placas.onrender.com/veiculo"', '"/api/placas/veiculo"')
-substituir("catalogo/site/app.js", 'credentials: "omit", referrerPolicy: "no-referrer"',
-           'credentials: "omit", mode: "same-origin", referrerPolicy: "strict-origin"')
+for pagina in ("catalogo/site/app.js", "catalogo/site/estoque/estoque.js"):
+    substituir(pagina, '"https://bapajudacatalogo-placas.onrender.com/veiculo"', '"/api/placas/veiculo"')
+    substituir(pagina, 'credentials: "omit", referrerPolicy: "no-referrer"',
+               'credentials: "omit", mode: "same-origin", referrerPolicy: "strict-origin"')
 for servidor in ("catalogo/servicos/login/server.mjs", "placas/servicos/placas/server.mjs"):
     substituir(servidor, 'srv.listen(porta, () =>', 'srv.listen(porta, "127.0.0.1", () =>')
 PY
-for js in catalogo/site/app.js catalogo/servicos/login/server.mjs placas/servicos/placas/server.mjs; do
+for js in \
+  catalogo/site/app.js \
+  catalogo/site/estoque/estoque.js \
+  catalogo/servicos/login/server.mjs \
+  catalogo/servicos/login/estoque.mjs \
+  placas/servicos/placas/server.mjs; do
   node/bin/node --check "$js"
 done
 test -s catalogo/site/data/produtos.json
@@ -135,6 +145,7 @@ sudo -n chmod -R u=rwX,go=rX "$destino"
 (cd visitas && sudo -n -u bap-visitas env PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
   "$destino/venv-visitas/bin/python" -B -c 'import nuvem.visitas.rodar, nuvem.visitas.agenda, playwright')
 sudo -n -u bap-catalogo node/bin/node --check catalogo/servicos/login/server.mjs
+sudo -n -u bap-catalogo node/bin/node --check catalogo/servicos/login/estoque.mjs
 sudo -n -u bap-placas node/bin/node --check placas/servicos/placas/server.mjs
 
 etapa=conclusao

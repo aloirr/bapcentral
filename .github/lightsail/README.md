@@ -40,6 +40,16 @@ o Render nem os diretórios de dados em uso e não atesta mudanças posteriores 
 
 Teste local com dados fictícios usando `python3 .github/lightsail/teste-recuperacao.py`.
 
+## Atualização segura do BAP (`atualizar-bap`)
+
+No fluxo manual da VM (`bap-vm.yml`), selecione `atualizar-bap`, SSH ligado e campos `pacote` e `destinatario` vazios. A operação atualiza BAP Central, Catálogo BAP, Placas e Visitas para as revisões fixadas no repositório sem alterar `/var/lib/bap/*`, `/etc/bap/*` nem a configuração do proxy HTTPS.
+
+- A nova versão é montada em uma pasta isolada e validada com as contas de serviço antes de trocar `/opt/bap/atual` de forma atômica; o agendamento de Visitas é pausado apenas durante a janela da troca e exige nenhuma coleta em andamento.
+- Após a troca atômica, reinicia Central, Catálogo e Placas e exige todas as sondas locais e HTTPS via `servicos-bap.sh saude` (sem consultar veículos reais).
+- Em falha antes da troca, a pasta nova é descartada com a produção intacta. Em falha após a troca, o script executa rollback automático para a versão anterior e revalida a saúde; a versão anterior permanece preservada na VM (releases mais antigas que a anterior podem ser removidas manualmente caso o disco se aproxime do limite).
+
+Teste local sem acesso à VM usando `bash .github/lightsail/teste-atualizar-bap.sh`.
+
 ## Ensaio privado e descartável do Arturo (T-0081)
 
 A única operação nova é `arturo-hml`. Usa o mesmo fluxo manual, titular, main, OIDC,

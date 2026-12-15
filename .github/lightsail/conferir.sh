@@ -55,7 +55,7 @@ operacao=${OPERACAO:-diagnostico}
 [[ $operacao == arturo-implantar || -z $destinatario ]]
 case "$operacao" in
   diagnostico) ;;
-  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|arturo-hml|arturo-implantar) [[ $TESTAR_SSH == true ]] ;;
+  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|atualizar-bap|arturo-hml|arturo-implantar) [[ $TESTAR_SSH == true ]] ;;
   *) exit 1 ;;
 esac
 if [[ $operacao =~ ^(configurar|copiar|ativar|visitas)$ ]]; then
@@ -141,12 +141,12 @@ umask 077
 test "$(id -un)" = ubuntu
 d=$(mktemp -d)
 cd "$d"
-trap 'rm -f -- envelope migrar.sh receber.py preparar-bap.sh servicos-bap.sh; rmdir "$d"' EXIT
+trap 'rm -f -- envelope migrar.sh receber.py preparar-bap.sh servicos-bap.sh atualizar-bap.sh; rmdir "$d"' EXIT
 tar -xf -
 bash migrar.sh
 REMOTO
   )
-  tar -cf - migrar.sh receber.py preparar-bap.sh servicos-bap.sh -C "$pasta" envelope |
+  tar -cf - migrar.sh receber.py preparar-bap.sh servicos-bap.sh atualizar-bap.sh -C "$pasta" envelope |
     conectar 580 "$destino $operacao"
   exit 0
 fi
