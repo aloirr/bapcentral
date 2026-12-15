@@ -159,6 +159,7 @@
      python bap_automation.py --simular          # NAO altera a planilha real
      python bap_automation.py --relatorio clientes,estoque
      python bap_automation.py --sem-baixar       # usa os relatorios ja enviados
+     python bap_automation.py --so-enviar-web    # envia so o pacote web (sem regerar)
      python bap_automation.py --destravar        # remove uma trava presa
 
  ORDEM NA PRIMEIRA VEZ:
@@ -842,7 +843,8 @@ SCRIPT_FINAL_SO_SE_TUDO_OK = True
 # travar o robo: falha aqui nunca derruba a rodada (fica no log e no
 # ultimo_resumo.json). Se o envio falhar (ex.: token sem escrita, 403), as
 # respostas sao baixadas assim mesmo (so a etapa_respostas do script).
-SINCRONIZAR_BAP_AJUDA = True
+# (14/12, Alexandre: BAP Ajuda 2.0 inativado; sincronizacao desligada por padrao.)
+SINCRONIZAR_BAP_AJUDA = False
 PASTA_BAP_AJUDA = "BAP Ajuda 2.0"          # ao lado do bap_automation.py
 TIMEOUT_BAP_AJUDA = 900                    # segundos (git + deploy)
 GIT_PADRAO_WINDOWS = r"C:\Program Files\Git\cmd"
@@ -14308,6 +14310,7 @@ def sincronizar_bap_ajuda() -> dict:
     import re as _re
     res = {"rodou": False, "codigo": None, "respostas": "", "log": ""}
     if not SINCRONIZAR_BAP_AJUDA:
+        res["motivo"] = "desativado"
         return res
     pasta = PASTA_LOCAL / PASTA_BAP_AJUDA
     script = pasta / "sincronizar_bap.py"
@@ -14521,6 +14524,35 @@ def modo_solicitacao(simular: bool) -> int:
     if any(not c.get("herdado") for c in resultado.get("excessos", [])):
         return 2
     return 0
+
+
+def modo_so_enviar_web(simular_pacote: bool = False) -> int:
+    """Envia para o site usando somente os arquivos ja prontos na pasta.
+
+    Nao baixa relatorios do Protheus, nao abre nem grava TABELA_BAP, nao
+    regera SOLICITACAO_BAP, ESTOQUE_BAP, BASE_CLIENTE, pos-venda ou cache de
+    relatorios e nao roda o BAP Ajuda. Devolve 0 se enviou (ou gravou o pacote
+    simulado) e 1 se pulou ou falhou.
+    """
+    log.info("=" * 70)
+    log.info("ENVIAR PARA O SITE (somente arquivos atuais, sem regerar)")
+    log.info("=" * 70)
+    inicio = time.time()
+    res = passo_pacote_web(simular_pacote=simular_pacote)
+    duracao = time.time() - inicio
+    if simular_pacote and res.get("simulado"):
+        log.info("Simulacao concluida em %.1f s.", duracao)
+        return 0
+    if res.get("enviado"):
+        log.info("Site atualizado em %.1f s (%d KB).",
+                 duracao, int(res.get("kb") or 0))
+        return 0
+    if res.get("pulado"):
+        log.error("Envio nao realizado: configure BAP_WEB_URL e BAP_WEB_TOKEN.")
+        return 1
+    log.error("Falha ao enviar os arquivos atuais para o site%s.",
+              f" ({res['erro']})" if res.get("erro") else "")
+    return 1
 
 
 def modo_limpar_simulacao() -> int:
@@ -15162,6 +15194,8 @@ def main() -> int:
                         help="roda so estes ids (clientes,titulos,estoque,pedidos,precos)")
     parser.add_argument("--sem-baixar", action="store_true",
                         help="reaproveita os relatorios ja arquivados na nuvem")
+    parser.add_argument("--so-enviar-web", action="store_true",
+                        help="envia os arquivos atuais para o site, sem baixar nem regerar")
     parser.add_argument("--completa", action="store_true",
                         help="rodada completa: abre, grava e recalcula a "
                              "TABELA_BAP (e refaz a fotografia)")
@@ -15203,6 +15237,8 @@ def main() -> int:
             return modo_checagem()
         if args.solicitacao:
             return modo_solicitacao(args.simular)
+        if args.so_enviar_web:
+            return modo_so_enviar_web(args.pacote_web_simular)
         if args.limpar_simulacao:
             return modo_limpar_simulacao()
         if args.destravar:
