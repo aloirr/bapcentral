@@ -1,11 +1,8 @@
 @echo off
 REM ===========================================================================
 REM  ENVIAR O SITE SEM VPN
-REM  Recalcula os farois com os ULTIMOS relatorios ja baixados (sem entrar no
-REM  BAP Tools / Protheus) e envia os dados para a BAP Central na web.
-REM
-REM  Use quando estiver sem VPN. Nao traz dado novo do Protheus: o site fica
-REM  com os numeros da ultima rodada que baixou os relatorios.
+REM  Envia apenas os arquivos atuais da pasta para a BAP Central na web,
+REM  sem baixar do Protheus e sem alterar planilhas. Use sem VPN.
 REM
 REM  Fica na mesma pasta do bap_automation.py.
 REM  O log vai para SISTEMA BAP\logs\enviar_site_sem_vpn.log
@@ -24,13 +21,13 @@ if not exist "%PASTA%\bap_automation.py" goto :erro_arquivo
 echo.
 echo ====================================================
 echo  ENVIAR O SITE SEM VPN
-echo  Feche a TABELA_BAP e a SOLICITACAO_BAP no Excel.
-echo  Leva cerca de 8 a 10 minutos. Nao feche esta janela.
+echo  Envia apenas os arquivos atuais da pasta, sem baixar nem regerar.
+echo  Nao feche esta janela.
 echo ====================================================
 echo.
 
 >> "%LOG%" echo.
->> "%LOG%" echo INICIO %date% %time% em %COMPUTERNAME% por %USERNAME% - sem baixar
+>> "%LOG%" echo INICIO %date% %time% em %COMPUTERNAME% por %USERNAME% - so enviar web
 
 set "PYTHON=%LOCALAPPDATA%\BAP_TOOLS\.venv\Scripts\python.exe"
 set "PY_ARGS="
@@ -52,7 +49,7 @@ set "PYTHON=py"
 set "PY_ARGS=-3"
 
 :rodar
-"%PYTHON%" %PY_ARGS% "%PASTA%\bap_automation.py" --sem-baixar --espelho "%LOG%"
+"%PYTHON%" %PY_ARGS% "%PASTA%\bap_automation.py" --so-enviar-web --espelho "%LOG%"
 set "CODIGO=%ERRORLEVEL%"
 >> "%LOG%" echo FIM %date% %time% - codigo de saida: %CODIGO%
 
