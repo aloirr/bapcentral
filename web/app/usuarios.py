@@ -1,4 +1,4 @@
-"""Usuários e perfis: senha com scrypt + sal, bloqueio após 5 erros."""
+"""Usuários e perfis: senha com scrypt + sal, bloqueio após 5 erros (admin nunca bloqueia)."""
 from __future__ import annotations
 
 import hashlib
@@ -23,6 +23,11 @@ BLOQUEIO_S = 15 * 60
 SENHA_MIN = 8
 _LOGIN = re.compile(r"^[a-z0-9._-]{3,40}$")
 _N, _R, _P = 2 ** 14, 8, 1
+
+
+def pode_bloquear_login(perfil: str) -> bool:
+    """RN-GER-022: contas com perfil admin nunca são bloqueadas por tentativas erradas."""
+    return str(perfil or "").strip().lower() != "admin"
 
 
 def hash_senha(senha: str, sal: bytes | None = None) -> tuple[str, str]:
@@ -70,6 +75,13 @@ class Usuarios:
             self._salvar()
         else:
             self._dados = json.loads(self.caminho.read_text(encoding="utf-8"))
+            alterou = False
+            for u in (self._dados.get("usuarios") or {}).values():
+                if not pode_bloquear_login(u.get("perfil", "")) and (u.get("bloqueado_ate", 0) or u.get("erros", 0)):
+                    u["bloqueado_ate"], u["erros"] = 0, 0
+                    alterou = True
+            if alterou:
+                self._salvar()
 
     def _salvar(self):
         gravar_json(self.caminho, self._dados, indent=1)
@@ -101,13 +113,16 @@ class Usuarios:
             if u is None or not u["ativo"]:
                 hash_senha(senha or "")           # gasta o mesmo tempo
                 return None, "invalido"
-            if u["bloqueado_ate"] > agora:
+            bloqueavel = pode_bloquear_login(u.get("perfil", ""))
+            if bloqueavel and u["bloqueado_ate"] > agora:
                 hash_senha(senha or "")           # não revela quem existe pelo tempo
                 return None, "bloqueado"
             if confere_senha(senha or "", u["hash"], u["sal"]):
                 u["erros"], u["bloqueado_ate"] = 0, 0
                 self._salvar()
                 return self.obter(login), "ok"
+            if not bloqueavel:
+                return None, "invalido"
             u["erros"] += 1
             if u["erros"] >= MAX_ERROS:
                 u["bloqueado_ate"] = agora + BLOQUEIO_S
