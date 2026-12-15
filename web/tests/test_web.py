@@ -53,13 +53,49 @@ def test_primeiro_acesso_obriga_trocar_senha(cli):
     assert cli.get("/painel").status_code == 200
 
 
-def test_bloqueio_depois_de_5_erros(cli):
-    for _ in range(4):
+def test_bloqueio_depois_de_5_erros(admin):
+    assert admin.post("/usuarios", data={"acao": "criar", "login": "dir.bloq", "perfil": "diretor",
+                                         "senha": "senha-diretor-1!", "csrf": token_form(admin, "/usuarios")}).status_code == 200
+    from fastapi.testclient import TestClient
+    with TestClient(admin.app, base_url="https://testserver") as cli:
+        for _ in range(4):
+            assert entrar(cli, "dir.bloq", "errada-errada").status_code == 401
+        r = entrar(cli, "dir.bloq", "errada-errada")
+        assert r.status_code == 401 and "bloqueado" in r.text
+        r = entrar(cli, "dir.bloq", "senha-diretor-1!")     # a certa também é recusada durante o bloqueio
+        assert r.status_code == 401 and "bloqueado" in r.text
+
+
+def test_RN_GER_022_admin_nunca_e_bloqueado(cli, amb):
+    from app.usuarios import Usuarios, pode_bloquear_login
+    assert pode_bloquear_login("admin") is False
+    assert pode_bloquear_login("ADMIN") is False
+    assert pode_bloquear_login("diretor") is True
+    for _ in range(8):
         assert entrar(cli, ADMIN, "errada-errada").status_code == 401
-    r = entrar(cli, ADMIN, "errada-errada")
-    assert r.status_code == 401 and "bloqueado" in r.text
-    r = entrar(cli, ADMIN, SENHA0)               # a certa também é recusada
-    assert r.status_code == 401 and "bloqueado" in r.text
+    assert entrar(cli, ADMIN, SENHA0).status_code == 303
+    # Falha de login do admin não grava em disco
+    us = Usuarios(config.carregar())
+    gravacoes = 0
+    orig_salvar = us._salvar
+    def contar_salvar():
+        nonlocal gravacoes
+        gravacoes += 1
+        orig_salvar()
+    us._salvar = contar_salvar
+    assert us.autenticar(ADMIN, "errada-limpa") == (None, "invalido")
+    assert gravacoes == 0
+    # Mesmo se usuarios.json em disco tiver bloqueado_ate legado para admin, a recarga destrava
+    arq = amb / "usuarios.json"
+    d = json.loads(arq.read_text(encoding="utf-8"))
+    d["usuarios"][ADMIN]["bloqueado_ate"] = time.time() + 900
+    d["usuarios"][ADMIN]["erros"] = 4
+    arq.write_text(json.dumps(d), encoding="utf-8")
+    from fastapi.testclient import TestClient
+    with TestClient(criar_app(), base_url="https://testserver") as cli2:
+        assert entrar(cli2, ADMIN, SENHA0).status_code == 303
+    salvo = json.loads(arq.read_text(encoding="utf-8"))["usuarios"][ADMIN]
+    assert salvo["bloqueado_ate"] == 0 and salvo["erros"] == 0
 
 
 def test_login_invalido_e_csrf(cli):
@@ -327,15 +363,19 @@ def test_csrf_nao_ascii_nao_da_500(cli):
     assert r.status_code == 400
 
 
-def test_login_mesma_mensagem_para_inexistente_e_bloqueado(cli):
-    for _ in range(5):
-        entrar(cli, ADMIN, "errada-errada-1")
-    bloq = entrar(cli, ADMIN, "errada-errada-1")
-    nao = entrar(cli, "ninguem.aqui", "errada-errada-1")
-    assert bloq.status_code == nao.status_code == 401
-    import re
-    cap = lambda r: re.search(r'class="[^"]*erro[^"]*"[^>]*>(.*?)<', r.text, re.S)
-    assert (cap(bloq) and cap(bloq).group(1)) == (cap(nao) and cap(nao).group(1))
+def test_login_mesma_mensagem_para_inexistente_e_bloqueado(admin):
+    assert admin.post("/usuarios", data={"acao": "criar", "login": "dir.msg", "perfil": "diretor",
+                                         "senha": "senha-diretor-1!", "csrf": token_form(admin, "/usuarios")}).status_code == 200
+    from fastapi.testclient import TestClient
+    with TestClient(admin.app, base_url="https://testserver") as cli:
+        for _ in range(5):
+            entrar(cli, "dir.msg", "errada-errada-1")
+        bloq = entrar(cli, "dir.msg", "errada-errada-1")
+        nao = entrar(cli, "ninguem.aqui", "errada-errada-1")
+        assert bloq.status_code == nao.status_code == 401
+        import re
+        cap = lambda r: re.search(r'class="[^"]*erro[^"]*"[^>]*>(.*?)<', r.text, re.S)
+        assert (cap(bloq) and cap(bloq).group(1)) == (cap(nao) and cap(nao).group(1))
 
 
 def test_usuarios_get_ignora_msg_e_erro(admin):
