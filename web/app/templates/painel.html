@@ -6,7 +6,7 @@
 {# PC: a página não rola (§7.1); gráfico e tabelas ficam lado a lado, cada caixa rola por dentro (classe `painel-corpo`, bc3.js) #}
 {% block mainclass2 %} painel-corpo{% endblock %}
 {% block faixa %}
-{% if not tela and not tela_f and not so_rrm %}{{ faixa_simples("Painel Executivo", trilha=trilha) }}
+{% if not tela and not tela_f and not so_rrm %}{{ faixa_simples("Painel Executivo", trilha=trilha, notificacoes=notificacoes) }}
 {% else %}{% include "_painel_cab.html" %}{% endif %}
 {% endblock %}
 {% block corpo %}
@@ -48,20 +48,14 @@
   {{ barras_estados(c.estados) }}
 </article>
 {% endmacro %}
-{% if aviso_sup %}<p class="aviso atencao">{{ aviso_sup }}</p>{% endif %}
-{% for a in (vi.avisos if vi else []) %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
-{# T-0069: o painel abriu no mês anterior porque o mês atual ainda não tem nota (FT1); uma vez só, com a saída para o mês atual #}
-{% if vi and vi.sem_nota %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(periodo='atual', mes='') }}">Ver {{ vi.sel.atual_rot }}</a></p>{% endif %}
-{% if tela and tela.sem_nota and vi and vi.sel.tem_ant %}<p class="aviso atencao">{{ vi.sem_nota_txt }} <a href="{{ purl(mes='ant', periodo='') }}">Ver {{ vi.sel.ant_rot }} (fechado)</a></p>{% endif %}
+{# T-0087: avisos informativos (aviso_sup, vi.avisos, sem_nota, tela.avisos) vivem no sininho de notificações da faixa verde. #}
 {% if so_rrm %}<p class="aviso atencao">{{ vi.so_rrm_txt }} <a href="{{ purl(**vi.link_mes) }}">Ver o mês</a></p>
 {% elif not tela and not tela_f %}
 {# sem pacote, o aviso é o da casca (base.html); com pacote que veio sem o painel, este #}
 {% if gerado_em %}<p class="aviso atencao">O painel não veio no último pacote do PC.</p>{% endif %}
 {% elif tela_f %}
-{% for a in tela_f.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
 {% with tela=tela_f, rot_resumo="O que o painel diz" %}{% include "_resumo.html" %}{% endwith %}
 {% else %}
-{% for a in tela.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
 <section class="rrm{{ ' rrm-recorte' if tela.uf }}{{ ' rrm-vazio' if tela.sem_nota }}">
 {% for c in tela.cartoes %}{{ cartao_rrm(c) }}
 {% endfor %}

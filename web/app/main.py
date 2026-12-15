@@ -1,6 +1,7 @@
 """Rotas da BAP Central web. Uso: uvicorn app.main:criar_app --factory"""
 from __future__ import annotations
 
+import hashlib
 import hmac
 import io
 import json
@@ -112,6 +113,49 @@ def hhmm(iso: str | None) -> str:
     """"hh:mm" se for de hoje (Manaus); senão "dd/mm hh:mm"."""
     f = fmt_manaus(iso)
     return f[-5:] if f[:10] == cobranca.agora().strftime("%d/%m/%Y") else fmt_manaus_curto(iso)
+
+
+def montar_notificacoes(entradas: list | None, gerado_em: str | None = None) -> list[dict]:
+    """T-0087: normaliza avisos informativos em notificações do sininho (sem PII, deduplicadas)."""
+    quando = fmt_manaus(gerado_em) if gerado_em else ""
+    itens: list[dict] = []
+    vistos: set[tuple[str, str, str]] = set()
+    for ent in entradas or []:
+        if not ent:
+            continue
+        if isinstance(ent, dict):
+            bruto = str(ent.get("titulo") or "").strip()
+            texto = str(ent.get("texto") or "").strip()
+            href_cru = str(ent.get("href") or "").strip()
+            href = href_cru if (href_cru.startswith("/") and not href_cru.startswith("//")) else ""
+            href_rot = str(ent.get("href_rot") or "").strip() if href else ""
+            q = str(ent.get("quando") or quando).strip()
+        else:
+            bruto = str(ent).strip()
+            texto = ""
+            href = ""
+            href_rot = ""
+            q = quando
+        if not bruto:
+            continue
+        titulo = bruto
+        if not texto and bruto.endswith(". Veja no PC."):
+            titulo = bruto[: -len(". Veja no PC.")].strip()
+            texto = "Veja no PC."
+        chave = (titulo, texto, href)
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        nid = hashlib.sha256(f"{titulo}|{texto}|{href}|{q}".encode("utf-8")).hexdigest()[:12]
+        itens.append({
+            "id": nid,
+            "titulo": titulo,
+            "texto": texto,
+            "quando": q,
+            "href": href,
+            "href_rot": href_rot,
+        })
+    return itens
 
 
 def criar_app() -> FastAPI:
@@ -233,6 +277,9 @@ def criar_app() -> FastAPI:
             velho = bool(ent) and (cobranca.agora() - pacotes._como_manaus(gerado_farol)).total_seconds() > pacotes.HERDA_HORAS * 3600
         except (TypeError, ValueError):
             velho = False
+        notifs_brutas = ctx.pop("notificacoes_brutas", None)
+        if "notificacoes" not in ctx:
+            ctx["notificacoes"] = montar_notificacoes(notifs_brutas, gerado_farol)
         ctx.update(usuario=u, csrf=csrf(request), versao=VERSAO, empresa=marca.EMPRESA, indisponivel=render.INDISPONIVEL,
                    gerado_em=gerado_farol, desatualizado=velho, sem_calculo=edicoes.SEM_CALCULO)
         # T-0034 (RD-0043): uma casca só (barra lateral + faixa) para toda tela com usuário; o item ativo é o farol
@@ -581,13 +628,37 @@ def criar_app() -> FastAPI:
                 u_atual["perfil"] in PERFIS_RH
                 and (ind.anexo("vc_painel", (((ind.entrada("vc_painel") or {}).get("anexos") or {}).get("rh")) or "")
                      or ind.anexo("vc_meta", (((ind.entrada("vc_meta") or {}).get("anexos") or {}).get("rh")) or "")))
+            avisos_painel: list = []
+            if kw["aviso_sup"]:
+                avisos_painel.append(kw["aviso_sup"])
+            avisos_painel.extend(vi.get("avisos") or [])
+            if vi.get("sem_nota"):
+                avisos_painel.append({
+                    "titulo": vi["sem_nota_txt"],
+                    "href": purl(periodo="atual", mes=""),
+                    "href_rot": f"Ver {vi['sel']['atual_rot']}",
+                })
+            tela_atual = kw.get("tela")
+            tela_f_atual = kw.get("tela_f")
+            if tela_atual and tela_atual.get("sem_nota") and vi.get("sel", {}).get("tem_ant"):
+                avisos_painel.append({
+                    "titulo": vi["sem_nota_txt"],
+                    "href": purl(mes="ant", periodo=""),
+                    "href_rot": f"Ver {vi['sel']['ant_rot']} (fechado)",
+                })
+            if tela_f_atual:
+                avisos_painel.extend(tela_f_atual.get("avisos") or [])
+            if tela_atual:
+                avisos_painel.extend(tela_atual.get("avisos") or [])
             return pagina(request, "painel.html", vi=vi, purl=purl,
                           exportar_url="" if kw.get("so_rrm") else "/painel/exportar?" + ex,
-                          exportar_rh_painel=tem_rh_painel, **kw)
+                          exportar_rh_painel=tem_rh_painel,
+                          notificacoes_brutas=avisos_painel, **kw)
         abas = render.localizar_abas(rel) if rel else []
         paineis = render.localizar_paineis(rel) if rel else []     # T-0022: as outras 9 abas do PC
         if not abas and not paineis:
-            return pagina(request, "painel.html", abas=[], tela=None, tela_f=None, aba=aba, vi=vi)
+            return pagina(request, "painel.html", abas=[], tela=None, tela_f=None, aba=aba, vi=vi,
+                          notificacoes_brutas=vi.get("avisos") or [])
         du = p["du"] or render.du_do_painel(abas)           # U8: os dias úteis ficam na faixa de todas as abas
         nav = [{"chave": a["chave"], "curta": render.PAINEL_CURTO.get(a["chave"], a["titulo"]), "so_bap": False}
                for a in abas] + \
@@ -748,7 +819,7 @@ def criar_app() -> FastAPI:
                    **meta_ctx(request, rid, perfil))
         topo = render.farol_para_tela(rel, (uf[:4] if aba == "resumo" else uf_ok) or None, rid, perfil=perfil)   # uma vez só
         if aba == "resumo":
-            return pagina(request, "farol.html", tela=topo, **ctx)
+            return pagina(request, "farol.html", tela=topo, notificacoes_brutas=(topo.get("avisos") or []), **ctx)
         t = por_chave[aba]
         if not t:                                       # a aba ficou fora desta atualização do PC
             return pagina(request, "farol.html", tela=None, **ctx)
@@ -1628,7 +1699,9 @@ def criar_app() -> FastAPI:
         ctx = dict(farol_nome=nome, rid=rid, abas=abas if len(abas) > 1 else [], aba=aba, noindex=aba != "resumo",
                ufs_off=render.recortes_farol(rel), **meta_ctx(request, rid, perfil))
         if aba == "resumo":
-            return pagina(request, "farol.html", tela=render.farol_para_tela(rel, uf[:4] or None, rid), **ctx)
+            tela_resumo = render.farol_para_tela(rel, uf[:4] or None, rid)
+            return pagina(request, "farol.html", tela=tela_resumo,
+                          notificacoes_brutas=(tela_resumo.get("avisos") or []), **ctx)
         if "tabelas" not in rel:                        # robô antigo: sem as abas novas
             return pagina(request, "farol.html", tela=None, **ctx)
         if aba in cobranca.ABA_TABELA:

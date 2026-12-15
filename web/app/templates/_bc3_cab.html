@@ -17,7 +17,7 @@
 {# RD-0023/RD-0039: sem seletor de estado, o aviso é um só, na própria faixa (não em cada aba) #}
 {% set sem_uf = (not lista_uf) and (rid == 'vc_visitas' or (tela and tela.avisos_info and rid not in livres)) %}
 {% set dicas = {"pv_pedidos": "Buscar pedido ou cliente", "pl_entregas": "Buscar NF ou cliente", "pl_inadimplencia": "Buscar cliente ou NF", "vc_visitas": "Buscar vendedor ou cliente", "vc_meta": "Buscar nome", "pl_garantias": "Buscar ticket ou cliente", "pl_devolucoes": "Buscar NF ou cliente", "pl_ncc": "Buscar NCC ou cliente"} %}
-{% from "_faixa.html" import quando, selo_velho, filtro_uf, filtro_uf_off, numeros, trilha_nav %}
+{% from "_faixa.html" import quando, selo_velho, filtro_uf, filtro_uf_off, numeros, trilha_nav, sino_notificacoes %}
 <header class="bc3-faixa">
   {{ trilha_nav(trilha) }}
   <div class="bc3-tt">
@@ -27,6 +27,7 @@
     {{ selo_velho(desatualizado) }}
     {% if lista_uf %}{{ filtro_uf(base_uf ~ sub_q, lista_uf, uf_at) }}
     {% elif ufs_off %}{{ filtro_uf_off(ufs_off) }}{% endif %}
+    {{ sino_notificacoes(notificacoes) }}
   </div>
   {{ numeros(ks, curto=rid in analista) }}
   {% if not ks and aviso_kpis is defined and aviso_kpis %}<p class="bc3-aviso-k">{{ aviso_kpis }}</p>{% endif %}

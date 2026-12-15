@@ -1,7 +1,7 @@
 {# T-0034: cabeçalho BC3 do Painel Executivo (contrato tela-bc3 §4 e §5; parecer de UX §5.2): faixa com os números da aba,
    abas curtas numa linha ("Indicadores ▾" leva as últimas no PC; "Mais ▾" no celular) e o filtro de estado.
    Os números vêm prontos de `render.faixa_painel` (a web não recalcula). #}
-{% from "_faixa.html" import quando, selo_velho, filtro_uf, filtro_uf_off, numeros, trilha_nav %}
+{% from "_faixa.html" import quando, selo_velho, filtro_uf, filtro_uf_off, numeros, trilha_nav, sino_notificacoes %}
 {% set filtro_ufs = (filtros.ufs if filtros else []) or [] %}
 <header class="bc3-faixa">
   {{ trilha_nav(trilha) }}
@@ -38,6 +38,7 @@
       {% elif filtro_ufs %}{{ filtro_uf(purl(uf=''), filtro_ufs, uf) }}
       {% elif ufs_off %}{{ filtro_uf_off(ufs_off) }}{% endif %}
     </div>
+    {{ sino_notificacoes(notificacoes) }}
   </div>
   {{ numeros(faixa_ks) }}
 </header>

@@ -25,7 +25,6 @@
 {% include "_fila.html" %}
 {% else %}
 {% if tela.aviso_uf %}<p class="aviso info">{{ tela.aviso_uf }}</p>{% endif %}
-{% for a in tela.avisos %}<p class="aviso atencao">{{ a }}</p>{% endfor %}
 {% include "_resumo.html" %}
 {% endif %}
 {% set e_tab = tabela is defined and tabela %}
