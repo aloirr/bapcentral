@@ -1,8 +1,10 @@
 # Quadro — BAP Tools
 
-Atualizado em 15/12/2026 09h41 (Manaus). Dono: gerente-projetos.
+Atualizado em 15/12/2026 18h23 (Manaus). Dono: gerente-projetos.
 
-**15/12, 09h41 — [T-0084](tarefas/T-0084.md) e [T-0085](tarefas/T-0085.md) concluídas no `main`; `T-0086` aguarda "aprovado" do Alexandre:** PRs e detalhes nas fichas das tarefas e na tabela abaixo.
+**15/12, 18h23 — [T-0087](tarefas/T-0087.md) (Sininho de notificações, PR `#374` `30bdaa8`) concluída no `main`; [T-0088](tarefas/T-0088.md) (governança `atualizar-bap` na VM `macuxi-bap`, PR `#375` `b84303d`) aberta para aprovação nominal do Alexandre:** detalhes nas fichas das tarefas e na tabela abaixo.
+
+**15/12, 09h41 — [T-0084](tarefas/T-0084.md) e [T-0085](tarefas/T-0085.md) concluídas no `main`; simulação do sininho aprovada em seguida como [T-0087](tarefas/T-0087.md):** PRs e detalhes nas fichas das tarefas e na tabela abaixo.
 
 **14/12, 20h51 — [T-0083](tarefas/T-0083.md) concluída no `main` (`bf9ee53`, PRs `#365` e `#366` mesclados com `conferir: SUCCESS`, `2/2 LIBERADO` `revisor-codigo` + `corretor-redundancias`):** `ENVIAR_SITE_SEM_VPN.bat` ajustado para `--so-enviar-web` (envia somente os arquivos atuais já prontos na pasta sem baixar do Protheus nem regerar planilhas/caches) e `SINCRONIZAR_BAP_AJUDA = False` em `bap_automation.py` (BAP Ajuda 2.0 inativado). `T-0082` concluída antes no mesmo dia (`#360` governança + `#364` `d28dbf9`, PC atualizado com 5 arquivos verificados por hash). Recado de entrega `R-20261214-205041-gerente-projetos`. Zero PRs abertos; pronto para o Alexandre rodar `ATUALIZAR_DO_GITHUB.bat` no PC.
 
@@ -127,10 +129,12 @@ Atualizado em 15/12/2026 09h41 (Manaus). Dono: gerente-projetos.
 | T-0075 | Integridade dos cadastros, listas e edição em janela | concluída no código | modulo-metas, modulo-farois, modulo-web, testes | #337 a #340 | — | PC na rotina diária |
 | T-0084 | Proteção permanente da conta `admin` contra bloqueio de login e implantação paralela Arturo Web na VM BAP | concluida | modulo-web, alexandre | #369 (`8cdbe54`), #368 (`e8bb0d6`) | — | concluída em 15/12 |
 | T-0085 | Cadastro e edição de usuários em paridade 1:1 ERP/FDV e todos os filtros de dimensão nas abas | concluida | modulo-web | #370 (`e36966f`) | — | concluída em 15/12 (auto-deploy web) |
-| T-0086 | Sininho de notificações na BAP Central em paridade ERP/FDV (`R-20261215-090236-gerente-projetos`) | aguardando_alexandre | modulo-web, designer-ux, design-de-marca, corretor-redundancias | — | — | simulação 3/3 LIBERADO |
+| T-0086 | Conferência do servidor Arturo pela revisão assinada da issue 57 | concluida | alexandre | #372 (`37f8dc1`) | — | concluída em 15/12 |
+| T-0087 | Sininho de notificações na BAP Central em paridade 1:1 ERP/FDV (e conta Arturo na VM sem GitHub Secrets `#373`) | concluida | modulo-web, alexandre | #374 (`30bdaa8`), #373 (`f16baac`) | — | concluída em 15/12 |
+| T-0088 | Operação `atualizar-bap` segura com rollback automático na VM `macuxi-bap` (governança) | aguardando_alexandre | alexandre, revisor-codigo, corretor-redundancias | #375 (`b84303d`) | — | 2/2 revisões locais LIBERADO |
 
 **Previsões:** atualizadas diretamente pelo `gerente-projetos` ao Alexandre (papel `po` encerrado em 06/12/2026, PR `#325`).
 
-**Reservas:** a próxima tarefa livre é a T-0087 (T-0086 = em aprovação; T-0085 = #370; T-0084 = #368/#369; T-0083 = #365–#367; T-0082 = #358–#364; T-0075 = #337–#340; T-0074 = #336; T-0073 = #331; T-0072 = #330/#332; T-0071 = #308/#309; T-0070 = branches operacionais do Codex #283–#285). A próxima ADR livre é a 0008 (0004 = T-0045, 0005 = config pela web, 0006 = T-0069, 0007 = envio de e-mail por provedor externo `#318`). O próximo RD livre é o RD-0339 (após RD-0335..RD-0338 da T-0083).
+**Reservas:** a próxima tarefa livre é a T-0089 (T-0088 = #375 governança em aprovação; T-0087 = #374/#373; T-0086 = #372; T-0085 = #370; T-0084 = #368/#369; T-0083 = #365–#367; T-0082 = #358–#364; T-0075 = #337–#340; T-0074 = #336; T-0073 = #331; T-0072 = #330/#332; T-0071 = #308/#309; T-0070 = branches operacionais do Codex #283–#285). A próxima ADR livre é a 0008 (0004 = T-0045, 0005 = config pela web, 0006 = T-0069, 0007 = envio de e-mail por provedor externo `#318`). O próximo RD livre é o RD-0339 (após RD-0335..RD-0338 da T-0083).
 
 **Legenda de status:** aberta · em_andamento · em_teste · em_revisao · aguardando_alexandre · concluida · cancelada · bloqueada.
