@@ -1,10 +1,11 @@
-"""T-0082: ajustes locais de 02/12 no meta_nucleo, relatorios_nucleo,
-bap_visual e preferencia de .venv no ATUALIZAR_DO_GITHUB.bat e
-ENVIAR_SITE_SEM_VPN.bat.
+"""T-0082 e T-0083: ajustes de 02/12 no meta_nucleo, relatorios_nucleo,
+bap_visual, .venv nos .bat, envio web sem regerar (--so-enviar-web) e
+desativacao do BAP Ajuda no robo.
 
 Sem dados pessoais nem planilhas reais (regra 6): usa apenas codigos e nomes
 ficticios em memoria e tmp_path.
 """
+import sys
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -328,8 +329,77 @@ def test_T0082_atualizar_do_github_bat_prioriza_venv_e_invoca_uma_vez():
     reason="aguarda merge do PR modulo-robo apos governanca",
 )
 def test_T0082_enviar_site_sem_vpn_bat_prioriza_venv_e_sem_blocos_parentizados():
+    import bap_automation as ba
+
     txt = (RAIZ / "ENVIAR_SITE_SEM_VPN.bat").read_text(encoding="utf-8")
     _assert_cadeia_python_enxuta(txt)
-    assert txt.count("--sem-baixar --espelho") == 1
+    if hasattr(ba, "modo_so_enviar_web"):
+        assert txt.count("--so-enviar-web --espelho") == 1
+        assert "--sem-baixar" not in txt
+    else:
+        assert txt.count("--sem-baixar --espelho") == 1
     assert "Pacote web" not in txt
     assert "CODIGO" in txt
+
+
+def _bap_t0083():
+    import bap_automation as ba
+
+    if not hasattr(ba, "modo_so_enviar_web"):
+        pytest.skip("aguarda merge do PR modulo-robo T-0083")
+    return ba
+
+
+def test_T0083_bap_ajuda_desativado_por_padrao_nao_executa_subprocesso(monkeypatch):
+    ba = _bap_t0083()
+    assert ba.SINCRONIZAR_BAP_AJUDA is False
+    chamou = []
+    monkeypatch.setattr(ba, "_rodar_bap_ajuda", lambda *a, **k: chamou.append(a))
+    res = ba.sincronizar_bap_ajuda()
+    assert res["rodou"] is False
+    assert res["motivo"] == "desativado"
+    assert chamou == []
+
+
+def test_T0083_modo_so_enviar_web_chama_so_passo_pacote_web_sem_regerar(monkeypatch):
+    ba = _bap_t0083()
+    chamadas = []
+
+    def falso_passo(simular_pacote=False):
+        chamadas.append(simular_pacote)
+        return {"enviado": True, "kb": 42}
+
+    monkeypatch.setattr(ba, "passo_pacote_web", falso_passo)
+    monkeypatch.setattr(ba, "executar", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("nao deveria chamar executar")))
+    monkeypatch.setattr(ba, "gerar_dados_relatorios", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("nao deveria regerar dados dos relatorios")))
+
+    assert ba.modo_so_enviar_web() == 0
+    assert chamadas == [False]
+
+    monkeypatch.setattr(ba, "passo_pacote_web", lambda simular_pacote=False: {"enviado": False, "pulado": True})
+    assert ba.modo_so_enviar_web() == 1
+
+    monkeypatch.setattr(ba, "passo_pacote_web", lambda simular_pacote=False: {"enviado": False, "kb": 42})
+    assert ba.modo_so_enviar_web() == 1
+
+    monkeypatch.setattr(ba, "passo_pacote_web", lambda simular_pacote=False: {"erro": "sem rede"})
+    assert ba.modo_so_enviar_web() == 1
+
+    monkeypatch.setattr(ba, "passo_pacote_web", lambda simular_pacote=False: {"simulado": "/tmp/x.json", "kb": 12})
+    assert ba.modo_so_enviar_web(simular_pacote=True) == 0
+
+
+def test_T0083_main_despacha_so_enviar_web_sem_chamar_executar(monkeypatch):
+    ba = _bap_t0083()
+    chamadas = []
+    monkeypatch.setattr(ba, "garantir_pastas_locais", lambda: None)
+    monkeypatch.setattr(ba, "configurar_log", lambda *a, **k: None)
+    monkeypatch.setattr(ba, "modo_so_enviar_web", lambda sim=False: chamadas.append(sim) or 0)
+    monkeypatch.setattr(ba, "executar", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("main com --so-enviar-web nao deve chamar executar")))
+    monkeypatch.setattr(sys, "argv", ["bap_automation.py", "--so-enviar-web"])
+    assert ba.main() == 0
+    assert chamadas == [False]
+
