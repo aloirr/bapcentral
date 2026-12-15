@@ -122,11 +122,14 @@ O acesso do diagnóstico foi conferido no
 
 ### Antes de autorizar a execução
 
-1. Aprovar a release do servidor em uma issue do Arturo. Seguir o
-   [contrato de assinatura da versão](https://github.com/aloirr/Arturo/blob/d3f26c9ac1631053ee651ff6e5155dbbc6650c3b842ba2690732e2e7056fd860/docs/decisoes/0007-servico.md).
-   A chave privada de assinatura fica fora do GitHub e da VM. Publicar somente
-   os quatro arquivos aprovados da versão em `aloirr/Arturo/releases/download/v0.7.0/`.
-   Nunca publicar a retomada privada, o arquivo de homologação ou o banco pessoal.
+1. Conferir a [aprovação da issue 57](https://github.com/aloirr/Arturo/issues/57#issuecomment-7741080460)
+   e o [contrato de assinatura](https://github.com/aloirr/Arturo/blob/d3f26c9ac1631053ee651ff6e5155dbbc6650c3b842ba2690732e2e7056fd860/docs/decisoes/0007-servico.md).
+   A [versão 0.7.0](https://github.com/aloirr/Arturo/releases/tag/v0.7.0) aponta para os
+   [quatro arquivos no commit de distribuição](https://github.com/aloirr/Arturo/tree/36c63ad9a5d951591b0446bc054096dacc653a918005e9f1b59826eacc2d67a1/docs/servidor/v0.7.0).
+   O executor baixa somente esses caminhos de `raw.githubusercontent.com` por HTTPS,
+   sem credenciais ou redirecionamentos. O SHA do produto continua sendo o da tag.
+   A chave privada fica fora do GitHub e da VM. Nunca publicar a retomada privada,
+   o arquivo de homologação ou o banco pessoal.
 
    | Arquivo | Conferência |
    | --- | --- |
@@ -135,10 +138,15 @@ O acesso do diagnóstico foi conferido no
    | `manifesto.json` | Produto, revisão, inventário, migração `003-studio.sql`, issue, aprovação de `aloirr` e instante UTC |
    | `manifesto.json.sig` | Assinatura Ed25519 em Base64 dos bytes exatos do manifesto |
 
-2. Configurar as variáveis de Actions `ARTURO_WEB_ED25519` (32 bytes da chave
-   pública de confiança em Base64, de canal independente da release) e
-   `ARTURO_WEB_ISSUE` (número decimal da issue aprovada). Definir a senha inicial
-   da conta `aloirr` em `ARTURO_WEB_SENHA_INICIAL`, um Secret de Actions do BAP.
+2. Na revisão do BAP, conferir a chave Ed25519 de uso único com o titular por
+   canal independente da entrega. A impressão SHA-256 do SPKI em DER é
+   `a4bcb5ac44e1c5e6cf3b870d3061b3ef2cb9e5e62fde77b1fbaeeaad8231888a`.
+   O [verificador](arturo-web/entrega.py) fixa a chave pública, a issue 57 e a
+   aprovação de `aloirr` em `2026-12-15T15:58:45Z` no executor e na origem.
+   Se configuradas, as variáveis `ARTURO_WEB_ED25519` (32 bytes públicos em
+   Base64) e `ARTURO_WEB_ISSUE` (57) precisam coincidir. Divergências bloqueiam
+   o download. Acesso à VM usa OIDC e certificado temporário. A senha inicial
+   da conta `aloirr` do painel fica no Secret `ARTURO_WEB_SENHA_INICIAL` do BAP.
    Usar senha exclusiva, de 24 a 96 caracteres ASCII visíveis, sem espaços, com
    letra, dígito e símbolo. Não enviar senha pelo campo do fluxo, recado ou log.
    Só a operação de implantação recebe essa credencial. A máquina guarda o sal
@@ -193,7 +201,9 @@ destino e os comandos são fixos. O ensaio antigo e a migração BAP não partic
 
 Executar na raiz com um usuário local sem privilégios. Definir `ARTURO_CANDIDATO`
 com o caminho absoluto do tar.zst 0.7.0 para incluir a prova dos bytes reais.
-As chaves do teste são efêmeras. `ARTURO_PGBIN` e `ARTURO_PSQL` permitem
+As chaves geradas pelos testes são efêmeras. Para conferir também a entrega
+assinada, definir `ARTURO_ENTREGA` com o diretório local dos quatro arquivos da
+issue 57. O teste não usa rede. `ARTURO_PGBIN` e `ARTURO_PSQL` permitem
 selecionar os binários locais do PostgreSQL 16 ou 17.
 
 ```bash
