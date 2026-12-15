@@ -27,7 +27,19 @@ if (($#)); then
             *) return 1 ;;
         esac
     }
-    python3() { passo "$3"; }
+    # Não propagar a senha ao ambiente de nenhum processo.
+    web_conf=$PWD
+    gerar_senha() {
+        passo derivar || return 1
+        node "$DIR/acesso.mjs" origem <destinatario
+    }
+    python3() {
+        if [[ $3 != extrair ]]; then
+            [[ $(cat) == "$senha" && ${#senha} == 46 ]] || return 1
+            if env | grep -q '^senha='; then return 1; fi
+        fi
+        passo "$3"
+    }
     recursos() { passo recursos; }
     web_preverificar() { passo caminhos; }
     proxy_preverificar() { passo caddy; }
@@ -54,18 +66,22 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
-: >senha
-ordem=(extrair validar recursos caminhos caddy pg preparar criar-pg iniciar-pg esquema criar conta
+node "$DIR/acesso.mjs" gerar | node "$DIR/acesso.mjs" publico >destinatario
+ordem=(extrair recursos caminhos caddy pg preparar derivar validar criar-pg iniciar-pg esquema criar conta
        iniciar-web local proxy https habilitar-pg habilitar-web)
 printf '%s\n' "${ordem[@]}" >esperado
 printf '%s\n' recuar-proxy recuar-web recuar-pg >recuo
 for caso in "${ordem[@]}" quebra-https identidade sucesso; do
+    rm -f retorno retorno-publico
     : >passos
     rc=0
     bash "$DIR/teste-fluxo.sh" "$caso" >log 2>&1 || rc=$?
     if [[ $caso == sucesso ]]; then
         [[ $rc == 0 ]]
         cmp esperado passos
+        cmp retorno retorno-publico
+        [[ $(stat -c %a retorno-publico) == 600 ]]
+        [[ ! -e senha ]]
         grep -q 'pronto na origem' log
     else
         [[ $rc != 0 ]]
@@ -86,6 +102,7 @@ for caso in "${ordem[@]}" quebra-https identidade sucesso; do
     fi
 done
 # A perda de ambos os leitores não pode matar o trap no primeiro printf.
+rm -f retorno retorno-publico
 : >passos
 python3 -I - "$DIR/teste-fluxo.sh" <<'PY'
 import os

@@ -17,7 +17,7 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
     cd "$d"
     tar --no-same-owner --no-same-permissions -xf -
     # Perder a sessão nunca deve interromper o recuo por um erro de escrita.
-    # O resultado local é privativo de root. Só marcadores fixos voltam ao SSH.
+    # O resultado local é privativo de root. Só voltam marcadores e o retorno público validado.
     rc=0
     timeout --kill-after=180s 340s /bin/bash instalar.sh </dev/null >resultado 2>&1 || rc=$?
     grep -Ex \
@@ -30,6 +30,15 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
         -e "Falha na conferência do Arturo pessoal ou do BAP\." \
         -e "Caddy sem recarga segura\. Pré-provisione o bloco HTTPS do Arturo\." \
         -e "Faltam os binários locais completos do PostgreSQL 16 ou 17\." resultado || rc=1
+    if ((rc == 0)); then
+        # A anotação do run é pública. Nunca repassar texto arbitrário do SSH.
+        # Exigir uma única linha ASCII de 124 bytes terminada por LF.
+        export LC_ALL=C
+        [[ $(wc -c <retorno) == 125 ]] &&
+            IFS= read -r resposta <retorno &&
+            [[ $resposta =~ ^VM1[.][0-9a-f]{32}[.][A-Za-z0-9_-]{87}$ ]] &&
+            printf "::notice title=Arturo Web::%s\n" "$resposta" || rc=1
+    fi
     if ((rc != 0)); then
         echo "Arturo Web falhou. Confira pré-requisitos, travas e estado antes de qualquer nova operação." >&2
     fi

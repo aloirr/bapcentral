@@ -96,7 +96,19 @@ encerrar() {
     exit "$rc"
 }
 
+# A senha só circula em memória e pipes. A saída privada do Node é capturada
+# pelo Bash. O único arquivo de retorno contém dados públicos.
+gerar_senha() {
+    "$web_base/node" acesso.mjs origem <destinatario
+}
+
+conta_web() {
+    printf '%s' "$senha" | python3 -I conferir-login.py "$1"
+}
+
 implantar() {
+    local senha
+    export -n senha
     antes=$(existentes)
     test -n "$antes"
     etapa=entrega
@@ -104,7 +116,6 @@ implantar() {
     trap 'exit 1' HUP INT TERM
 
     python3 -I entrega.py extrair
-    python3 -I conferir-login.py validar <senha
     etapa=recursos
     recursos
     web_preverificar
@@ -116,22 +127,28 @@ implantar() {
 
     etapa=preparo
     web_preparar
+    etapa=destinatario
+    senha=$(gerar_senha)
+    conta_web validar
+    install -m 0600 retorno "$web_conf/retorno-publico"
+    etapa=preparo
     banco_preparar
     etapa=banco
     banco_iniciar
     etapa=esquema-arturo
     web_migrar
     etapa=conta
-    python3 -I conferir-login.py criar <senha | banco_cadastrar
+    conta_web criar | banco_cadastrar
     etapa=servico
     web_iniciar
     etapa=login-local
-    python3 -I conferir-login.py local <senha
+    conta_web local
     preservados
     etapa=https
     proxy_ativar
     etapa=login-https
-    python3 -I conferir-login.py https <senha
+    conta_web https
+    unset senha
     preservados
     etapa=habilitacao
     banco_habilitar

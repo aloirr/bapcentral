@@ -88,7 +88,7 @@ web_preparar() {
     cp -R -- "$DIR/validado" "$web_base/versao"
     chgrp -R arturo-web "$web_base"
     chmod -R u=rwX,g=rX,o= "$web_base"
-    # Somente recibo da versão. A senha inicial permanece em /run até o aceite.
+    # Somente recibo da versão. A senha inicial só circula em memória e pipes.
     install -m 0600 "$DIR"/entrega/{manifesto.json,manifesto.json.sig,chave,issue} "$web_conf/"
 }
 

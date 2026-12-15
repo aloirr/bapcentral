@@ -143,14 +143,8 @@ O acesso do diagnóstico foi conferido no
    `a4bcb5ac44e1c5e6cf3b870d3061b3ef2cb9e5e62fde77b1fbaeeaad8231888a`.
    O [verificador](arturo-web/entrega.py) fixa a chave pública, a issue 57 e a
    aprovação de `aloirr` em `2026-12-15T15:58:45Z` no executor e na origem.
-   Se configuradas, as variáveis `ARTURO_WEB_ED25519` (32 bytes públicos em
-   Base64) e `ARTURO_WEB_ISSUE` (57) precisam coincidir. Divergências bloqueiam
-   o download. Acesso à VM usa OIDC e certificado temporário. A senha inicial
-   da conta `aloirr` do painel fica no Secret `ARTURO_WEB_SENHA_INICIAL` do BAP.
-   Usar senha exclusiva, de 24 a 96 caracteres ASCII visíveis, sem espaços, com
-   letra, dígito e símbolo. Não enviar senha pelo campo do fluxo, recado ou log.
-   Só a operação de implantação recebe essa credencial. A máquina guarda o sal
-   e o resultado do scrypt. Após o aceite, retirar o Secret da primeira instalação.
+   A confiança está na revisão aprovada do verificador. A conta do painel
+   usa o código público do titular, conforme o procedimento abaixo.
 3. Garantir cópias recuperáveis e janela coordenada. A VM Ubuntu 24.04 x86-64
    precisa dos binários do PostgreSQL 16 ou 17, Python 3.12, zstd, OpenSSL 3,
    systemd, 1,5 GiB de memória livre e 2 GiB disponíveis em /opt e /var/lib.
@@ -165,15 +159,75 @@ O acesso do diagnóstico foi conferido no
    por manutenção previamente autorizada, concatenado literalmente ao modelo.
    A operação nunca reinicia o proxy nem modifica os modelos do BAP.
 
+### Primeira conta sem cofre de Actions (T-0087)
+
+A [execução 49629623010](https://github.com/aloirr/bapcentral/actions/runs/49629623010)
+parou antes de pedir o certificado SSH porque faltou a credencial da primeira
+conta. Agora a operação Web independe de Secrets e de variáveis do GitHub. O
+workflow continua responsável pelo acesso OIDC à VM. O ensaio antigo, isolado
+em `arturo-hml`, não participa da implantação.
+
+**Antes de disparar**, o titular usa Bash com Node 22 ou 24 no próprio
+dispositivo de confiança. Desativar rastreamento, histórico de área de
+transferência e gravação da sessão. Executar na raiz da revisão aprovada.
+
+```bash
+set +x
+set +a
+unset chave senha
+ulimit -c 0
+set -o pipefail
+acesso=.github/lightsail/arturo-web/acesso.mjs
+chave=$(node "$acesso" gerar)
+destinatario=$(printf '%s' "$chave" | node "$acesso" publico)
+printf '%s\n' "$destinatario"
+```
+
+Somente o código público que começa por `AT1.` pode ser enviado ao operador.
+O titular guarda a chave privada `PK1.` em seu cofre pessoal ou mantém a mesma
+sessão privada aberta até obter a senha. Se a chave for perdida, a resposta da
+VM sozinha não recupera a conta. Nunca colar chave privada ou senha no chat,
+em inputs, arquivos de texto, argumentos, logs ou recados. O prefixo não
+valida a identidade. Confirmar o código completo com o titular por canal
+confiável antes do disparo. Usar uma chave nova para cada instalação.
+
+**Na VM**, o instalador usa o Node verificado e gera um segundo par efêmero.
+Os pares usam ECDH P-256. O sal do HKDF é SHA-256 dos pontos públicos não
+comprimidos na ordem titular e VM. HKDF-SHA256 deriva 32 bytes com contexto
+`arturo.macuxifdv.com.br/aloirr/primeiro-acesso/v1`. A senha é o prefixo
+`A7!` e os bytes em Base64URL sem preenchimento. A VM usa a senha em memória
+para cadastrar e testar a conta. O banco guarda somente sal próprio e scrypt.
+O único arquivo do protocolo que permanece na VM é o retorno público
+`/etc/arturo-web/retorno-publico`. Nenhuma chave privada transita pelo executor.
+
+**Após o aceite**, o titular confere o resultado da execução correta na main,
+o SHA, a autoria e o fechamento do SSH. Copia somente a anotação pública
+`VM1.` do job aprovado. A marca de 32 dígitos hexadecimais é a primeira
+metade do sal em hexadecimal. Ela evita trocas acidentais de aparelho.
+A autenticidade do retorno depende da verificação da execução.
+
+```bash
+read -r -p 'Retorno público da VM (VM1.) ' retorno
+senha=$(printf '%s' "$chave" | node "$acesso" receber "$retorno")
+```
+
+Guardar a senha no cofre do titular por um canal local protegido. Os modos
+`gerar`, `origem` e `receber` só escrevem em pipe. Não usar `echo` ou `tee`
+para inspecionar dados privados. Entrar como `aloirr` em
+`https://arturo.macuxifdv.com.br` após a liberação. Limpar as variáveis locais
+com `unset chave senha` depois de confirmar o acesso. Em perda da anotação,
+preservar o estado e pedir inspeção autorizada. Nunca repetir o provisionamento.
+
 ### Execução e aceite
 
 Após aprovação nominal do PR de governança, CI verde, merge e autorização
 específica da instalação, confirmar o titular, o SHA da main e a inexistência
 de execução concorrente ou incerta. Usar o formulário de `bap-vm.yml` com
-`arturo-implantar`, SSH marcado e `pacote` vazio. A lista de arquivos, o
-destino e os comandos são fixos. O ensaio antigo e a migração BAP não participam.
+`arturo-implantar`, SSH marcado, `pacote` vazio e `destinatario` igual ao código
+público AT1 do titular. As outras operações exigem este último campo vazio.
+A lista de arquivos, o destino e os comandos são fixos. O ensaio antigo e a migração BAP não participam.
 
-- O executor exige senha válida, assinatura e pacote íntegro antes de abrir SSH.
+- O executor valida o ponto público, a assinatura e o pacote antes de abrir SSH.
   A origem repete a verificação antes da extração. Só a revisão aprovada do BAP
   fornece o instalador. Não se executa script de instalação proveniente do tar.
 - O cluster exclusivo `arturo-web-pg.service` usa `127.0.0.1:55411`, diretório
@@ -211,6 +265,7 @@ bash .github/lightsail/teste.sh
 cd .github/lightsail/arturo-web
 python3 -I teste-entrega.py
 python3 -I teste-login.py
+bash teste-acesso.sh
 bash teste-banco.sh
 bash teste-servico.sh
 bash teste-proxy.sh

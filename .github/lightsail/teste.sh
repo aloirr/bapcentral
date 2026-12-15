@@ -58,14 +58,15 @@ cat >"$p/ssh" <<'FAKE'
 #!/bin/sh
 echo ssh >>"$p/chamadas"
 case "$CASO" in web_*)
-  test -z "${ARTURO_WEB_SENHA:-}${ARTURO_HML:-}${GH_TOKEN:-}${senha_web:-}" || exit 4
+  test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}" || exit 4
   case "$*" in
     *migrar.sh*|*homologar.mjs*|*"$sentinela"*) exit 5;;
     *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*instalar.sh*) :;;
     *) exit 6;;
   esac
   tar -xf - -C "$p/recebido" || exit 8
-  test "$(cat "$p/recebido/senha")" = "$sentinela" || exit 9
+  test ! -e "$p/recebido/senha" && test "$(cat "$p/recebido/destinatario")" = "$sentinela" || exit 9
+  cmp -s arturo-web/acesso.mjs "$p/recebido/acesso.mjs" || exit 10
   test -f "$p/recebido/entrega/conferida" || exit 10
   test "$CASO" = web_ok || exit 11;;
 esac
@@ -96,7 +97,7 @@ cat >"$p/python3" <<'FAKE'
 case "${2:-}" in
   */arturo-web/entrega.py)
     test "$1" = -I && test "$3" = preparar || exit 1
-    test -z "${ARTURO_WEB_SENHA:-}${senha_web:-}" || exit 2
+    test -z "${ARTURO_WEB_DESTINATARIO:-}" || exit 2
     case "$CASO" in web_ok|web_falha) mkdir entrega && touch entrega/conferida;; *) exit 3;; esac;;
   *) exec "$python_real" "$@";;
 esac
@@ -106,21 +107,24 @@ node teste-arturo.mjs
 arturo=(arturo_sem_ssh arturo_envelope arturo_sem_segredo arturo_livre)
 if [[ -s $p/recibo ]]; then arturo+=(arturo_ok arturo_falha); fi
 export PATH="$p:$PATH"
-web=(web_sem_ssh web_envelope web_livre web_sem_senha web_assinatura web_ok web_falha)
+web=(web_sem_ssh web_envelope web_livre web_sem_codigo web_invalido web_privado web_fora web_assinatura web_ok web_falha)
 export sentinela
-sentinela="$(openssl rand -hex 24)a1!"
+sentinela=$(node arturo-web/acesso.mjs gerar | node arturo-web/acesso.mjs publico)
 for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}"; do
   export CASO
   export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
   export TESTAR_SSH=true OPERACAO=diagnostico PACOTE_AGE='' ARTURO_HML='' GH_TOKEN=''
-  export ARTURO_WEB_SENHA=''
+  export ARTURO_WEB_DESTINATARIO=''
   if [[ $CASO == arturo_* ]]; then OPERACAO='arturo-hml'; fi
-  if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_SENHA=$sentinela; fi
+  if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_DESTINATARIO=$sentinela; fi
   case $CASO in
     web_sem_ssh) TESTAR_SSH=false;;
     web_envelope) PACOTE_AGE=indevido;;
     web_livre) OPERACAO='arturo-implantar; true';;
-    web_sem_senha) ARTURO_WEB_SENHA='';;
+    web_sem_codigo) ARTURO_WEB_DESTINATARIO='';;
+    web_invalido) ARTURO_WEB_DESTINATARIO="$sentinela"$'\n''::error::indevido';;
+    web_privado) ARTURO_WEB_DESTINATARIO=PK1.indevido;;
+    web_fora) OPERACAO=diagnostico;;
     web_ok|web_falha) mkdir -p "$p/recebido";;
     arturo_sem_ssh) TESTAR_SSH=false;;
     arturo_envelope) PACOTE_AGE=indevido;;
@@ -140,6 +144,7 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/acesso"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/arturo.tar.gz"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/senha"
+  test ! -e "$p/bap-$GITHUB_RUN_ID-1/destinatario"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/entrega"
   if grep -Fq "$sentinela" "$p/log"; then exit 1; fi
   case $CASO in
