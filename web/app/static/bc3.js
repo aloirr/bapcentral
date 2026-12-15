@@ -104,9 +104,7 @@
     cima.classList.add("bc3-cima");
     document.querySelectorAll(".bc3-junta").forEach(function (d) { d.open = true; });
     corpo.classList.add("uma-tela");
-    // os Filtros sobem para a barra das abas (não gastam uma linha da tela)
-    var filt = document.querySelector(".bc3-corpo > .filtros-det"), acoes = document.querySelector(".bc3-acoes");
-    if (filt && acoes) { filt.classList.add("bc3-filt"); acoes.insertBefore(filt, acoes.firstChild); }
+    // T-0085: painel de filtros abre no fluxo acima da tabela (nunca cobre a tabela)
     if (juntas) juntas.querySelectorAll(".bc3-junta").forEach(function (d) {
       var box = d.querySelector(".rolagem-dados"), tb = d.querySelector("tbody"), th = d.querySelector("thead");
       if (!box || !tb || !tb.rows.length) return;
@@ -118,6 +116,19 @@
     cima.classList.add("bc3-rola");
   }
   umaTela();
+
+  // T-0085: alterna o painel horizontal de filtros no fluxo da página (empurra a tabela, sem sobrepor)
+  var btnFiltros = document.getElementById("bc3-btn-filtros");
+  var painelFiltros = document.getElementById("bc3-painel-filtros");
+  if (btnFiltros && painelFiltros) {
+    btnFiltros.addEventListener("click", function () {
+      var abrir = painelFiltros.hidden;
+      painelFiltros.hidden = !abrir;
+      btnFiltros.setAttribute("aria-expanded", abrir ? "true" : "false");
+      var seta = btnFiltros.querySelector(".bc3-seta");
+      if (seta) seta.textContent = abrir ? "▴" : "▾";
+    });
+  }
 
   // carregar mais: ao chegar perto do fim da rolagem da tabela, pede mais 500 linhas (a contagem da aba é a do servidor)
   var carregando = false;

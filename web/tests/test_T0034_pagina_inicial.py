@@ -67,7 +67,7 @@ def test_trocar_senha_no_bc3_com_o_texto_no_subtitulo(cli, admin):
 def test_usuarios_um_principal_e_desativar_pede_confirmacao(admin):
     h = admin.get("/usuarios").text
     assert h.count("bc3-bt-verde") == 1 and "Novo usuário" in h                 # um só botão principal na tela (na barra do rodapé)
-    assert "Ativos" in h and "Desativados" in h and "Troca pendente" in h        # a faixa
+    assert "Ativos" in h and "Desativados" in h and "Troca pendente" in h        # KPIs da faixa e filtro de situação
     assert "<h1>Usuários</h1>" in h and h.count("<h1>") == 1
     assert '<table class="tab tab-dados u-tabela">' in h and ">Admin<" in h and ">admin<" not in h   # T-0068: tabela padrão com rótulos de perfil
     # "Desativar" fica dentro de um <details> de confirmação que diz o verbo e o alvo, e o botão de confirmar repete o verbo
@@ -81,7 +81,7 @@ def test_usuarios_selos_de_situacao(admin):
         return admin.post("/usuarios", data={**d, "csrf": re.search(r'name="csrf" value="([^"]+)"', admin.get("/usuarios").text).group(1)})
     acao(acao="criar", login="gerente.um", perfil="gerente", senha="senha-do-gerente-1")
     h = acao(acao="desativar", login="gerente.um").text
-    assert "Desativado" in h and 'class="selo selo-cinza"' in h and "Troca de senha pendente" in h
+    assert "Desativado" in h and 'class="selo selo-cinza"' in h and "Troca pendente" in h
     assert 'value="ativar"' in h
 
 

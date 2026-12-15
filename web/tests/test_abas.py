@@ -772,7 +772,8 @@ def test_inadimplencia_igual_ao_golden_gerado_com_o_codigo_anterior():
     f = farol_com_cobranca()
     for t in f["tabelas"]:
         for i, q in enumerate(g["consultas"]):
-            novo = cobranca.tabela_para_tela(t, t["titulo"], q, pagina_tam=5)
+            q_efetiva = {"f99": q["f1"]} if t["titulo"] == "Títulos" and list(q.keys()) == ["f1"] else q
+            novo = cobranca.tabela_para_tela(t, t["titulo"], q_efetiva, pagina_tam=5)
             velho = g["saida"][f'{t["titulo"]}|{i}']
             novo = json.loads(json.dumps(novo, ensure_ascii=False, default=lambda o: sorted(o) if isinstance(o, (set, frozenset)) else str(o)))   # T-0033: conjuntos novos (fora da base...)
             for chave in velho:                                           # as chaves de antes, com o mesmo valor
@@ -787,7 +788,8 @@ def test_inadimplencia_igual_ao_golden_gerado_com_o_codigo_anterior():
                         nt = [{**n, "t": ""} if n["t"] == "Total" and v["t"] in ("", "—") else n for n, v in zip(nt, velho[chave])]
                     assert nt == velho[chave]
                 elif chave == "filtros":
-                    assert [{k: f_[k] for k in ("nome", "chave", "i", "multi", "opcoes", "sel")} for f_ in novo[chave]] == velho[chave]
+                    atuais = [{k: f_[k] for k in ("nome", "chave", "i", "multi", "opcoes", "sel")} for f_ in novo[chave]]
+                    assert atuais[:len(velho[chave])] == velho[chave]
                 else:
                     assert novo[chave] == velho[chave], (t["titulo"], i, chave)
 

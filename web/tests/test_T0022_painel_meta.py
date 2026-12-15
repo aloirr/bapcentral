@@ -106,7 +106,8 @@ def test_farol_de_metas_resumo_com_estado(com_painel):
 def test_equipe_tem_grupos_e_as_tres_tabelas_com_as_de_cima_primeiro(com_painel):
     c = _corpo(com_painel.get("/farol/vc_meta?aba=equipe").text)
     assert "FATURAMENTO" in c and 'colspan="3"' in c and "% ATING." in c           # cabeçalho agrupado, nome curto
-    assert c.index("Gerente 01") < c.index("Supervisor 01") < c.index("Vendedor 01")   # GERENTE, SUPERVISORES, VENDEDORES
+    tabelas_html = c[c.index("<table"):]
+    assert tabelas_html.index("Gerente 01") < tabelas_html.index("Supervisor 01") < tabelas_html.index("Vendedor 01")   # GERENTE, SUPERVISORES, VENDEDORES
     assert 'class="junta-cima"' in c and c.count("<table") == 3
     assert "selo" in c                                                                 # % ating. com faixa de cor
 

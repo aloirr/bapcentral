@@ -23,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import VERSAO, acesso, cadastros_analista, cobranca, config, dados_robo, edicoes, email_http, exportar, intervalo, leitura, marca, orcamento_2027, pacotes, recados, render, tabelas, visitas
-from .usuarios import PERFIS, Erro, ErroGravacao, Usuarios, MAX_ERROS, MSG_LISTA_MUDOU
+from .usuarios import PERFIS, Erro, ErroGravacao, Usuarios, MAX_ERROS, MSG_LISTA_MUDOU, esta_bloqueado
 
 log = logging.getLogger("bap_web")
 AQUI = Path(__file__).parent
@@ -1702,21 +1702,24 @@ def criar_app() -> FastAPI:
         return {"ok": True, "seq": reg["seq"], "id": reg["id"], "situacao": sit, "repetido": repetido}
 
     # ------------------------------------------------------------ usuários (admin)
-    def linhas_usuarios(reabrir: str = "", marcados=None) -> list[dict]:
-        """A lista da tela Usuários, com o acesso de cada um (marcados, partes, selos, última mudança)."""
+    def linhas_usuarios(reabrir: str = "", marcados=None, reabrir_aba: str = "farois") -> list[dict]:
+        """A lista da tela Usuários, com o acesso de cada um (marcados, partes, selos, última mudança, bloqueio)."""
+        agora = time.time()
         saida = []
         for x in usuarios.listar():
             marc = set(marcados) if (marcados is not None and x["login"] == reabrir) else acesso.visiveis(x["perfil"], x["acesso"])
             tirados, liberados = acesso.contagem(x)
             alt = usuarios.ultima_mudanca(x["login"])
             alt_fmt = fmt_manaus(alt["quando"]) if alt and alt.get("quando") else ""
+            aberto = x["login"] == reabrir
             saida.append({**x, "partes": acesso.partes(x["perfil"], marc), "tirados": tirados, "liberados": liberados,
+                          "bloqueado": esta_bloqueado(x, agora),
                           "alterado": alt, "alterado_data": alt_fmt[:10] if len(alt_fmt) >= 10 else "—",
-                          "aberto": x["login"] == reabrir})
+                          "aberto": aberto, "aba_aberta": reabrir_aba if aberto else "dados"})
         return saida
 
-    def tela_usuarios(request, status=200, msg="", erro="", reabrir="", marcados=None, novo_aberto=False):
-        return pagina(request, "usuarios.html", status=status, lista=linhas_usuarios(reabrir, marcados), perfis=PERFIS,
+    def tela_usuarios(request, status=200, msg="", erro="", reabrir="", marcados=None, novo_aberto=False, reabrir_aba="farois"):
+        return pagina(request, "usuarios.html", status=status, lista=linhas_usuarios(reabrir, marcados, reabrir_aba), perfis=PERFIS,
                       novo_partes={**{p: acesso.partes(p, acesso.padrao_do_perfil(p)) for p in PERFIS},
                                    "__generico__": acesso.partes("", set())},
                       novo_aberto=novo_aberto, msg=msg, erro=erro)
@@ -1742,35 +1745,59 @@ def criar_app() -> FastAPI:
         f = await formulario(request)
         acao, alvo = f.get("acao"), (f.get("login") or "").strip().lower()
         marcados = set(f["_multi"].get("farol", []))
-        reabrir, msg = "", "Feito."
+        reabrir, reabrir_aba, msg = "", "farois", "Feito."
         try:
             if acao == "criar":
                 perfil = f.get("perfil", "")
+                if "confirma" in f and f.get("confirma", "") != f.get("senha", ""):
+                    raise Erro("A confirmação não confere.")
                 if f.get("lista") != "1":               # sem JS: as caixas são só as liberadas; o perfil entra sempre
                     marcados |= acesso.padrao_do_perfil(perfil)
-                usuarios.criar(alvo, f.get("senha", ""), perfil, marcados=marcados if (marcados or f.get("lista") == "1") else None, quem=eu["login"])
+                usuarios.criar(alvo, f.get("senha", ""), perfil,
+                               marcados=marcados if (marcados or f.get("lista") == "1") else None,
+                               quem=eu["login"], nome=f.get("nome", ""))
+            elif acao == "editar":
+                reabrir, reabrir_aba = alvo, "dados"
+                perfil = f.get("perfil") if "perfil" in f else None
+                nome = f.get("nome") if "nome" in f else None
+                if perfil is not None and alvo == request.session.get("u") and perfil != "admin":
+                    raise Erro("Você não pode tirar o seu próprio perfil de admin.")
+                mudou = usuarios.editar(alvo, nome=nome, perfil=perfil, quem=eu["login"])
+                if alvo == request.session.get("u"):
+                    request.session["s"] = usuarios.obter(alvo)["sessao"]
+                msg = f"Dados de {alvo} salvos." if mudou else "Nenhuma alteração nos dados."
+                reabrir = ""
             elif acao == "acesso":
-                reabrir = alvo
+                reabrir, reabrir_aba = alvo, "farois"
                 if f.get("lista") != "1":
                     raise Erro(MSG_LISTA_MUDOU)
                 msg = resumo_mudancas(alvo, usuarios.definir_acesso(alvo, marcados, eu["login"]))
                 reabrir = ""
+            elif acao == "desbloquear":
+                usuarios.desbloquear(alvo)
+                msg = f"{alvo} desbloqueado."
             elif acao in ("desativar", "ativar"):
                 if alvo == request.session.get("u") and acao == "desativar":
                     raise Erro("Você não pode desativar a si mesmo.")
                 usuarios.definir_ativo(alvo, acao == "ativar")
             elif acao == "senha":
+                reabrir, reabrir_aba = alvo, "senha"
+                if "confirma" in f and f.get("confirma", "") != f.get("senha", ""):
+                    raise Erro("A confirmação não confere.")
                 usuarios.trocar_senha(alvo, f.get("senha", ""), exigir_troca=True)
                 if alvo == request.session.get("u"):
                     request.session["s"] = usuarios.obter(alvo)["sessao"]
+                reabrir = ""
             else:
                 raise Erro("Ação desconhecida.")
         except ErroGravacao as e:
             log.error("acesso de usuário: falha ao gravar")
-            return tela_usuarios(request, status=503, erro=str(e), reabrir=reabrir, marcados=marcados, novo_aberto=acao == "criar")
+            return tela_usuarios(request, status=503, erro=str(e), reabrir=reabrir, marcados=marcados,
+                                 novo_aberto=acao == "criar", reabrir_aba=reabrir_aba)
         except Erro as e:
-            return tela_usuarios(request, status=400, erro=str(e), reabrir=reabrir, marcados=marcados, novo_aberto=acao == "criar")
-        if acao == "acesso" or acao == "criar":
+            return tela_usuarios(request, status=400, erro=str(e), reabrir=reabrir, marcados=marcados,
+                                 novo_aberto=acao == "criar", reabrir_aba=reabrir_aba)
+        if acao in ("acesso", "criar", "editar"):
             log.info("acesso de usuário alterado")
         return tela_usuarios(request, msg=msg)
 

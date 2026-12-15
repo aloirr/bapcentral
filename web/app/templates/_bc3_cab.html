@@ -45,12 +45,17 @@
     <a class="bc3-chk" title="Pedidos internos"
        href="/farol/{{ rid }}?aba={{ aba }}{{ sub_q }}{{ ('&uf=' ~ uf_at) if uf_at }}{{ '' if fb.mostrar else '&fora=1' }}"><i aria-hidden="true">{{ '' if fb.mostrar else '✓' }}</i>Ignorar fora da base ({{ fb.qtd }})<span class="sr">{{ ': ligado' if not fb.mostrar else ': desligado' }}</span></a>
     {% endif %}
+    {% if tabela.filtros and (tabela.total_linhas or not tabela.padrao) %}
+    {% set n_filt = tabela.filtros_ativos or 0 %}
+    <button type="button" class="bc3-bt bc3-btn-filtros{{ ' ativo' if n_filt }}" id="bc3-btn-filtros" aria-controls="bc3-painel-filtros" aria-expanded="{{ 'true' if n_filt else 'false' }}">Filtros{% if n_filt %} <span class="bc3-badge-n">{{ n_filt }}</span>{% endif %}<span class="bc3-seta" aria-hidden="true">{{ '▴' if n_filt else '▾' }}</span></button>
+    {% endif %}
     {% if not (tabela.dica_busca is defined and tabela.dica_busca == "") %}
     <form method="get" action="/farol/{{ rid }}" class="bc3-busca{{ ' tem' if tabela.busca }}" role="search">
       <input type="hidden" name="aba" value="{{ aba }}">
       {% if sub is defined and sub is not none %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
       {% if uf_at %}<input type="hidden" name="uf" value="{{ uf_at }}">{% endif %}
       {% if tabela.rec is not none %}<input type="hidden" name="rec" value="{{ tabela.rec }}">{% endif %}
+      {% if tabela.fora_base and tabela.fora_base.mostrar %}<input type="hidden" name="fora" value="1">{% endif %}
       {% for f in tabela.filtros %}{% for v in f.sel %}<input type="hidden" name="{{ f.chave }}" value="{{ v }}">{% endfor %}{% endfor %}
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input type="search" name="busca" value="{{ tabela.busca or '' }}" placeholder="{{ tabela.dica_busca if (tabela.dica_busca is defined and tabela.dica_busca) else dicas.get(rid, 'Buscar') }}" maxlength="60" autocomplete="off" aria-label="Buscar">

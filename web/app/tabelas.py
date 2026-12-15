@@ -1090,14 +1090,83 @@ def _norm_liga(v, sep) -> set[str]:
     return {p.replace(" ", "").lstrip("0") or "0" for p in partes if p.replace(" ", "")}
 
 
-def _filtros(t, cols, consulta, todas):
+# T-0085: colunas categóricas/dimensão que viram filtro automático em toda aba onde aparecerem visíveis (>= 2 valores)
+COLUNAS_FILTRO_AUTO = frozenset({
+    "FILIAL", "UF", "ESTADO", "CIDADE", "BAIRRO", "ZONA", "SEGMENTO", "SUBSEGMENTO", "CANAL", "REDE",
+    "SUPERVISOR", "SUPERVISORES", "SUPERVISOR PLANNER", "APOIA (SUPERVISOR)",
+    "VENDEDOR", "VENDEDORES", "VENDEDOR PLANNER", "VENDEDOR PROTHEUS", "VENDEDOR PROTHEUS (A1_VEND)",
+    "CATEGORIA", "CATEGORIA FOCO", "SISTEMA", "FAMÍLIA", "LINHA", "LINHA DIA FOCO",
+    "FORNECEDOR", "FORN.", "TRANSPORTADORA", "RESPONSÁVEL", "AUTORIZADO POR",
+    "CURVA", "STATUS", "SITUAÇÃO", "FAIXA", "ETAPA", "MOTIVO", "RESULTADO ANÁLISE", "RESULTADO",
+    "PRAZO", "CRÉDITO", "A COMPENSAR", "SLA NCC", "IDADE", "LEITURA", "CONCORRENTE",
+    "SEMANA", "CAMPANHA", "TIPO", "GRUPO", "PRIORIDADE", "PAPEL", "FONTE", "AÇÃO", "VISITA",
+    "O QUE FALTA", "O QUE FAZER", "NA ROTA DO MÊS", "BATE?", "COND. PAGTO", "ANÁLISE CRÉDITO",
+    "DESCRIÇÃO DO EXPOSITOR", "EXPOSITOR", "FERRAMENTA BAP", "COLETAR EM", "FILIAL DEST.",
+    "PEDIDO NO DIA", "VENDEU NO DIA", "DESAFIO", "MÊS",
+})
+_FILTROS_CURTOS = frozenset({
+    "UF", "ESTADO", "CURVA", "MÊS", "BATE?", "TIPO", "SEMANA", "IDADE", "PRAZO", "CRÉDITO",
+    "A COMPENSAR", "SLA NCC", "PAPEL", "PRIORIDADE", "DESAFIO", "VISITA", "NA ROTA DO MÊS",
+    "PEDIDO NO DIA", "VENDEU NO DIA", "FORN.", "AÇÃO",
+})
+_FILTROS_LARGOS = frozenset({
+    "VENDEDOR", "VENDEDORES", "VENDEDOR PLANNER", "VENDEDOR PROTHEUS", "VENDEDOR PROTHEUS (A1_VEND)",
+    "TRANSPORTADORA", "FORNECEDOR", "MOTIVO", "DESCRIÇÃO DO EXPOSITOR", "EXPOSITOR",
+    "FERRAMENTA BAP", "COND. PAGTO", "ANÁLISE CRÉDITO", "O QUE FAZER", "O QUE FALTA",
+})
+
+
+def _peso_filtro(nome: str) -> int:
+    chave = str(nome or "").strip().upper()
+    if chave in _FILTROS_CURTOS:
+        return 2
+    if chave in _FILTROS_LARGOS:
+        return 4
+    return 3
+
+
+def _spans_filtros(filtros: list[dict]) -> None:
+    """Distribui cada linha do painel de filtros exatamente em 12 colunas (MENOS É MAIS, sem sobra lateral)."""
+    if not filtros:
+        return
+    linhas: list[list[tuple[dict, int]]] = []
+    atual: list[tuple[dict, int]] = []
+    soma = 0
+    for f in filtros:
+        w = _peso_filtro(f["nome"])
+        if atual and soma + w > 12:
+            linhas.append(atual)
+            atual, soma = [], 0
+        atual.append((f, w))
+        soma += w
+    if atual:
+        linhas.append(atual)
+    if len(linhas) >= 2 and len(linhas[-1]) == 1 and len(linhas[-2]) >= 3:
+        linhas[-1].insert(0, linhas[-2].pop())
+    for linha in linhas:
+        pesos = [w for _, w in linha]
+        sobra = 12 - sum(pesos)
+        # Estica proporcionalmente priorizando os campos mais largos primeiro
+        ordem = sorted(range(len(pesos)), key=lambda idx: (-pesos[idx], idx))
+        k = 0
+        while sobra > 0:
+            pesos[ordem[k % len(ordem)]] += 1
+            sobra -= 1
+            k += 1
+        for (f, _), span in zip(linha, pesos):
+            f["col"] = span
+
+
+def _filtros(t, cols, consulta, todas, *, auto: bool = True):
     """(lista para a tela, lista de (i, valores escolhidos) a aplicar)."""
     nomes = [c["nome"] for c in cols]
     tela, aplicar = [], []
+    vistos: set[str] = set()
     for f in t.get("filtros") or []:
         nome = f if isinstance(f, str) else f["coluna"]
         if nome not in nomes:
             continue
+        vistos.add(nome)
         i = nomes.index(nome)
         padrao = f.get("padrao") if isinstance(f, dict) else None
         multi = bool(isinstance(f, dict) and f.get("multi"))
@@ -1117,6 +1186,25 @@ def _filtros(t, cols, consulta, todas):
         opcoes = sorted({str(ln[i]) for ln in todas if ln[i] not in (None, "")}, key=str.casefold)
         tela.append({"nome": nome, "chave": chave, "i": i, "multi": multi, "opcoes": opcoes[:MAX_OPCOES],
                      "sel": sel, "padrao": pad})
+    if auto and todas:
+        for i, c in enumerate(cols):
+            nome = c["nome"]
+            if nome in vistos or c.get("oculta") or c.get("tipo") != "texto":
+                continue
+            if t.get("uf_linhas") and nome.strip().upper() in ("UF", "ESTADO"):
+                continue
+            if nome.strip().upper() not in COLUNAS_FILTRO_AUTO:
+                continue
+            opcoes = sorted({str(ln[i]) for ln in todas if ln[i] not in (None, "")}, key=str.casefold)
+            if not (2 <= len(opcoes) <= MAX_OPCOES):
+                continue
+            chave = f"f{i}"
+            sel = [v for v in consulta.get(chave, []) if v != ""]
+            if sel:
+                aplicar.append((i, sel))
+            tela.append({"nome": nome, "chave": chave, "i": i, "multi": False, "opcoes": opcoes,
+                         "sel": sel, "padrao": []})
+    _spans_filtros(tela)
     return tela, aplicar
 
 
@@ -1190,7 +1278,7 @@ def _grupos_tela(t, vista):
 def tabela_para_tela(t: dict, consulta: dict, *, uf: str | None = None, pagina_tam: int = PAGINA_TAM,
                      ordem_tela=None, centavos: bool = False, total_sempre: bool = False,
                      vazios_no_fim: bool = True, titulo: str | None = None,
-                     excluir: frozenset = frozenset(), rid: str = "") -> dict:
+                     excluir: frozenset = frozenset(), rid: str = "", auto_filtros: bool = True) -> dict:
     """Filtra, ordena e pagina no servidor (genérica: Inadimplência e as abas do §10.7).
 
     `consulta`: f<i> (lista de valores), rec (índice do recorte), ord, dir, pag. `uf`: estado escolhido
@@ -1200,12 +1288,13 @@ def tabela_para_tela(t: dict, consulta: dict, *, uf: str | None = None, pagina_t
     """
     cols, todas = t["colunas"], t["linhas"]
     n = len(todas)
-    filtros, aplicar = _filtros(t, cols, consulta, todas)
     idxs = [k for k in range(n) if k not in excluir]        # T-0029: linhas que o usuário pediu para ignorar
     ufl = t.get("uf_linhas")
     uf_aplicada = bool(uf and ufl)
     if uf_aplicada:
         idxs = [k for k in idxs if ufl[k] == uf]
+    linhas_opcoes = [todas[k] for k in range(n) if ufl[k] == uf] if uf_aplicada else todas
+    filtros, aplicar = _filtros(t, cols, consulta, linhas_opcoes, auto=auto_filtros)
     for i, sel in aplicar:
         idxs = [k for k in idxs if str(todas[k][i]) in sel]
     # busca livre (pedido do Alexandre, 26/11: "cadê o filtro por pedido?"): pedido, cliente, produto...
@@ -1259,8 +1348,8 @@ def tabela_para_tela(t: dict, consulta: dict, *, uf: str | None = None, pagina_t
         f0 = [c["nome"] for c in cols].index(FIXA[t["titulo"]])        # a coluna da linha vai à frente
         ordem_tela = [f0] + [k for k in range(len(cols)) if k != f0]
     vista = _vista(t, ordem_tela)
-    padrao = (rec is None and not uf_aplicada
-              and all(set(f["sel"]) == set(f["padrao"]) for f in filtros))
+    filtros_ativos = sum(1 for f in filtros if set(f["sel"]) != set(f["padrao"]))
+    padrao = (rec is None and not uf_aplicada and filtros_ativos == 0)
     tot = t.get("total")
     mostra_total = bool(tot) and (total_sempre or (total == n))
     tela = {
@@ -1270,9 +1359,9 @@ def tabela_para_tela(t: dict, consulta: dict, *, uf: str | None = None, pagina_t
         "linhas": _tela_basica(t, visiveis, vista, centavos),
         "total": ([_celula_tela(tot[c], c, tot, cols, cols[c]["tipo"], centavos) for c in vista]
                   if mostra_total else None),
-        "filtros": filtros, "ord": j, "desc": desc, "recortes": recortes, "rec": rec,
+        "filtros": filtros, "filtros_ativos": filtros_ativos, "ord": j, "desc": desc, "recortes": recortes, "rec": rec,
         "padrao": padrao and not busca, "busca": busca,
-        "filtrado": rec is not None or bool(busca) or any(set(f["sel"]) != set(f["padrao"]) for f in filtros),
+        "filtrado": rec is not None or bool(busca) or filtros_ativos > 0,
         "uf_aplicada": uf_aplicada, "zebra": bool(t.get("zebra")),
         "idxs": idxs,                                   # as linhas visíveis (todas as páginas), para as juntas
     }
@@ -1660,16 +1749,24 @@ _UNIDADE = re.compile(r"^(?:R\$ |% )|(?: %| R\$)$")
 
 
 def aplicar_rotulos(tab: dict, rid: str) -> None:
-    """Põe `rot` (o que a tela escreve) nas colunas: sem a unidade e sem o nome do campo do Protheus. O contrato e o
+    """Põe `rot` (o que a tela escreve) nas colunas e filtros: sem a unidade e sem o nome do campo do Protheus. O contrato e o
     Excel seguem com o nome do PC."""
     if rid not in RIDS_ANALISTA:
         return
+    por_col: dict[int, str] = {}
     for c in tab.get("cols") or []:
         n = c.get("nome", "")
         r = ROTULO_COLUNA.get(n)
         if r is None and c.get("tipo") in ("moeda", "moeda2", "pct", "pct1"):
             r = _UNIDADE.sub("", n).strip() or n
         c["rot"] = r or n
+        if "i" in c:
+            por_col[c["i"]] = c["rot"]
+    for f in tab.get("filtros") or []:
+        n = f.get("nome", "")
+        r = ROTULO_COLUNA.get(n) or por_col.get(f.get("i"))
+        if r:
+            f["nome"] = r
 
 
 def grade_de(tab: dict, rid: str = "") -> dict | None:
@@ -1861,7 +1958,8 @@ def subabas_para_tela(t: dict, sub: int, consulta: dict, pagina_tam: int = PAGIN
     sub = sub if 0 <= sub < len(subs) else 0
     s = subs[sub]
     tela = tabela_para_tela({"titulo": s["titulo"], "colunas": s["colunas"], "linhas": s["linhas"],
-                             "tons": s.get("tons")}, consulta, pagina_tam=pagina_tam, rid="pv_pedidos")
+                             "tons": s.get("tons")}, consulta, pagina_tam=pagina_tam, rid="pv_pedidos",
+                            auto_filtros=False)
     tela["sub"] = sub
     for c in tela["cols"]:                                 # só na exibição: rótulo legível (o contrato guarda o do arquivo)
         c["nome"] = " ".join(_TROCA_ROTULO.get(w, w) for w in c["nome"].replace("_", " ").split())
