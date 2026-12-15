@@ -51,11 +51,15 @@ proxy_https() {
     [[ $resposta == "$1" ]]
 }
 
-proxy_preverificar() {
+proxy_identificar() {
     [[ ! -L "$proxy_dir" && $(stat -c '%u:%g:%a' "$proxy_dir") == 0:0:755 &&
        ! -L "$proxy_bin" && $(stat -c '%u:%g:%a' "$proxy_bin") == 0:0:755 ]] || return 1
     proxy_pid=$(systemctl show -p MainPID --value bap-proxy.service) || return 1
-    proxy_mesmo_processo || return 1
+    proxy_mesmo_processo
+}
+
+proxy_preverificar() {
+    proxy_identificar || return 1
     if proxy_confere "$proxy_novo"; then
         # A porta 3411 precisa estar livre antes da instalação. O proxy já
         # ativo retorna 502 por HTTPS até que o serviço passe a responder.
@@ -72,6 +76,12 @@ proxy_preverificar() {
     proxy_estado=original
 }
 
+proxy_validar_arquivo() {
+    [[ -f $1 && ! -L $1 && $(stat -c '%u:%g:%a:%h' "$1") == 0:0:644:1 ]] &&
+        printf '%s  %s\n' "$2" "$1" | sha256sum --check --status - &&
+        proxy_caddy validate --adapter caddyfile --config "$1" >/dev/null 2>&1 || return 1
+}
+
 proxy_trocar() {
     local de=$1 para=$2 tmp
     tmp=$(mktemp "$proxy_dir/.arturo.XXXXXXXX") || return 1
@@ -86,8 +96,7 @@ proxy_trocar() {
             cat "$proxy_dir/ativo" > "$tmp" || exit 1
         fi
         chmod 0644 "$tmp" &&
-        printf '%s  %s\n' "$para" "$tmp" | sha256sum --check --status - &&
-        proxy_caddy validate --adapter caddyfile --config "$tmp" >/dev/null 2>&1 &&
+        proxy_validar_arquivo "$tmp" "$para" &&
         proxy_mesmo_processo && proxy_recarga_suportada && proxy_confere "$de" &&
         mv -T "$tmp" "$proxy_dir/Caddyfile"
     ); then

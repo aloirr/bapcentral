@@ -41,7 +41,8 @@ recursos() {
 }
 
 # As identidades das unidades e a saúde dos quatro servidores são invariantes.
-anteriores=(arturo.service bap-central.service bap-catalogo.service bap-placas.service bap-proxy.service bap-visitas.timer)
+permanentes=(arturo.service bap-central.service bap-catalogo.service bap-placas.service bap-visitas.timer)
+anteriores=("${permanentes[@]}" bap-proxy.service)
 bap_https() {
     local host=$1 rota=$2 esperado=$3 codigo
     codigo=$(curl -qs --noproxy '*' --max-time 4 --resolve "$host:443:127.0.0.1" \

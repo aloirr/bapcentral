@@ -63,6 +63,16 @@ if [[ $operacao =~ ^(configurar|copiar|ativar|visitas)$ ]]; then
 else
   [[ -z ${PACOTE_AGE:-} ]]
 fi
+# Exige a opção explícita do titular e a operação do Arturo. Nunca interpretar
+# um destinatário ausente ou um diagnóstico como pedido de manutenção.
+case ${SOMENTE_HTTPS_ARTURO-false} in
+  true)
+    [[ $operacao == arturo-implantar && -z $destinatario ]]
+    operacao='arturo-https-manutencao'
+    echo 'Arturo HTTPS: manutenção exclusiva solicitada.' ;;
+  false) ;;
+  *) exit 1 ;;
+esac
 mkdir -m 700 "$pasta"
 limpar() {
   local rc=$?
@@ -117,6 +127,14 @@ conectar() {
       -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
       -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" "$2"
 }
+if [[ $operacao == arturo-https-manutencao ]]; then
+  # Operação independente. Nenhum input compõe o comando ou o tar.
+  web=$(realpath "$(dirname "$0")/arturo-web")
+  destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()) + " -- https")' <"$web/receber.sh")
+  tar -cf - -C "$web" banco.sh proxy.sh virtualhost.caddy servico.sh instalar.sh preparar-https.sh |
+      conectar 570 "$destino"
+  exit 0
+fi
 if [[ $operacao == arturo-implantar ]]; then
   # O receptor, as unidades e as sondas vêm exclusivamente desta revisão da main.
   # Nem o operador nem a release podem substituir os scripts da instalação.

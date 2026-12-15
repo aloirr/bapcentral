@@ -19,6 +19,10 @@ on:
         description: "Testar SSH com abertura temporária de 22/TCP para o IP do executor"
         type: boolean
         default: false
+      somente_https_arturo:
+        description: "Só com arturo-implantar e SSH. Deixe pacote e destinatário vazios. Reinicia o proxy BAP em janela autorizada."
+        type: boolean
+        default: false
 permissions: {}
 jobs:
   acesso:
@@ -31,9 +35,10 @@ jobs:
       id-token: write
     uses: ./.github/workflows/bap-vm-aws.yml
     secrets:
-      arturo: ${{ inputs.operacao == 'arturo-hml' && secrets.ARTURO_HML_BBAD725 || '' }}
+      arturo: ${{ !inputs.somente_https_arturo && inputs.operacao == 'arturo-hml' && secrets.ARTURO_HML_BBAD725 || '' }}
     with:
       ssh: ${{ inputs.ssh }}
       operacao: ${{ inputs.operacao }}
       pacote: ${{ inputs.pacote }}
       destinatario: ${{ inputs.destinatario }}
+      somente_https_arturo: ${{ inputs.somente_https_arturo }}

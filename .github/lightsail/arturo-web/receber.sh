@@ -3,7 +3,7 @@
 # nomes fixos. O tar.zst interno permanece opaco até a segunda conferência.
 set -euo pipefail
 umask 077
-[[ $# == 0 && $(id -un) == ubuntu ]]
+[[ ( $# == 0 || ( $# == 1 && $1 == https ) ) && $(id -un) == ubuntu ]]
 exec 8>>"$HOME/.bap-migracao.lock"
 flock -n 8
 sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
@@ -19,6 +19,31 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
     # Perder a sessão nunca deve interromper o recuo por um erro de escrita.
     # O resultado local é privativo de root. Só voltam marcadores e o retorno público validado.
     rc=0
+    if [[ ${1:-} == https ]]; then
+        [[ $# == 1 && ! -e destinatario && ! -e entrega ]]
+        timeout --kill-after=180s 340s /bin/bash preparar-https.sh </dev/null >resultado 2>&1 || rc=$?
+        cat >esperado <<"MARCOS"
+Arturo HTTPS: pré-requisitos conferidos.
+Arturo HTTPS: Caddy reiniciado e rotas BAP conferidas.
+Arturo pessoal e serviços BAP preservados.
+Arturo HTTPS: certificado, redirecionamento e destino 502 conferidos.
+MARCOS
+        grep -Fxf esperado resultado >marcos || rc=1
+        if grep -Ex \
+            -e "Arturo HTTPS: configuração anterior restabelecida\." \
+            -e "Arturo HTTPS: falha em (servicos|recursos|postgresql|caddy|versao|arquivos|reinicio|certificado|aceite)\." \
+            -e "Arturo HTTPS: (configuração aplicada, )?limpeza pendente, inspeção obrigatória\." \
+            -e "Arturo HTTPS: recuo incerto, inspeção obrigatória\." \
+            -e "Faltam os binários locais completos do PostgreSQL 16 ou 17\." resultado >>marcos; then
+            rc=1
+        else
+            [[ $? == 1 ]] || rc=1
+        fi
+        cmp -s esperado marcos || rc=1
+        cat marcos
+        exit "$rc"
+    fi
+    [[ $# == 0 && ! -e preparar-https.sh ]]
     timeout --kill-after=180s 340s /bin/bash instalar.sh </dev/null >resultado 2>&1 || rc=$?
     grep -Ex \
         -e "Arturo Web: manifesto Ed25519, revisão e inventário validados\." \
@@ -43,6 +68,6 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
         echo "Arturo Web falhou. Confira pré-requisitos, travas e estado antes de qualquer nova operação." >&2
     fi
     exit "$rc"
-'
+' -- "$@"
 # Não soltar a trava do ubuntu enquanto o instalador ainda estiver em execução.
 flock -u 8
