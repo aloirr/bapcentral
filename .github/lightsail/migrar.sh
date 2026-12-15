@@ -5,7 +5,7 @@ umask 077
 test "$(id -un)" = ubuntu
 hostname -I | tr ' ' '\n' | grep -Fxq 172.26.8.210
 base=/var/lib/bap-migracao
-if [[ $1 != validar-copias ]]; then
+if [[ $1 != validar-copias && $1 != atualizar-bap ]]; then
   sudo install -d -o root -g root -m 700 "$base"
 fi
 # Sessões interrompidas não podem se sobrepor ao operador que retomou o trabalho.
@@ -96,6 +96,26 @@ case "$operacao" in
       }
     done
     echo "Central, Catálogo e Placas saudáveis. Agendamento de Visitas ativo." >&3
+    ;;
+  atualizar-bap)
+    sudo test -f "$base/ativo"
+    etapa=atualizacao-bap
+    rc_atualizar=0
+    bash atualizar-bap.sh || rc_atualizar=$?
+    if (( rc_atualizar != 0 )); then
+      if (( rc_atualizar == 10 )); then
+        msg="Falha na verificação da nova versão. Rollback automático para a versão anterior concluído e saudável."
+      elif (( rc_atualizar == 11 )); then
+        msg="Falha na verificação da nova versão e no rollback automático. Inspecionar /opt/bap/atual na VM."
+      elif (( rc_atualizar == 124 || rc_atualizar >= 128 )); then
+        msg="Atualização interrompida ou tempo esgotado. Inspecionar /opt/bap/atual e os serviços na VM."
+      else
+        msg="Falha antes da troca de versão. Produção anterior intacta."
+      fi
+      echo "$msg Registro restrito na VM." >&3
+      exit "$rc_atualizar"
+    fi
+    echo "Nova versão BAP publicada em /opt/bap/atual com saúde local e HTTPS confirmadas." >&3
     ;;
   encerrar)
     sudo test -f "$base/ativo"

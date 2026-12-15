@@ -5,7 +5,7 @@ on:
       operacao:
         description: Operação fixa na VM dedicada do BAP
         type: choice
-        options: [diagnostico, preparar, configurar, copiar, ativar, visitas, recuar, encerrar, validar-copias, arturo-hml, arturo-implantar]
+        options: [diagnostico, preparar, configurar, copiar, ativar, visitas, recuar, encerrar, validar-copias, atualizar-bap, arturo-hml, arturo-implantar]
         default: diagnostico
       pacote:
         description: Envelope age em Base64 para configurar ou confirmar o corte em copiar, ativar e visitas.

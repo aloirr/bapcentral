@@ -6,7 +6,7 @@ umask 022
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 falhar() { echo "$1" >&2; exit 1; }
-[[ $EUID == 0 && $# == 1 ]] || falhar "Uso: sudo bash servicos-bap.sh preparar|ativar|visitas|recuar"
+[[ $EUID == 0 && $# == 1 ]] || falhar "Uso: sudo bash servicos-bap.sh preparar|ativar|visitas|recuar|saude"
 hostname -I | tr ' ' '\n' | grep -Fx 172.26.8.210 >/dev/null || falhar "VM diferente da macuxi-bap."
 exec 9>/run/lock/servicos-bap.lock
 flock -n 9 || falhar "Outra operação BAP em curso."
@@ -249,6 +249,29 @@ recuar() {
     mudar_proxy espera
 }
 
+verificar_saude_local() {
+    local item porta
+    for item in "${apps[@]}"; do
+        systemctl is-active --quiet "$item" || falhar "$item inativo."
+    done
+    for porta in 8101 8102 8103; do
+        curl -fsS --noproxy '*' --retry 15 --retry-delay 1 --retry-connrefused --max-time 5 "http://127.0.0.1:$porta/saude" -o /dev/null || falhar "Falha em 127.0.0.1:$porta/saude."
+        [[ $(ss -H -ltn "sport = :$porta" | awk '{print $4}') == "127.0.0.1:$porta" ]] || falhar "Bind inseguro."
+    done
+    curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:8101/saude | python3 -c 'import sys,json; s=json.load(sys.stdin); sys.exit(0 if s.get("tz_ok") and s.get("pacote",{}).get("farois") and not s.get("aviso_pacote") else 1)' || falhar "Saúde do BAP Central inválida."
+    # /saude do Catálogo também retorna 200 quando a loja está fechada.
+    curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:8102/entrar -o /dev/null || falhar "Falha em 127.0.0.1:8102/entrar."
+}
+
+verificar_saude_https() {
+    systemctl is-active --quiet bap-proxy.service || falhar "bap-proxy.service inativo."
+    verificar_https "$central" /login 200 15
+    verificar_https "$catalogo" /entrar 200 15
+    # Só GET, sem placa e sem consulta a provedor externo. A rota exige POST.
+    verificar_https "$catalogo" /api/placas/veiculo 405 10
+    verificar_https "$catalogo" /api/placas/saude 404 10
+}
+
 case "$1" in
     preparar)
         exigir_parados
@@ -275,21 +298,15 @@ case "$1" in
         verificar_https "$catalogo" /entrar 503 10
         trap 'recuar' EXIT
         systemctl enable --now "${apps[@]}"
-        for porta in 8101 8102 8103; do
-            curl -fsS --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 "http://127.0.0.1:$porta/saude" -o /dev/null
-            [[ $(ss -H -ltn "sport = :$porta" | awk '{print $4}') == "127.0.0.1:$porta" ]] || falhar "Bind inseguro."
-        done
-        curl -fsS --max-time 5 http://127.0.0.1:8101/saude | python3 -c 'import sys,json; s=json.load(sys.stdin); sys.exit(0 if s["tz_ok"] and s["pacote"]["farois"] and not s.get("aviso_pacote") else 1)'
-        # /saude do Catálogo também retorna 200 quando a loja está fechada.
-        curl -fsS --max-time 5 http://127.0.0.1:8102/entrar -o /dev/null
+        verificar_saude_local
         mudar_proxy ativo
-        verificar_https "$central" /login 200 15
-        verificar_https "$catalogo" /entrar 200 15
-        # Só GET, sem placa e sem consulta a provedor externo. A rota exige POST.
-        verificar_https "$catalogo" /api/placas/veiculo 405 10
-        verificar_https "$catalogo" /api/placas/saude 404 10
+        verificar_saude_https
         trap - EXIT
         echo "BAP Central, Catálogo e Placas ativos. Visitas desativado."
+        ;;
+    saude)
+        verificar_saude_local
+        verificar_saude_https
         ;;
     visitas)
         conferir_ambiente visitas

@@ -76,6 +76,16 @@ case "$CASO" in arturo_ok|arturo_falha)
   sha256sum >"$p/enviado" || exit 8
   test "$CASO" = arturo_ok || exit 9;;
 esac
+case "$CASO" in atualizar_ok|atualizar_falha)
+  test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}" || exit 4
+  case "$*" in
+    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*atualizar-bap.sh*"bash migrar.sh atualizar-bap"*) :;;
+    *) exit 6;;
+  esac
+  tar -xf - -C "$p/recebido_atualizar" || exit 8
+  test -s "$p/recebido_atualizar/atualizar-bap.sh" && test ! -s "$p/recebido_atualizar/envelope" || exit 9
+  test "$CASO" = atualizar_ok || exit 10;;
+esac
 case "$*" in
   *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*) test "$CASO" != falhassh;;
   *) exit 7;;
@@ -108,15 +118,17 @@ arturo=(arturo_sem_ssh arturo_envelope arturo_sem_segredo arturo_livre)
 if [[ -s $p/recibo ]]; then arturo+=(arturo_ok arturo_falha); fi
 export PATH="$p:$PATH"
 web=(web_sem_ssh web_envelope web_livre web_sem_codigo web_invalido web_privado web_fora web_assinatura web_ok web_falha)
+atualizar=(atualizar_sem_ssh atualizar_envelope atualizar_destinatario atualizar_livre atualizar_ok atualizar_falha)
 export sentinela
 sentinela=$(node arturo-web/acesso.mjs gerar | node arturo-web/acesso.mjs publico)
-for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}"; do
+for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}" "${atualizar[@]}"; do
   export CASO
   export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
   export TESTAR_SSH=true OPERACAO=diagnostico PACOTE_AGE='' ARTURO_HML='' GH_TOKEN=''
   export ARTURO_WEB_DESTINATARIO=''
   if [[ $CASO == arturo_* ]]; then OPERACAO='arturo-hml'; fi
   if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_DESTINATARIO=$sentinela; fi
+  if [[ $CASO == atualizar_* ]]; then OPERACAO='atualizar-bap'; fi
   case $CASO in
     web_sem_ssh) TESTAR_SSH=false;;
     web_envelope) PACOTE_AGE=indevido;;
@@ -126,6 +138,11 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
     web_privado) ARTURO_WEB_DESTINATARIO=PK1.indevido;;
     web_fora) OPERACAO=diagnostico;;
     web_ok|web_falha) mkdir -p "$p/recebido";;
+    atualizar_sem_ssh) TESTAR_SSH=false;;
+    atualizar_envelope) PACOTE_AGE=indevido;;
+    atualizar_destinatario) ARTURO_WEB_DESTINATARIO=$sentinela;;
+    atualizar_livre) OPERACAO='atualizar-bap; true';;
+    atualizar_ok|atualizar_falha) rm -rf "$p/recebido_atualizar" && mkdir -p "$p/recebido_atualizar";;
     arturo_sem_ssh) TESTAR_SSH=false;;
     arturo_envelope) PACOTE_AGE=indevido;;
     arturo_livre) OPERACAO='arturo-hml; true';;
@@ -156,6 +173,14 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
       grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
       bash conferir.sh fechar >/dev/null;;
     web_*) test "$rc" != 0; test ! -s "$p/chamadas";;
+    atualizar_ok|atualizar_falha)
+      if [[ $CASO == atualizar_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
+      cmp atualizar-bap.sh "$p/recebido_atualizar/atualizar-bap.sh"
+      cmp migrar.sh "$p/recebido_atualizar/migrar.sh"
+      test "$(grep -c '^ssh$' "$p/chamadas")" = 1
+      grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
+      bash conferir.sh fechar >/dev/null;;
+    atualizar_*) test "$rc" != 0; test ! -s "$p/chamadas";;
     arturo_ok|arturo_falha)
       if [[ $CASO == arturo_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       grep -q '^5af62699a4ed74af5487243a08acd5f3809f660f44b1d51cf33580fe56040413 ' "$p/enviado"
