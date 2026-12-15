@@ -15,23 +15,31 @@
 </nav>
 {% endif %}
 {% if tabela.filtros and (tabela.total_linhas or not tabela.padrao) %}
-<details class="filtros-det"{{ " open" if not tabela.padrao }}><summary>Filtros</summary>
-<form method="get" action="/farol/{{ rid }}" class="filtros-tab">
+{% set n_filt = tabela.filtros_ativos or 0 %}
+<section class="bc3-painel-filtros" id="bc3-painel-filtros" aria-label="Filtros da tabela"{{ '' if n_filt else ' hidden' }}>
+<form method="get" action="/farol/{{ rid }}" class="bc3-filtros-grade">
   <input type="hidden" name="aba" value="{{ aba }}">
+  {% if sub is defined and sub is not none %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
   {% if uf is defined and uf %}<input type="hidden" name="uf" value="{{ uf }}">{% endif %}
   {% if tabela.rec is not none %}<input type="hidden" name="rec" value="{{ tabela.rec }}">{% endif %}
+  {% if tabela.fora_base and tabela.fora_base.mostrar %}<input type="hidden" name="fora" value="1">{% endif %}
   {% if tabela.busca %}<input type="hidden" name="busca" value="{{ tabela.busca }}">{% endif %}
-  {% for f in tabela.filtros %}
-  <label>{{ f.nome }}
-    <select name="{{ f.chave }}"{{ ' multiple size=4' if f.multi }}>
-      {% if not f.multi %}<option value="">Todos</option>{% endif %}
-      {% for o in f.opcoes %}<option value="{{ o }}"{{ ' selected' if o in f.sel }}>{{ o }}</option>{% endfor %}
-    </select>
-    {% if f.multi %}<small>Ctrl + clique marca mais de um</small>{% endif %}
-  </label>
-  {% endfor %}
-  <button type="submit">Filtrar</button> <a href="{{ base }}">Limpar</a>
-</form></details>
+  <div class="bc3-f-campos">
+    {% for f in tabela.filtros %}
+    <label class="bc3-f-campo bc3-f-c{{ f.col or 3 }}"><span>{{ f.nome }}</span>
+      <select name="{{ f.chave }}"{{ ' multiple size=4' if f.multi }}>
+        {% if not f.multi %}<option value="">Todos</option>{% endif %}
+        {% for o in f.opcoes %}<option value="{{ o }}"{{ ' selected' if o in f.sel }}>{{ o }}</option>{% endfor %}
+      </select>
+      {% if f.multi %}<small>Ctrl + clique marca mais de um</small>{% endif %}
+    </label>
+    {% endfor %}
+  </div>
+  <div class="bc3-f-rodape">
+    <button type="submit" class="bc3-bt bt-principal">Filtrar</button>
+    <a href="{{ base }}" class="bc3-bt bt-neutro">Limpar</a>
+  </div>
+</form></section>
 {% endif %}
 {% if tabela.em_cima %}{% for j in juntas %}<section class="junta-cima">{{ grade(j, "", "", "Nenhuma linha.") }}</section>{% endfor %}{% endif %}
 {{ grade(tabela, base, fq, "Nenhuma linha hoje." if tabela.padrao else "Nenhuma linha com este filtro.", mais=mais) }}

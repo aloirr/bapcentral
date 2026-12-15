@@ -37,7 +37,7 @@ def test_T0033_faixa_do_celular_altura_fixa_abas_mais_e_filtro_sem_corte():
     from pathlib import Path
     css = (Path(__file__).resolve().parents[1] / "app" / "static" / "estilo.css").read_text(encoding="utf-8")
     assert "grid-auto-rows:auto;min-height:112px" in css and ".bc3-mais[hidden]{display:none!important}" in css
-    assert ".bc3-abas a.so-pc{display:none}" in css and ".bc3 .filtros-det>summary::after" in css
+    assert ".bc3-abas a.so-pc{display:none}" in css and ".bc3-painel-filtros" in css
 
 
 def test_T0033_abas_mais_e_seletor_de_estado_desligado(admin):

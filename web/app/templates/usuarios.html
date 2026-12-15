@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% from "_faixa.html" import faixa_simples %}
 {% block titulo %}Usuários{% endblock %}
-{# T-0034 / T-0068 (padrão ERP/FDV): tabela padrão com Editar + Ações ▾, + Novo usuário na barra fixa do rodapé e modal sobre a lista #}
+{# T-0034 / T-0068 / T-0085: tabela padrão com Ações ▾ único, Bloqueado/Desbloquear, nome opcional, perfil editável, + Novo usuário no rodapé e modal sobre a lista #}
 {% block faixa %}{{ faixa_simples("Usuários", [
-  {"rot": "Ativos", "valor": lista|selectattr("ativo")|list|length},
-  {"rot": "Troca pendente", "valor": lista|selectattr("trocar_senha")|list|length},
-  {"rot": "Com exceções", "valor": lista|selectattr("tirados")|list|length + lista|rejectattr("tirados")|selectattr("liberados")|list|length},
+  {"rot": "Total", "valor": lista|length},
+  {"rot": "Ativos", "valor": lista|selectattr("ativo")|rejectattr("bloqueado")|list|length},
+  {"rot": "Bloqueados", "valor": lista|selectattr("bloqueado")|list|length},
   {"rot": "Desativados", "valor": lista|rejectattr("ativo")|list|length}], trilha=trilha) }}{% endblock %}
 {% block cabeca %}<script src="/static/usuarios.js" defer></script>{% endblock %}
 {% block corpo %}
@@ -27,8 +27,38 @@
 </div>
 {% endmacro %}
 {% set rot_perfil = {"admin": "Admin", "diretor": "Diretor", "gerente": "Gerente", "analista": "Analista", "trade": "Trade", "pre_venda": "Pré-venda", "pos_venda": "Pós-venda", "vendas": "Vendas"} %}
+{% macro selo_sit(x) %}
+  {% if not x.ativo %}<span class="selo selo-cinza">Desativado</span>{% if x.trocar_senha %}<span class="selo selo-atencao">Troca pendente</span>{% endif %}
+  {% elif x.bloqueado %}<span class="selo selo-alerta">Bloqueado</span>
+  {% elif x.trocar_senha %}<span class="selo selo-atencao">Troca pendente</span>
+  {% else %}<span class="selo selo-ok">Ativo</span>{% endif %}
+{% endmacro %}
+{% macro menu_acoes(x) %}
+  <details class="bc3-menu-acoes" data-acoes-menu>
+    <summary class="bc3-bt bc3-bt-acoes">Ações ▾</summary>
+    <div class="bc3-menu-pop" role="menu">
+      <button type="button" class="bc3-menu-item" role="menuitem" data-u-abrir="{{ x.login }}" data-u-aba="dados">Editar</button>
+      <button type="button" class="bc3-menu-item" role="menuitem" data-u-abrir="{{ x.login }}" data-u-aba="farois">Faróis e acesso</button>
+      <button type="button" class="bc3-menu-item" role="menuitem" data-u-abrir="{{ x.login }}" data-u-aba="senha">Trocar senha</button>
+      {% if x.bloqueado %}
+      <form method="post" action="/usuarios" class="bc3-menu-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="login" value="{{ x.login }}">
+        <button type="submit" name="acao" value="desbloquear" class="bc3-menu-item bc3-menu-item-ok" role="menuitem">Desbloquear</button>
+      </form>
+      {% endif %}
+      {% if x.ativo %}
+      <button type="button" class="bc3-menu-item bc3-menu-item-perigo" role="menuitem" data-u-abrir="{{ x.login }}" data-u-aba="dados" data-u-desativar="1">Desativar</button>
+      {% else %}
+      <form method="post" action="/usuarios" class="bc3-menu-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="login" value="{{ x.login }}">
+        <button type="submit" name="acao" value="ativar" class="bc3-menu-item" role="menuitem">Ativar</button>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+{% endmacro %}
 {% if msg %}<p class="ok" role="status">{{ msg }}</p>{% endif %}
-{% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+{% if erro and not novo_aberto and not (lista|selectattr('aberto')|list) %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
 
 <section class="u-filtros" aria-label="Filtros da lista">
   <label class="u-f-item"><span>Perfil</span>
@@ -40,13 +70,14 @@
   <label class="u-f-item"><span>Situação</span>
     <select id="u-filtro-sit" aria-label="Filtrar por situação">
       <option value="">Todos</option>
-      <option value="ativo">Ativos</option>
+      <option value="ativo">Ativo</option>
+      <option value="bloqueado">Bloqueado</option>
       <option value="troca">Troca pendente</option>
-      <option value="desativado">Desativados</option>
+      <option value="desativado">Desativado</option>
     </select>
   </label>
   <label class="u-f-item u-f-busca"><span>Buscar</span>
-    <input type="search" id="u-filtro-busca" placeholder="Login do usuário" autocomplete="off" aria-label="Buscar login do usuário">
+    <input type="search" id="u-filtro-busca" placeholder="Nome ou usuário" autocomplete="off" aria-label="Buscar nome ou usuário">
   </label>
 </section>
 
@@ -59,47 +90,27 @@
         <th class="u-col-pc">Situação</th>
         <th class="u-col-pc">Exceções</th>
         <th class="u-col-pc data">Alterado em</th>
-        <th class="bc3-col-acoes">Ações</th>
+        <th class="bc3-col-acoes"><span class="sr">Ações</span></th>
       </tr>
     </thead>
     <tbody>
       {% for x in lista %}
-      <tr data-u-linha="{{ x.login }}" data-u-perfil="{{ x.perfil }}" data-u-sit="{{ 'desativado' if not x.ativo else ('troca' if x.trocar_senha else 'ativo') }}">
-        <td><strong class="u-nome">{{ x.login }}</strong></td>
-        <td><span class="u-perfil">{{ rot_perfil.get(x.perfil, x.perfil) }}</span></td>
-        <td class="u-col-pc">
-          {% if not x.ativo %}<span class="selo selo-cinza">Desativado</span>{% endif %}
-          {% if x.trocar_senha %}<span class="selo selo-atencao">Troca de senha pendente</span>{% endif %}
-          {% if x.ativo and not x.trocar_senha %}<span class="selo selo-ok">Ativo</span>{% endif %}
+      {% set sit_key = 'desativado' if not x.ativo else ('bloqueado' if x.bloqueado else ('troca' if x.trocar_senha else 'ativo')) %}
+      <tr data-u-linha="{{ x.login }}" data-u-nome="{{ (x.nome or '')|lower }}" data-u-perfil="{{ x.perfil }}" data-u-sit="{{ sit_key }}">
+        <td>
+          {% if x.nome %}<strong class="u-nome">{{ x.nome }}</strong><span class="u-login-sub">{{ x.login }}</span>
+          {% else %}<strong class="u-nome">{{ x.login }}</strong>{% endif %}
         </td>
+        <td><span class="u-perfil">{{ rot_perfil.get(x.perfil, x.perfil) }}</span></td>
+        <td class="u-col-pc">{{ selo_sit(x) }}</td>
         <td class="u-col-pc">
           {% if x.tirados or x.liberados %}
             {% if x.tirados %}<span class="selo selo-tirado">{{ x.tirados }} {{ "farol tirado" if x.tirados == 1 else "faróis tirados" }}</span>{% endif %}
             {% if x.liberados %}<span class="selo selo-liberado">{{ x.liberados }} {{ "farol liberado" if x.liberados == 1 else "faróis liberados" }}</span>{% endif %}
-          {% else %}<span class="u-padrao">Padrão do perfil</span>{% endif %}
+          {% else %}<span class="u-padrao">—</span>{% endif %}
         </td>
         <td class="u-col-pc data"{% if x.alterado %} title="Alterado em {{ x.alterado.quando|manaus }} por {{ x.alterado.quem }}"{% endif %}>{{ x.alterado_data }}</td>
-        <td class="bc3-col-acoes">
-          <div class="bc3-col-acoes-in">
-            <button type="button" class="bc3-bt bc3-bt-editar" data-u-abrir="{{ x.login }}" data-u-aba="dados">Editar</button>
-            <details class="bc3-menu-acoes" data-acoes-menu>
-              <summary class="bc3-bt bc3-bt-acoes">Ações ▾</summary>
-              <div class="bc3-menu-pop" role="menu">
-                <button type="button" class="bc3-menu-item" role="menuitem" data-u-abrir="{{ x.login }}" data-u-aba="dados">Editar</button>
-                <button type="button" class="bc3-menu-item" role="menuitem" data-u-abrir="{{ x.login }}" data-u-aba="farois">Faróis e acesso</button>
-                <button type="button" class="bc3-menu-item" role="menuitem" data-u-abrir="{{ x.login }}" data-u-aba="dados" data-u-foco="senha">Trocar senha</button>
-                {% if x.ativo %}
-                <button type="button" class="bc3-menu-item bc3-menu-item-perigo" role="menuitem" data-u-abrir="{{ x.login }}" data-u-aba="dados" data-u-desativar="1">Desativar</button>
-                {% else %}
-                <form method="post" action="/usuarios" class="bc3-menu-form">
-                  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="login" value="{{ x.login }}">
-                  <button type="submit" name="acao" value="ativar" class="bc3-menu-item" role="menuitem">Ativar</button>
-                </form>
-                {% endif %}
-              </div>
-            </details>
-          </div>
-        </td>
+        <td class="bc3-col-acoes"><div class="bc3-col-acoes-in">{{ menu_acoes(x) }}</div></td>
       </tr>
       {% endfor %}
       <tr id="u-sem-resultado" hidden><td colspan="6">Nenhum usuário com este filtro.</td></tr>
@@ -107,14 +118,37 @@
   </table>
 </div>
 
+{# Cartões móveis (<= 640 px): mesma consulta, com metadados consistentes e Ações ▾ #}
+<div class="u-lista-mob" aria-label="Lista de usuários">
+  {% for x in lista %}
+  {% set sit_key = 'desativado' if not x.ativo else ('bloqueado' if x.bloqueado else ('troca' if x.trocar_senha else 'ativo')) %}
+  <article class="u-card" data-u-card="{{ x.login }}" data-u-nome="{{ (x.nome or '')|lower }}" data-u-perfil="{{ x.perfil }}" data-u-sit="{{ sit_key }}">
+    <div class="u-card-topo">
+      <div class="u-card-id">
+        {% if x.nome %}<strong class="u-nome">{{ x.nome }}</strong><span class="u-login-sub">{{ x.login }}</span>
+        {% else %}<strong class="u-nome">{{ x.login }}</strong>{% endif %}
+      </div>
+      <div class="u-card-sit">{{ selo_sit(x) }}</div>
+    </div>
+    <div class="u-card-meta">
+      <span>Perfil: <b>{{ rot_perfil.get(x.perfil, x.perfil) }}</b></span>
+      <span>Alterado: <b class="bc3-data">{{ x.alterado_data }}</b></span>
+    </div>
+    <div class="u-card-acoes">{{ menu_acoes(x) }}</div>
+  </article>
+  {% endfor %}
+  <p class="u-card-vazio" id="u-sem-resultado-mob" hidden>Nenhum usuário com este filtro.</p>
+</div>
+
 <div class="bc3-rodape" role="toolbar" aria-label="Ações da página">
   <button type="button" class="bc3-bt bc3-bt-verde" id="u-btn-novo" data-u-novo>+ Novo usuário</button>
 </div>
 
-{# Modal de criação de usuário (sobre a lista; tela cheia em 390 px) #}
+{# Modal de criação de usuário (sobre a lista; tela cheia abaixo do topo em <= 640 px) #}
 <div class="bc3-modal" id="u-modal-novo" data-u-modal="__novo__" role="dialog" aria-modal="true" aria-labelledby="u-tit-novo"{{ '' if (erro and novo_aberto) else ' hidden' }}>
   <div class="bc3-modal-cx">
     <div class="bc3-modal-cab">
+      <button type="button" class="bc3-modal-voltar" data-u-fechar>← Voltar</button>
       <h2 id="u-tit-novo">Novo usuário</h2>
       <button type="button" class="bc3-modal-fechar" data-u-fechar aria-label="Fechar">×</button>
     </div>
@@ -125,12 +159,16 @@
     <form method="post" action="/usuarios" id="u-form-novo" class="bc3-modal-form">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="acao" value="criar"><input type="hidden" name="lista" value="1" id="u-lista" disabled>
       <div class="bc3-modal-corpo">
+        {% if erro and novo_aberto %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
         <div class="bc3-modal-painel" data-u-painel="dados">
-          <div class="u-novo-campos">
-            <label>Usuário <input name="login" required autocomplete="off"></label>
-            <label>Perfil <select name="perfil" id="u-perfil">{% for p in perfis %}<option value="{{ p }}">{{ rot_perfil.get(p, p) }}</option>{% endfor %}</select></label>
-            <label>Senha inicial (será trocada no 1º acesso) <input name="senha" type="password" autocomplete="new-password" required></label>
+          <div class="u-novo-campos u-grade-12">
+            <label class="u-c6"><span>Nome completo</span><input name="nome" type="text" maxlength="80" placeholder="Ex.: Carla Souza" autocomplete="off"></label>
+            <label class="u-c3"><span>Usuário <em class="u-ast" aria-hidden="true">*</em></span><input name="login" class="u-obrig" required placeholder="carla.souza" autocomplete="off"></label>
+            <label class="u-c3"><span>Perfil <em class="u-ast" aria-hidden="true">*</em></span><select name="perfil" id="u-perfil" class="u-obrig" required>{% for p in perfis %}<option value="{{ p }}">{{ rot_perfil.get(p, p) }}</option>{% endfor %}</select></label>
+            <label class="u-c6"><span>Senha inicial <em class="u-ast" aria-hidden="true">*</em></span><input name="senha" type="password" class="u-obrig" placeholder="Mínimo 8 caracteres, letra e símbolo" autocomplete="new-password" required></label>
+            <label class="u-c6"><span>Confirmar senha <em class="u-ast" aria-hidden="true">*</em></span><input name="confirma" type="password" class="u-obrig" placeholder="Repita a senha inicial" autocomplete="new-password" required></label>
           </div>
+          <p class="u-nota-senha">A senha inicial será trocada pelo usuário no 1º acesso.</p>
         </div>
         <div class="bc3-modal-painel" data-u-painel="farois" hidden>
           {% for p in perfis %}<div class="f-conj" data-perfil="{{ p }}" hidden>{{ partes(novo_partes[p], desativado=true) }}</div>{% endfor %}
@@ -139,37 +177,41 @@
       </div>
       <div class="bc3-modal-rodape">
         <button type="submit" class="bc3-bt bt-principal">Criar usuário</button>
-        <button type="button" class="bc3-bt bt-neutro" data-u-fechar>Cancelar</button>
+        <button type="button" class="bc3-bt bt-neutro so-pc" data-u-fechar>Cancelar</button>
       </div>
     </form>
   </div>
 </div>
 
-{# Modais de edição por usuário (sobre a lista; tela cheia em 390 px) #}
+{# Modais de edição por usuário (sobre a lista; tela cheia abaixo do topo em <= 640 px) #}
 {% for x in lista %}
 {% set idx = loop.index %}
+{% set aba_at = x.aba_aberta if x.aberto else 'dados' %}
 <div class="bc3-modal" id="u-modal-{{ idx }}" data-u-modal="{{ x.login }}" role="dialog" aria-modal="true" aria-labelledby="u-tit-{{ idx }}"{{ '' if x.aberto else ' hidden' }}>
   <div class="bc3-modal-cx">
     <div class="bc3-modal-cab">
+      <button type="button" class="bc3-modal-voltar" data-u-fechar>← Voltar</button>
       <h2 id="u-tit-{{ idx }}">Editar usuário · {{ x.login }}</h2>
       <button type="button" class="bc3-modal-fechar" data-u-fechar aria-label="Fechar">×</button>
     </div>
     <div class="bc3-modal-abas" role="tablist" aria-label="Seções do usuário">
-      <button type="button" class="bc3-modal-aba{{ '' if x.aberto else ' on' }}" role="tab" aria-selected="{{ 'false' if x.aberto else 'true' }}" data-u-tab="dados">Dados</button>
-      <button type="button" class="bc3-modal-aba{{ ' on' if x.aberto else '' }}" role="tab" aria-selected="{{ 'true' if x.aberto else 'false' }}" data-u-tab="farois">Faróis e acesso</button>
+      <button type="button" class="bc3-modal-aba{{ ' on' if aba_at == 'dados' }}" role="tab" aria-selected="{{ 'true' if aba_at == 'dados' else 'false' }}" data-u-tab="dados">Dados</button>
+      <button type="button" class="bc3-modal-aba{{ ' on' if aba_at == 'farois' }}" role="tab" aria-selected="{{ 'true' if aba_at == 'farois' else 'false' }}" data-u-tab="farois">Faróis e acesso</button>
+      <button type="button" class="bc3-modal-aba{{ ' on' if aba_at == 'senha' }}" role="tab" aria-selected="{{ 'true' if aba_at == 'senha' else 'false' }}" data-u-tab="senha">Trocar senha</button>
     </div>
     <div class="bc3-modal-corpo">
-      <div class="bc3-modal-painel" data-u-painel="dados"{{ ' hidden' if x.aberto else '' }}>
-        <form method="post" action="/usuarios" id="u-form-senha-{{ idx }}" class="u-modal-grid">
+      {% if erro and x.aberto %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+      <div class="bc3-modal-painel" data-u-painel="dados"{{ '' if aba_at == 'dados' else ' hidden' }}>
+        <form method="post" action="/usuarios" id="u-form-dados-{{ idx }}" class="u-modal-grid u-grade-12">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="login" value="{{ x.login }}">
-          <input type="hidden" name="acao" value="senha">
-          <label>Usuário <input type="text" value="{{ x.login }}" readonly></label>
-          <label>Perfil <input type="text" value="{{ rot_perfil.get(x.perfil, x.perfil) }}" readonly></label>
-          <label>Situação <input type="text" value="{{ 'Desativado' if not x.ativo else ('Troca de senha pendente' if x.trocar_senha else 'Ativo') }}" readonly></label>
-          <label>Nova senha <input name="senha" type="password" aria-label="Nova senha de {{ x.login }}" autocomplete="new-password" required></label>
+          <input type="hidden" name="acao" value="editar">
+          <label class="u-c6"><span>Nome completo</span><input name="nome" type="text" maxlength="80" value="{{ x.nome or '' }}" placeholder="Ex.: Carla Souza" autocomplete="off"></label>
+          <label class="u-c6"><span>Usuário</span><input type="text" value="{{ x.login }}" readonly></label>
+          <label class="u-c6"><span>Perfil <em class="u-ast" aria-hidden="true">*</em></span><select name="perfil" class="u-obrig" required>{% for p in perfis %}<option value="{{ p }}"{{ ' selected' if p == x.perfil }}>{{ rot_perfil.get(p, p) }}</option>{% endfor %}</select></label>
+          <label class="u-c6"><span>Situação</span><input type="text" value="{{ 'Desativado' if not x.ativo else ('Bloqueado' if x.bloqueado else ('Troca pendente' if x.trocar_senha else 'Ativo')) }}" readonly></label>
         </form>
       </div>
-      <div class="bc3-modal-painel" data-u-painel="farois"{{ '' if x.aberto else ' hidden' }}>
+      <div class="bc3-modal-painel" data-u-painel="farois"{{ '' if aba_at == 'farois' else ' hidden' }}>
         <form method="post" action="/usuarios" id="u-form-acesso-{{ idx }}">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="login" value="{{ x.login }}">
           <input type="hidden" name="acao" value="acesso"><input type="hidden" name="lista" value="1">
@@ -177,11 +219,27 @@
           {% if x.alterado %}<p class="f-quando">Alterado em {{ x.alterado.quando|manaus }} por {{ x.alterado.quem }}</p>{% endif %}
         </form>
       </div>
+      <div class="bc3-modal-painel" data-u-painel="senha"{{ '' if aba_at == 'senha' else ' hidden' }}>
+        <form method="post" action="/usuarios" id="u-form-senha-{{ idx }}" class="u-modal-grid u-grade-12">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="login" value="{{ x.login }}">
+          <input type="hidden" name="acao" value="senha">
+          <label class="u-c6"><span>Nova senha <em class="u-ast" aria-hidden="true">*</em></span><input name="senha" type="password" class="u-obrig" aria-label="Nova senha de {{ x.login }}" placeholder="Mínimo 8 caracteres, letra e símbolo" autocomplete="new-password" required></label>
+          <label class="u-c6"><span>Confirmar senha <em class="u-ast" aria-hidden="true">*</em></span><input name="confirma" type="password" class="u-obrig" aria-label="Confirmar senha de {{ x.login }}" placeholder="Repita a nova senha" autocomplete="new-password" required></label>
+        </form>
+        <p class="u-nota-senha">O usuário precisará trocar esta senha no próximo acesso.</p>
+      </div>
     </div>
     <div class="bc3-modal-rodape">
-      <button type="submit" form="u-form-senha-{{ idx }}" class="bc3-bt bt-principal" data-u-submit="dados"{{ ' hidden disabled' if x.aberto else '' }}>Salvar senha</button>
-      <button type="submit" form="u-form-acesso-{{ idx }}" class="bc3-bt bt-principal" data-u-submit="farois"{{ '' if x.aberto else ' hidden disabled' }}>Salvar alterações</button>
-      <button type="button" class="bc3-bt bt-neutro" data-u-fechar>Cancelar</button>
+      <button type="submit" form="u-form-dados-{{ idx }}" class="bc3-bt bt-principal" data-u-submit="dados"{{ '' if aba_at == 'dados' else ' hidden disabled' }}>Salvar alterações</button>
+      <button type="submit" form="u-form-acesso-{{ idx }}" class="bc3-bt bt-principal" data-u-submit="farois"{{ '' if aba_at == 'farois' else ' hidden disabled' }}>Salvar alterações</button>
+      <button type="submit" form="u-form-senha-{{ idx }}" class="bc3-bt bt-principal" data-u-submit="senha"{{ '' if aba_at == 'senha' else ' hidden disabled' }}>Salvar senha</button>
+      <button type="button" class="bc3-bt bt-neutro so-pc" data-u-fechar>Cancelar</button>
+      {% if x.bloqueado %}
+      <form method="post" action="/usuarios" class="u-desbloq-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="login" value="{{ x.login }}">
+        <button type="submit" name="acao" value="desbloquear" class="bc3-bt bt-neutro">Desbloquear</button>
+      </form>
+      {% endif %}
       {% if x.ativo %}
       <details class="u-det u-perigo" data-u-conf-desativar>
         <summary class="bc3-bt bt-perigo-cheio">Desativar</summary>
@@ -194,7 +252,7 @@
       {% else %}
       <form method="post" action="/usuarios" class="u-ativar-form">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="login" value="{{ x.login }}">
-        <button type="submit" name="acao" value="ativar" class="bc3-bt">Ativar</button>
+        <button type="submit" name="acao" value="ativar" class="bc3-bt bt-neutro">Ativar</button>
       </form>
       {% endif %}
     </div>

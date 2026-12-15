@@ -1,4 +1,4 @@
-// T-0050 / T-0068: tela de Usuários — filtros da lista, modais (Novo usuário / Editar), abas (Dados / Faróis e acesso)
+// T-0050 / T-0068 / T-0085: tela de Usuários — filtros da lista, modais (Novo usuário / Editar), abas (Dados / Faróis e acesso / Trocar senha)
 // e atualização dinâmica dos faróis do perfil na criação.
 (function () {
   "use strict";
@@ -21,26 +21,34 @@
     aplicarPerfil();
   }
 
-  // 2. Filtros locais da tabela (Perfil, Situação, Buscar)
+  // 2. Filtros locais da tabela e cartões móveis (Perfil, Situação, Buscar por nome ou usuário)
   var fPerfil = document.getElementById("u-filtro-perfil");
   var fSit = document.getElementById("u-filtro-sit");
   var fBusca = document.getElementById("u-filtro-busca");
   var semRes = document.getElementById("u-sem-resultado");
+  var semResMob = document.getElementById("u-sem-resultado-mob");
   function filtrar() {
     var p = fPerfil ? fPerfil.value : "";
     var s = fSit ? fSit.value : "";
     var q = fBusca ? fBusca.value.trim().toLowerCase() : "";
-    var linhas = document.querySelectorAll("tr[data-u-linha]");
     var vis = 0;
-    for (var i = 0; i < linhas.length; i++) {
-      var tr = linhas[i];
-      var ok = (!p || tr.getAttribute("data-u-perfil") === p) &&
-               (!s || tr.getAttribute("data-u-sit") === s) &&
-               (!q || tr.getAttribute("data-u-linha").toLowerCase().indexOf(q) !== -1);
+    function checa(el, attrId) {
+      var login = (el.getAttribute(attrId) || "").toLowerCase();
+      var nome = (el.getAttribute("data-u-nome") || "").toLowerCase();
+      return (!p || el.getAttribute("data-u-perfil") === p) &&
+             (!s || el.getAttribute("data-u-sit") === s) &&
+             (!q || login.indexOf(q) !== -1 || nome.indexOf(q) !== -1);
+    }
+    document.querySelectorAll("tr[data-u-linha]").forEach(function (tr) {
+      var ok = checa(tr, "data-u-linha");
       tr.hidden = !ok;
       if (ok) vis++;
-    }
+    });
+    document.querySelectorAll("[data-u-card]").forEach(function (card) {
+      card.hidden = !checa(card, "data-u-card");
+    });
     if (semRes) semRes.hidden = vis > 0;
+    if (semResMob) semResMob.hidden = vis > 0;
   }
   if (fPerfil) fPerfil.addEventListener("change", filtrar);
   if (fSit) fSit.addEventListener("change", filtrar);
@@ -90,9 +98,12 @@
 
   function abrirModal(modal, aba, opts) {
     if (!modal) return;
+    var ativo = document.activeElement;
+    var menu = ativo && ativo.closest ? ativo.closest("details[data-acoes-menu]") : null;
+    var retorno = menu ? (menu.querySelector("summary") || ativo) : ativo;
     fecharMenus();
     fecharModais();
-    ultimoFoco = document.activeElement;
+    ultimoFoco = retorno;
     if (aba) selecionarAba(modal, aba);
     modal.hidden = false;
     document.body.classList.add("bc3-modal-aberto");
@@ -102,11 +113,8 @@
       if (conf) { conf.open = true; var bt = conf.querySelector('button[value="desativar"]'); if (bt) bt.focus(); }
       return;
     }
-    if (opts.foco === "senha") {
-      var campoSenha = modal.querySelector('input[name="senha"]');
-      if (campoSenha) { campoSenha.focus(); return; }
-    }
-    var primeiro = modal.querySelector("input:not([type=hidden]):not([readonly]), select, button[data-u-tab]");
+    var painelAtivo = modal.querySelector("[data-u-painel]:not([hidden])");
+    var primeiro = (painelAtivo && painelAtivo.querySelector("input:not([type=hidden]):not([readonly]), select")) || modal.querySelector("button[data-u-tab]");
     if (primeiro) primeiro.focus();
   }
 
@@ -126,7 +134,6 @@
       for (var i = 0; i < modais.length; i++) {
         if (modais[i].getAttribute("data-u-modal") === login) {
           abrirModal(modais[i], aba, {
-            foco: btnAbrir.getAttribute("data-u-foco") || "",
             desativar: btnAbrir.getAttribute("data-u-desativar") === "1"
           });
           break;

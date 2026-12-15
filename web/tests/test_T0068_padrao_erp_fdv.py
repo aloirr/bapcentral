@@ -138,8 +138,8 @@ def test_T0068_css_menos_e_mais_rodape_fixo_e_datas_sem_quebra_390px():
     assert ".tab-dados td.data,.tab-dados th.data,.bc3-data{white-space:nowrap;font-variant-numeric:tabular-nums" in css
     bloco_cel = css.split("@media(max-width:700px){")[-1]
     assert ".tab-dados td.data,.tab-dados th.data,.bc3-data{white-space:nowrap!important" in bloco_cel
-    # Modal tela cheia no celular (390 px)
-    assert ".bc3-modal-cx{width:100%;height:100%;max-height:100vh;border-radius:0}" in bloco_cel
+    # Modal tela cheia abaixo da barra do topo no celular (<= 700 px)
+    assert ".bc3-modal-cx{width:100%;height:100%;max-height:calc(100dvh - 81px);border-radius:0}" in bloco_cel
 
 
 def test_T0068_farol_botoes_no_rodape_e_busca_no_topo(admin):
@@ -172,11 +172,11 @@ def test_T0068_tabela_farol_com_coluna_final_acoes_e_datas_nowrap(admin):
 # ------------------------------------------------------------------ 6. Usuários: tabela padrão, rodapé e modais em abas
 def test_T0068_usuarios_tabela_padrao_rodape_e_modal_em_abas(admin):
     h = admin.get("/usuarios").text
-    # Colunas separadas na tabela padrão
-    cab = re.findall(r"<th[^>]*>(.*?)</th>", h.split("<thead>")[1].split("</thead>")[0], re.S)
+    # Colunas separadas na tabela padrão (último cabeçalho acessível via .sr)
+    cab = [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<th[^>]*>(.*?)</th>", h.split("<thead>")[1].split("</thead>")[0], re.S)]
     assert cab == ["Usuário", "Perfil", "Situação", "Exceções", "Alterado em", "Ações"]
-    # Editar + Ações ▾ na última coluna
-    assert "bc3-bt-editar" in h and "Ações ▾</summary>" in h
+    # Botão único Ações ▾ na última coluna (T-0085 removeu bc3-bt-editar duplicado)
+    assert "Ações ▾</summary>" in h and "bc3-bt-editar" not in h
     # + Novo usuário no rodapé fixo (e único botão verde da página)
     assert h.count("bc3-bt-verde") == 1
     assert 'class="bc3-rodape"' in h
@@ -184,9 +184,10 @@ def test_T0068_usuarios_tabela_padrao_rodape_e_modal_em_abas(admin):
     assert "+ Novo usuário" not in h.split('class="bc3-rodape"')[0]
     # Filtros no topo
     assert 'id="u-filtro-perfil"' in h and 'id="u-filtro-sit"' in h and 'id="u-filtro-busca"' in h
-    # Modal de criação e modal de edição em abas (Dados / Faróis e acesso)
+    # Modal de criação e modal de edição em abas (Dados / Faróis e acesso / Trocar senha)
     assert 'id="u-modal-novo"' in h and 'role="dialog"' in h and 'aria-modal="true"' in h
     assert 'data-u-tab="dados">Dados</button>' in h and 'data-u-tab="farois">Faróis e acesso</button>' in h
+    assert 'data-u-tab="senha">Trocar senha</button>' in h
     assert 'class="bc3-modal-rodape"' in h
     # JS de usuários trata filtros, abas e modais
     ujs = USUARIOS_JS.read_text(encoding="utf-8")
