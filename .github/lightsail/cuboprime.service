@@ -8,7 +8,7 @@ User=cuboprime
 Group=cuboprime
 WorkingDirectory=/opt/cuboprime
 Environment=CUBO_DB=/var/lib/cuboprime/salas.sqlite PORT=3286
-ExecStart=/usr/bin/node /opt/cuboprime/servidor/servidor.mjs
+ExecStart=/opt/cuboprime-runtime/bin/node /opt/cuboprime/servidor/servidor.mjs
 UMask=0077
 Restart=on-failure
 RestartSec=5s

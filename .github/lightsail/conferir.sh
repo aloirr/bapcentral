@@ -55,7 +55,7 @@ operacao=${OPERACAO:-diagnostico}
 [[ $operacao == arturo-implantar || -z $destinatario ]]
 case "$operacao" in
   diagnostico) ;;
-  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|atualizar-bap|arturo-hml|arturo-implantar|cuboprime-implantar) [[ $TESTAR_SSH == true ]] ;;
+  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|atualizar-bap|arturo-hml|arturo-implantar|cuboprime-preparar|cuboprime-importar|cuboprime-implantar) [[ $TESTAR_SSH == true ]] ;;
   *) exit 1 ;;
 esac
 if [[ $operacao =~ ^(configurar|copiar|ativar|visitas)$ ]]; then
@@ -76,7 +76,7 @@ esac
 mkdir -m 700 "$pasta"
 limpar() {
   local rc=$?
-  if [[ $operacao == cuboprime-implantar ]]; then rm -f -- "$pasta/cuboprime-vm.tar.gz" || rc=1; fi
+  if [[ $operacao == cuboprime-* ]]; then rm -f -- "$pasta"/{cuboprime-vm.tar.gz,node.tar.xz} || rc=1; fi
   rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,arturo.tar.gz,destinatario} || rc=1
   if [[ $operacao == arturo-implantar ]]; then rm -rf -- "$pasta/entrega" || rc=1; fi
   if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
@@ -112,9 +112,25 @@ unset destinatario ARTURO_WEB_CHAVE ARTURO_WEB_ISSUE
 if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
   prazo_arturo postgresql.py obter
 fi
-if [[ $operacao == cuboprime-implantar ]]; then
+if [[ $operacao == cuboprime-* ]]; then
   cubo=$(realpath "$(dirname "$0")")
-  timeout 100 bash "$cubo/cuboprime.sh" obter "$pasta/cuboprime-vm.tar.gz"
+  case $operacao in
+    cuboprime-preparar)
+      timeout 100 bash "$cubo/cuboprime-node.sh" "$pasta/node.tar.xz"
+      envio=(cuboprime-preparar.sh -C "$pasta" node.tar.xz)
+      comando='sudo -n bash ./cuboprime-preparar.sh';;
+    cuboprime-importar|cuboprime-implantar)
+      timeout 100 bash "$cubo/cuboprime.sh" obter "$pasta/cuboprime-vm.tar.gz"
+      if [[ $operacao == cuboprime-importar ]]; then
+        envio=(cuboprime-importar.sh cuboprime-salas.mjs)
+        comando='sudo -n bash ./cuboprime-importar.sh'
+      else
+        envio=(cuboprime-instalar.sh cuboprime.service)
+        comando='sudo -n bash ./cuboprime-instalar.sh'
+      fi
+      envio+=(cuboprime.sh -C "$pasta" cuboprime-vm.tar.gz);;
+    *) exit 1;;
+  esac
 fi
 identidade=$(aws sts get-caller-identity --query Arn --output text)
 test "$identidade" = "arn:aws:sts::883332786767:assumed-role/macuxi-bap-lightsail/BAP-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -151,7 +167,7 @@ conectar() {
       -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
       -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" "$2"
 }
-if [[ $operacao == cuboprime-implantar ]]; then
+if [[ $operacao == cuboprime-* ]]; then
   # O pacote traz somente a aplicação. O instalador vem da main do BAP.
   destino=$(cat <<'REMOTO'
 set -euo pipefail
@@ -161,12 +177,11 @@ d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 cd "$d"
 tar -xf - --no-same-owner --no-same-permissions
-bash cuboprime.sh conferir cuboprime-vm.tar.gz
-sudo -n bash ./cuboprime-instalar.sh
 REMOTO
   )
-  tar -cf - -C "$cubo" cuboprime.sh cuboprime-instalar.sh cuboprime.service -C "$pasta" cuboprime-vm.tar.gz |
-    conectar 360 "$destino"
+  # O comando e os membros do tar vêm exclusivamente da lista fixa acima.
+  tar -cf - -C "$cubo" "${envio[@]}" | conectar 360 "$destino
+$comando"
   exit 0
 fi
 if [[ $operacao == arturo-https-manutencao ]]; then
