@@ -8,13 +8,22 @@ readonly unidade_proxy=/etc/systemd/system/bap-proxy.service
 readonly hash_unidade=b8c8fd4596594eb11be10f140a28a459b72d0a038831c71239752f6557a6e088
 
 unidade_original() {
-    [[ -f $unidade_proxy && ! -L $unidade_proxy &&
-       $(stat -c '%u:%g:%a:%h' "$unidade_proxy") == 0:0:644:1 ]] &&
-        printf '%s  %s\n' "$hash_unidade" "$unidade_proxy" | sha256sum --check --status - &&
-        [[ $(systemctl show -p FragmentPath --value bap-proxy.service) == "$unidade_proxy" &&
-           $(systemctl show -p NeedDaemonReload --value bap-proxy.service) == no ]] || return 1
-    local extras
-    extras=$(systemctl show -p DropInPaths --value bap-proxy.service) && [[ -z $extras ]]
+    local valor
+    proxy_arquivo "$unidade_proxy" "$hash_unidade" unidade || return 1
+    proxy_passo consulta-caminho
+    valor=$(systemctl show -p FragmentPath --value bap-proxy.service) || return 1
+    proxy_passo caminho
+    [[ $valor == "$unidade_proxy" ]] || return 1
+    proxy_passo consulta-recarga
+    valor=$(systemctl show -p NeedDaemonReload --value bap-proxy.service) || return 1
+    proxy_passo recarga
+    [[ $valor == no ]] || return 1
+    proxy_passo consulta-complementos
+    # Com --value, uma propriedade ausente também pode parecer uma lista vazia.
+    valor=$(systemctl show -p DropInPaths --all bap-proxy.service) || return 1
+    [[ $valor == DropInPaths=* ]] || return 1
+    proxy_passo complementos
+    [[ $valor == DropInPaths= ]]
 }
 
 # As referências abertas impedem o reuso de inodes após uma troca alheia.
@@ -115,12 +124,14 @@ preparar_https() {
     web_preverificar
     etapa=postgresql
     banco_preverificar
-    etapa=caddy
+    etapa=caddy-inicial
     unidade_original
+    proxy_passo servico
     systemctl is-active --quiet bap-proxy.service
     proxy_identificar
     inicial=$proxy_pid
     proxy_confere "$proxy_base"
+    proxy_passo abertura
     exec 5<"$proxy_dir/Caddyfile"
     proxy_http '200|'
     # O executável extraído dos pacotes Ubuntu 24.04 de Caddy 2.6.2

@@ -241,6 +241,33 @@ O HTTPS dos sites BAP pode sofrer interrupção breve.
    do proxy durante toda a instalação. Manter o redirecionamento geral até o
    aceite de saúde e login na origem.
 
+### Verificação do Caddy antes do reinício (T-0091)
+
+A [execução 49696307005](https://github.com/aloirr/bapcentral/actions/runs/49696307005)
+passou pela prova do PostgreSQL e parou em `caddy`, antes da consulta de
+versão, da troca do arquivo ou do reinício. O resultado antigo não informa
+qual verificação falhou. O SSH teve dois fechamentos confirmados e a
+configuração de entrada foi restaurada na Cloudflare.
+
+Na próxima janela autorizada, a mesma operação de manutenção distingue
+as falhas com nomes fixos. Uma consulta que falha interrompe o fluxo
+mesmo se tiver impresso o valor esperado. A consulta de complementos
+exige a propriedade `DropInPaths=` presente e vazia.
+
+| Motivo após `caddy-` | O que verificar antes de qualquer nova tentativa |
+| --- | --- |
+| `unidade-`, `modelo-` ou `arquivo-` | Unidade do proxy, modelo ativo ou Caddyfile. O sufixo aponta tipo, consulta de metadados, dono e grupo, modo, vínculos ou SHA-256. |
+| `consulta-` | Falha ao consultar a propriedade indicada, o processo ou a resposta HTTP. |
+| `caminho`, `recarga`, `complementos`, `servico` | Origem da unidade, indicação de recarga pendente, complementos ou estado do serviço. |
+| `diretorio`, `binario`, `pid`, `pid-alterado`, `usuario`, `executavel`, `comando` | Identidade do diretório, do executável ou do processo em execução. |
+| `abertura`, `resposta-http` | Abertura do Caddyfile conferido ou resposta local anterior ao novo site. |
+
+A saída pública informa só o motivo previsto. Uma falha desconhecida
+também invalida o aceite e seu texto não é publicado. Durante reinício,
+aceite e recuo, a verificação conserva a etapa externa. Continuam
+proibidos a repetição automática, `daemon-reload` e a alteração de unidades
+ou permissões do BAP nesta manutenção.
+
 ### Primeira conta sem cofre de Actions (T-0087)
 
 A [execução 49629623010](https://github.com/aloirr/bapcentral/actions/runs/49629623010)
