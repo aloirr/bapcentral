@@ -13,6 +13,35 @@ proxy_passo() {
     if [[ ${etapa:-} == caddy-* ]]; then etapa=caddy-$1; fi
 }
 
+# Outra unidade pode propagar o reinício mesmo sem mudar o arquivo do serviço.
+# Conferir os dois sentidos em todas as fases, inclusive antes de um recuo.
+relacoes_seguras() {
+    [[ $1 == bap-proxy.service || $1 == arturo-web.service ]] || return 1
+    local campos=Names,Wants,Requires,Requisite,BindsTo,Upholds,Conflicts,ConsistsOf,PropagatesStopTo,OnFailure,OnSuccess,RequiredBy,BoundBy,RequisiteOf,ConflictedBy,UpheldBy
+    systemctl show -p "$campos" --all "$1" | python3 -I -c '
+import sys
+
+def exigir(ok):
+    if not ok:
+        sys.exit(1)
+
+dados = {}
+for linha in sys.stdin:
+    chave, separador, valor = linha.rstrip("\n").partition("=")
+    exigir(separador and chave not in dados)
+    dados[chave] = sorted(valor.split())
+exigir(set(dados) == set(sys.argv[1].split(",")))
+exigir(dados["Names"] == [sys.argv[2]])
+# Por padrão o systemd conflita a unidade com o desligamento da máquina.
+exigir(dados["Conflicts"] in ([], ["shutdown.target"]))
+for chave in dados.keys() - {"Names", "Wants", "Requires", "Conflicts"}:
+    exigir(not dados[chave])
+# A ordem das propriedades e dos destinos pode mudar durante a releitura.
+for chave in sorted(dados):
+    print(chave, *dados[chave])
+' "$campos" "$1"
+}
+
 proxy_arquivo() {
     local caminho=$1 hash=$2 nome=$3 meta
     proxy_passo "$nome-tipo"

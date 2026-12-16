@@ -1,0 +1,41 @@
+[Unit]
+Description=Envio do código de acesso ao Arturo
+After=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+UMask=0077
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+LoadCredential=recipient:/etc/arturo-mail/recipient
+LoadCredential=sender:/etc/arturo-mail/sender
+LoadCredential=resend:/etc/arturo-mail/resend
+ExecStartPre=/usr/bin/test -r %d/recipient
+ExecStartPre=/usr/bin/test -r %d/sender
+ExecStartPre=/usr/bin/test -r %d/resend
+ExecStart=/opt/arturo-mail/node /opt/arturo-mail/mailer.mjs
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=link-local
+IPAddressDeny=fd00:ec2::254/128
+IPAddressAllow=169.254.169.253/32
+InaccessiblePaths=-/opt/arturo -/opt/arturo-web -/opt/bap -/etc/arturo-mail -/etc/arturo-web -/etc/bap -/var/lib/arturo -/var/lib/arturo-web -/var/lib/bap
+CapabilityBoundingSet=
+LimitCORE=0
+MemoryMax=160M
+TasksMax=32
+RuntimeMaxSec=9s
+TimeoutStopSec=1s

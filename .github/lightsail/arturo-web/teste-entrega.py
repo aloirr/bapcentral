@@ -152,7 +152,8 @@ class Distribuicao(unittest.TestCase):
     def test_entrega_aprovada_e_extracao_com_e_sem_variaveis(self):
         origem = Path(os.environ["ARTURO_ENTREGA"]).resolve(strict=True)
 
-        def download_local(pasta):
+        def download_local(pasta, alvo):
+            self.assertEqual(alvo, api["original"]())
             for nome in api["LIMITE"]:
                 (pasta / nome).write_bytes((origem / nome).read_bytes())
 

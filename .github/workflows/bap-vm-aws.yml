@@ -5,6 +5,9 @@ on:
       arturo:
         required: false
     inputs:
+      recebimento_arturo:
+        type: boolean
+        default: false
       reler_systemd_arturo:
         type: boolean
         required: false
@@ -58,6 +61,7 @@ jobs:
           retry-max-attempts: 2
       - name: Validar identidade e acesso temporário
         env:
+          RECEBIMENTO_ARTURO: ${{ inputs.recebimento_arturo }}
           RELER_SYSTEMD_ARTURO: ${{ inputs.reler_systemd_arturo }}
           ARTURO_HML: ${{ !inputs.reler_systemd_arturo && !inputs.somente_https_arturo && inputs.operacao == 'arturo-hml' && secrets.arturo || '' }}
           SOMENTE_HTTPS_ARTURO: ${{ inputs.somente_https_arturo }}

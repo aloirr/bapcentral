@@ -16,34 +16,6 @@ ler_recarga() {
     [[ $estado == yes || $estado == no ]]
 }
 
-# Outra unidade pode propagar o reinício mesmo sem mudar o arquivo do proxy.
-# Conferir os dois sentidos em todas as fases, inclusive antes de um recuo.
-relacoes_proxy() {
-    local campos=Names,Wants,Requires,Requisite,BindsTo,Upholds,Conflicts,ConsistsOf,PropagatesStopTo,OnFailure,OnSuccess,RequiredBy,BoundBy,RequisiteOf,ConflictedBy,UpheldBy
-    systemctl show -p "$campos" --all bap-proxy.service | python3 -I -c '
-import sys
-
-def exigir(ok):
-    if not ok:
-        sys.exit(1)
-
-dados = {}
-for linha in sys.stdin:
-    chave, separador, valor = linha.rstrip("\n").partition("=")
-    exigir(separador and chave not in dados)
-    dados[chave] = sorted(valor.split())
-exigir(set(dados) == set(sys.argv[1].split(",")))
-exigir(dados["Names"] == ["bap-proxy.service"])
-# Por padrão o systemd conflita a unidade com o desligamento da máquina.
-exigir(dados["Conflicts"] in ([], ["shutdown.target"]))
-for chave in dados.keys() - {"Names", "Wants", "Requires", "Conflicts"}:
-    exigir(not dados[chave])
-# A ordem das propriedades e dos destinos pode mudar durante a releitura.
-for chave in sorted(dados):
-    print(chave, *dados[chave])
-' "$campos"
-}
-
 unidade_original() {
     local valor
     proxy_arquivo "$unidade_proxy" "$hash_unidade" unidade || return 1
@@ -61,7 +33,7 @@ unidade_original() {
     proxy_passo complementos
     [[ $valor == DropInPaths= ]] || return 1
     proxy_passo relacoes
-    valor=$(relacoes_proxy) || return 1
+    valor=$(relacoes_seguras bap-proxy.service) || return 1
     [[ -n $valor && ( -z $relacoes_iniciais || $valor == "$relacoes_iniciais" ) ]] || return 1
     relacoes_iniciais=$valor
 }

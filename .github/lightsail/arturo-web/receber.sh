@@ -3,7 +3,7 @@
 # nomes fixos. O tar.zst interno permanece opaco até a segunda conferência.
 set -euo pipefail
 umask 077
-[[ ( $# == 0 || ( $# == 1 && ( $1 == https || $1 == https-reler ) ) ) && $(id -un) == ubuntu ]]
+[[ ( $# == 0 || ( $# == 1 && ( $1 == https || $1 == https-reler || $1 == atualizar || $1 == provar-envio ) ) ) && $(id -un) == ubuntu ]]
 exec 8>>"$HOME/.bap-migracao.lock"
 flock -n 8
 sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
@@ -30,6 +30,29 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
         cat marcos
     }
     rc=0
+    if [[ ${1:-} == atualizar || ${1:-} == provar-envio ]]; then
+        [[ $# == 1 && ! -e destinatario && ! -e postgresql && ! -e preparar-https.sh && -d entrega ]]
+        timeout --kill-after=180s 340s /bin/bash atualizar.sh "$1" </dev/null >resultado 2>&1 || rc=$?
+        echo "Arturo 0.8.0: entregas, banco e serviços anteriores conferidos." >esperado
+        if [[ $1 == provar-envio ]]; then
+            echo "Arturo 0.8.0: mensagem de teste aceita pelo provedor. Aguardar confirmação do titular." >>esperado
+        else
+            cat >>esperado <<"MARCOS"
+Arturo 0.8.0: credenciais locais, isolamento e transporte do envio conferidos.
+Arturo 0.8.0: cópia migrada, dados preservados e sessões revogadas.
+Arturo 0.8.0: primeiro acesso sem sessão conferido em porta isolada.
+Arturo 0.8.0: HTTPS, painel e cadastro fechado conferidos.
+MARCOS
+        fi
+        echo "Arturo pessoal e serviços BAP preservados." >>esperado
+        # Rejeitar inclusive falhas desconhecidas ou marcos do outro modo.
+        grep -aE "^(Arturo 0\.8\.0:|Arturo pessoal e serviços BAP)" resultado >recebidos || rc=1
+        cmp -s esperado recebidos || rc=1
+        conferir_marcos \
+            -e "Arturo 0\.8\.0: falha em (origem|entregas|recursos|servicos|banco|credenciais|comprovante|envio|parada|copia|migracao|candidato|troca|abertura|https|aceite)\." \
+            -e "Arturo 0\.8\.0: (estado anterior conferido|recuo incerto, inspeção obrigatória|abertura iniciada, inspeção obrigatória)\."
+        exit "$rc"
+    fi
     if [[ ${1:-} == https || ${1:-} == https-reler ]]; then
         [[ $# == 1 && ! -e destinatario && ! -e entrega ]]
         opcao=()
