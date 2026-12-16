@@ -15,18 +15,54 @@ if (($#)); then
     source ./proxy.sh
     # shellcheck source=preparar-https.sh
     source ./preparar-https.sh
+    # Em erros de consulta, imprimir o valor correto antes de devolver falha.
     stat() {
-        if [[ $2 == %u:%g:%a:%h ]]; then
-            command stat -c '0:0:%a:%h' "$3"
-        else command stat "$@"; fi
+        case $2 in
+            %u:%g:%a:%h)
+                local alvo
+                case $3 in
+                    ./unidade) alvo=unidade ;;
+                    ./ativo) alvo=modelo ;;
+                    *) alvo=arquivo ;;
+                esac
+                if [[ $caso == "$alvo-dono" ]]; then echo 1:0:644:1; return; fi
+                command stat -c '0:0:%a:%h' "$3" || return 1
+                [[ $caso != "$alvo-stat" ]] ;;
+            %u:%g:%a)
+                command stat -c '0:0:%a' "$3" || return 1
+                [[ $caso:$3 != diretorio:. && $caso:$3 != binario:./caddy ]] ;;
+            %U)
+                if [[ $caso == usuario ]]; then echo outro; else echo bap-proxy; fi
+                [[ $caso != consulta-usuario ]] ;;
+            *) command stat "$@" ;;
+        esac
+    }
+    # Simular a perda do arquivo entre a conferência e a abertura para leitura.
+    sha256sum() {
+        command sha256sum "$@" || return 1
+        if [[ $caso == abertura && $etapa == caddy-arquivo-hash ]]; then mv Caddyfile retirado; fi
     }
     systemctl() {
         case "$*" in
-            'show -p FragmentPath --value bap-proxy.service') echo "$unidade_proxy" ;;
-            'show -p DropInPaths --value bap-proxy.service')
-                if [[ $caso == override ]]; then echo extra; fi ;;
-            'show -p NeedDaemonReload --value bap-proxy.service') echo no ;;
-            'is-active --quiet bap-proxy.service') return 0 ;;
+            'show -p FragmentPath --value bap-proxy.service')
+                if [[ $caso == caminho ]]; then echo outro; else echo "$unidade_proxy"; fi
+                [[ $caso != consulta-caminho ]] ;;
+            'show -p DropInPaths --all bap-proxy.service')
+                case $caso in
+                    ausente) return 0 ;;
+                    complementos) echo DropInPaths=extra ;;
+                    *) echo DropInPaths= ;;
+                esac
+                [[ $caso != consulta-complementos ]] ;;
+            'show -p NeedDaemonReload --value bap-proxy.service')
+                if [[ $caso == recarga ]]; then echo yes; else echo no; fi
+                [[ $caso != consulta-recarga ]] ;;
+            'show -p MainPID --value bap-proxy.service')
+                if [[ $caso == pid ]]; then echo 0
+                elif [[ $caso == pid-alterado && -n $proxy_pid ]]; then echo 55
+                else echo "$pid"; fi
+                [[ $caso != consulta-pid || -z $proxy_pid ]] ;;
+            'is-active --quiet bap-proxy.service') [[ $caso != servico ]] ;;
             '--job-mode=fail restart bap-proxy.service')
                 echo reinicio >>chamadas
                 if [[ $caso == falha && $pid == 10 ]]; then return 1; fi
@@ -45,8 +81,6 @@ if (($#)); then
         if [[ $pid == 11 && $caso == bap ]]; then return 1; fi
         if [[ $pid == 11 && $caso == identidade ]]; then echo mudou; else echo igual; fi
     }
-    proxy_identificar() { proxy_pid=$pid; }
-    proxy_mesmo_processo() { [[ $proxy_pid == "$pid" ]]; }
     simular_concorrente() {
         : >inode_alheio
         cp -p Caddyfile outro
@@ -83,9 +117,12 @@ if (($#)); then
             *) return 1 ;;
         esac
     }
-    proxy_http() {
-        if [[ $pid == 11 ]]; then [[ $1 == "308|https://$proxy_host/v1/saude" ]]
-        else [[ $1 == '200|' ]]; fi
+    curl() {
+        [[ ${!#} == "http://$proxy_host/v1/saude" ]] || return 1
+        if [[ $pid == 11 ]]; then echo "308|https://$proxy_host/v1/saude"
+        elif [[ $caso == resposta-http ]]; then echo '404|'
+        else echo '200|'; fi
+        [[ $caso != consulta-http ]]
     }
     proxy_https() {
         [[ $1 == 502 && $pid == 11 ]] || return 1
@@ -101,8 +138,30 @@ if (($#)); then
         esac
     }
     pid=10
-    if [[ $caso == adulterado ]]; then echo divergente >>Caddyfile; fi
-    if [[ $caso == unidade ]]; then echo divergente >>unidade; fi
+    # A identificação real confere o executável, o dono e a linha de comando.
+    touch caddy
+    chmod 0755 . caddy
+    for numero in 10 11 12; do
+        mkdir -p "proc/$numero"
+        ln -s ../../caddy "proc/$numero/exe"
+        printf '%s\0' ./caddy run --config ./Caddyfile --adapter caddyfile >"proc/$numero/cmdline"
+    done
+    case $caso in
+        executavel) ln -sf ../../ativo proc/10/exe ;;
+        comando) echo outro >>proc/10/cmdline ;;
+        unidade-*|modelo-*|arquivo-*)
+            case $caso in
+                unidade-*) alvo=unidade ;;
+                modelo-*) alvo=ativo ;;
+                arquivo-*) alvo=Caddyfile ;;
+            esac
+            case $caso in
+                *-hash) echo divergente >>"$alvo" ;;
+                *-modo) chmod 0600 "$alvo" ;;
+                *-vinculos) ln "$alvo" copia ;;
+                *-tipo) mv "$alvo" arquivo-real; ln -s arquivo-real "$alvo" ;;
+            esac ;;
+    esac
     preparar_https
     exit 0
 fi
@@ -122,12 +181,18 @@ unidade = fonte.split('bap-proxy.service" <<UNIT\n')[1].split("\nUNIT\n")[0]
 Path("unidade").write_text(unidade.replace("$caddy", "/usr/local/lib/bap/caddy").replace("$conf", "/etc/bap-proxy") + "\n")
 PY
 chmod 0644 unidade ativo
-sed 's|proxy_dir=/etc/bap-proxy$|proxy_dir=.|' "$DIR/proxy.sh" >proxy.sh
+sed -e 's|proxy_bin=/usr/local/lib/bap/caddy proxy_dir=/etc/bap-proxy$|proxy_bin=./caddy proxy_dir=.|' \
+    -e 's|/proc/|./proc/|g' "$DIR/proxy.sh" >proxy.sh
 sed 's|unidade_proxy=/etc/systemd/system/bap-proxy.service$|unidade_proxy=./unidade|' "$DIR/preparar-https.sh" >preparar-https.sh
-grep -Fq 'proxy_dir=.' proxy.sh
+grep -Fq 'proxy_bin=./caddy proxy_dir=.' proxy.sh
+grep -Fq "./proc/\$proxy_pid/exe" proxy.sh
 grep -Fq 'unidade_proxy=./unidade' preparar-https.sh
 cat ativo "$DIR/virtualhost.caddy" >completo
-for caso in recursos ocupado postgres adulterado unidade override moderno desconhecido candidato erro vazio invalido \
+# Nomes literais compartilhados com a prova do receptor no fim do teste.
+motivos=({unidade,modelo,arquivo}-{tipo,stat,dono,modo,vinculos,hash}
+         consulta-{caminho,recarga,complementos,pid,usuario,http}
+         caminho recarga complementos servico diretorio binario pid pid-alterado usuario executavel comando abertura resposta-http)
+for caso in "${motivos[@]}" ausente recursos ocupado postgres moderno desconhecido candidato erro vazio invalido \
             antes-troca falha bap identidade tls final sinal concorrente troca-aceite durante-recuo recuo limpeza sucesso; do
     mkdir "caso-$caso"
     (
@@ -138,6 +203,19 @@ for caso in recursos ocupado postgres adulterado unidade override moderno descon
         : >chamadas
         rc=0
         bash "$DIR/teste-https.sh" "$caso" >log 2>&1 || rc=$?
+        case $caso in
+            ausente) motivo=consulta-complementos ;;
+            *) motivo=$caso ;;
+        esac
+        if [[ " ${motivos[*]} " == *" $motivo "* ]]; then
+            [[ ! -s chamadas && ! -e versoes ]]
+            grep -Fxq "Arturo HTTPS: falha em caddy-$motivo." log
+        fi
+        case $caso in
+            falha|bap|identidade|sinal) grep -Fxq 'Arturo HTTPS: falha em reinicio.' log ;;
+            tls|recuo) grep -Fxq 'Arturo HTTPS: falha em certificado.' log ;;
+            final) grep -Fxq 'Arturo HTTPS: falha em aceite.' log ;;
+        esac
         if [[ -e versoes ]]; then [[ $(wc -l <versoes) == 1 ]]; fi
         if [[ -e inode_alheio ]]; then [[ $(stat -c '%d:%i' Caddyfile) == "$(<inode_alheio)" ]]; fi
         if [[ $caso == sucesso ]]; then
@@ -154,7 +232,9 @@ for caso in recursos ocupado postgres adulterado unidade override moderno descon
             if grep -q 'destino 502 conferidos' log; then exit 1; fi
             case $caso in
                 concorrente|troca-aceite|durante-recuo|limpeza) cmp Caddyfile ../completo ;;
-                adulterado) grep -qx divergente Caddyfile ;;
+                abertura) [[ ! -e Caddyfile ]] && cmp retirado ../ativo ;;
+                arquivo-hash) grep -qx divergente Caddyfile ;;
+                modelo-hash) cmp Caddyfile ../ativo ;;
                 *) cmp Caddyfile ativo ;;
             esac
         fi
@@ -199,15 +279,21 @@ chmod 0700 local/id local/sudo
 export PATH="$HOME:$PATH"
 [[ $(command -v sudo) == "$HOME/sudo" ]]
 printf '%s\n' 'cat prova' 'echo nao-publicar' >preparar-https.sh
-for caso in sucesso truncado duplicado misto distribuicao; do
+for caso in sucesso truncado duplicado misto distribuicao desconhecido "${motivos[@]}"; do
     case "$caso" in
         sucesso) cp caso-sucesso/log prova ;;
         truncado) head -1 caso-sucesso/log >prova ;;
         duplicado) cat caso-sucesso/log caso-sucesso/log >prova ;;
         misto) cat caso-sucesso/log caso-recuo/log >prova ;;
+        desconhecido)
+            cp caso-sucesso/log prova
+            echo 'Arturo HTTPS: falha em caddy-nao-publicar.' >>prova ;;
         distribuicao)
             cp caso-sucesso/log prova
             echo 'Arturo PostgreSQL: falha na distribuição isolada.' >>prova ;;
+        *)
+            cp caso-sucesso/log prova
+            grep -Fx "Arturo HTTPS: falha em caddy-$caso." "caso-$caso/log" >>prova ;;
     esac
     rc=0
     tar -cf - preparar-https.sh prova | bash "$DIR/receber.sh" https >retorno 2>&1 || rc=$?
@@ -217,7 +303,10 @@ for caso in sucesso truncado duplicado misto distribuicao; do
         cmp prova retorno
     else
         [[ $rc != 0 ]]
-        if [[ $caso == distribuicao ]]; then cmp prova retorno; fi
+        case "$caso" in
+            truncado|duplicado|misto|desconhecido) : ;;
+            *) cmp prova retorno ;;
+        esac
     fi
     echo "OK receptor HTTPS $caso"
 done

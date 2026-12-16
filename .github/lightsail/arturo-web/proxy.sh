@@ -7,20 +7,50 @@ readonly proxy_base=cea85d328c6d64671ca9fcfef6c71f6f9d8a9bd2886bd226489334a28a7a
 readonly proxy_novo=4800d8e90829ee6bc30158c323a2cd90e83874df38772ad51facf2e43195f65c
 proxy_estado=indefinido proxy_trocado=0 proxy_pid='' proxy_inode=''
 
+# Só a pré-verificação HTTPS usa o prefixo caddy-. Durante a instalação,
+# o reinício e o recuo, preservar a etapa externa mesmo se a sonda falhar.
+proxy_passo() {
+    if [[ ${etapa:-} == caddy-* ]]; then etapa=caddy-$1; fi
+}
+
+proxy_arquivo() {
+    local caminho=$1 hash=$2 nome=$3 meta
+    proxy_passo "$nome-tipo"
+    [[ -f $caminho && ! -L $caminho ]] || return 1
+    proxy_passo "$nome-stat"
+    meta=$(stat -c '%u:%g:%a:%h' "$caminho") || return 1
+    if [[ $meta != 0:0:644:1 ]]; then
+        case "$meta" in
+            0:0:644:*) proxy_passo "$nome-vinculos" ;;
+            0:0:*) proxy_passo "$nome-modo" ;;
+            *) proxy_passo "$nome-dono" ;;
+        esac
+        return 1
+    fi
+    proxy_passo "$nome-hash"
+    printf '%s  %s\n' "$hash" "$caminho" | sha256sum --check --status -
+}
+
 proxy_confere() {
-    local arq
-    for arq in "$proxy_dir/ativo" "$proxy_dir/Caddyfile"; do
-        [[ -f "$arq" && ! -L "$arq" && $(stat -c '%u:%g:%a:%h' "$arq") == 0:0:644:1 ]] || return 1
-    done
-    printf '%s  %s\n' "$proxy_base" "$proxy_dir/ativo" "$1" "$proxy_dir/Caddyfile" |
-        sha256sum --check --status -
+    proxy_arquivo "$proxy_dir/ativo" "$proxy_base" modelo &&
+        proxy_arquivo "$proxy_dir/Caddyfile" "$1" arquivo
 }
 
 proxy_mesmo_processo() {
-    [[ $proxy_pid =~ ^[1-9][0-9]+$ &&
-       $(systemctl show -p MainPID --value bap-proxy.service) == "$proxy_pid" &&
-       $(stat -c '%U' "/proc/$proxy_pid") == bap-proxy &&
-       /proc/$proxy_pid/exe -ef "$proxy_bin" ]] || return 1
+    local atual usuario
+    proxy_passo pid
+    [[ $proxy_pid =~ ^[1-9][0-9]+$ ]] || return 1
+    proxy_passo consulta-pid
+    atual=$(systemctl show -p MainPID --value bap-proxy.service) || return 1
+    proxy_passo pid-alterado
+    [[ $atual == "$proxy_pid" ]] || return 1
+    proxy_passo consulta-usuario
+    usuario=$(stat -c '%U' "/proc/$proxy_pid") || return 1
+    proxy_passo usuario
+    [[ $usuario == bap-proxy ]] || return 1
+    proxy_passo executavel
+    [[ /proc/$proxy_pid/exe -ef "$proxy_bin" ]] || return 1
+    proxy_passo comando
     printf '%s\0' "$proxy_bin" run --config "$proxy_dir/Caddyfile" --adapter caddyfile |
         cmp -s - "/proc/$proxy_pid/cmdline"
 }
@@ -39,8 +69,10 @@ proxy_recarga_suportada() {
 
 proxy_http() {
     local resposta
+    proxy_passo consulta-http
     resposta=$(curl -q --silent --max-time 3 --noproxy '*' --resolve "$proxy_host:80:127.0.0.1" \
         -o /dev/null -w '%{http_code}|%{redirect_url}' "http://$proxy_host/v1/saude") || return 1
+    proxy_passo resposta-http
     [[ $resposta == "$1" ]]
 }
 
@@ -52,8 +84,14 @@ proxy_https() {
 }
 
 proxy_identificar() {
-    [[ ! -L "$proxy_dir" && $(stat -c '%u:%g:%a' "$proxy_dir") == 0:0:755 &&
-       ! -L "$proxy_bin" && $(stat -c '%u:%g:%a' "$proxy_bin") == 0:0:755 ]] || return 1
+    local meta
+    proxy_passo diretorio
+    [[ ! -L "$proxy_dir" ]] && meta=$(stat -c '%u:%g:%a' "$proxy_dir") &&
+        [[ $meta == 0:0:755 ]] || return 1
+    proxy_passo binario
+    [[ ! -L "$proxy_bin" ]] && meta=$(stat -c '%u:%g:%a' "$proxy_bin") &&
+        [[ $meta == 0:0:755 ]] || return 1
+    proxy_passo consulta-pid
     proxy_pid=$(systemctl show -p MainPID --value bap-proxy.service) || return 1
     proxy_mesmo_processo
 }
@@ -77,8 +115,7 @@ proxy_preverificar() {
 }
 
 proxy_validar_arquivo() {
-    [[ -f $1 && ! -L $1 && $(stat -c '%u:%g:%a:%h' "$1") == 0:0:644:1 ]] &&
-        printf '%s  %s\n' "$2" "$1" | sha256sum --check --status - &&
+    proxy_arquivo "$1" "$2" arquivo &&
         proxy_caddy validate --adapter caddyfile --config "$1" >/dev/null 2>&1 || return 1
 }
 

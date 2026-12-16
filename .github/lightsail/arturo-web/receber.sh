@@ -39,7 +39,18 @@ Arturo HTTPS: Caddy reiniciado e rotas BAP conferidas.
 Arturo pessoal e serviços BAP preservados.
 Arturo HTTPS: certificado, redirecionamento e destino 502 conferidos.
 MARCOS
+        # Mesmo uma falha de nome desconhecido invalida os marcos de sucesso.
+        # Somente os motivos literais abaixo podem sair da VM.
+        if grep -aq "^Arturo HTTPS: falha em " resultado; then
+            rc=1
+        else
+            [[ $? == 1 ]] || rc=1
+        fi
         conferir_marcos \
+            -e "Arturo HTTPS: falha em caddy-(unidade|modelo|arquivo)-(tipo|stat|dono|modo|vinculos|hash)\." \
+            -e "Arturo HTTPS: falha em caddy-consulta-(caminho|recarga|complementos|pid|usuario|http)\." \
+            -e "Arturo HTTPS: falha em caddy-(inicial|caminho|recarga|complementos|servico|diretorio|binario)\." \
+            -e "Arturo HTTPS: falha em caddy-(pid|pid-alterado|usuario|executavel|comando|abertura|resposta-http)\." \
             -e "Arturo HTTPS: configuração anterior restabelecida\." \
             -e "Arturo HTTPS: falha em (servicos|recursos|postgresql|caddy|versao|arquivos|reinicio|certificado|aceite)\." \
             -e "Arturo HTTPS: (configuração aplicada, )?limpeza pendente, inspeção obrigatória\." \
