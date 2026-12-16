@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import VERSAO, acesso, cadastros_analista, cobranca, config, dados_robo, edicoes, email_http, exportar, intervalo, leitura, marca, orcamento_2027, pacotes, recados, render, tabelas, visitas
+from . import VERSAO, acesso, cadastros_analista, cobranca, config, dados_robo, edicoes, email_http, exportar, intervalo, leitura, marca, orcamento_2027, pacotes, planner_web, recados, render, tabelas, visitas
 from .usuarios import PERFIS, Erro, ErroGravacao, Usuarios, MAX_ERROS, MSG_LISTA_MUDOU, esta_bloqueado
 
 log = logging.getLogger("bap_web")
@@ -33,7 +33,7 @@ PAINEL_RID = render.PAINEL_RID        # T-0050: quem vê o Painel Executivo e ca
 FORM_MAX = 32 * 1024                               # §10.9.1: o Editar da Garantia leva 4 textos de até 600 caracteres
 FECHAR_MAX = 256 * 1024
 PODEM_PEDIR, SO_ADMIN = visitas.PODEM_PEDIR, visitas.SO_ADMIN      # uma constante só (visitas.py), a mesma da lateral
-ISENTAS_FUSO = ("/saude", "/static", "/api/pacote", "/api/cobranca", "/api/edicoes", "/api/envios", "/api/visitas", "/api/robo")   # saúde e robô seguem; as telas param
+ISENTAS_FUSO = ("/saude", "/static", "/api/pacote", "/api/cobranca", "/api/edicoes", "/api/envios", "/api/visitas", "/api/robo", "/api/planner")   # saúde e robô seguem; as telas param
 
 
 def hoje_local() -> date:
@@ -290,6 +290,7 @@ def criar_app() -> FastAPI:
             ativo = ctx.get("rid") or {"/painel": "painel", "/usuarios": "usuarios", "/senha": "senha",
                                        "/dados-robo": "dados_robo",
                                        "/cadastros-analista": "cadastros_analista",
+                                       "/planner": "planner",
                                        "/orcamento-2027": "orcamento_2027",
                                        "/visitas/atualizar": "visitas_atualizar"}.get(request.url.path)
             # o link "Atualizar" só para quem pode apertar (UX 8): calculado uma vez, para a lateral e para a tela
@@ -882,10 +883,24 @@ def criar_app() -> FastAPI:
         urls = urls_tabela(request, rid, aba, tab, sub, uf, fora_ligado)
         if linhas:                                      # "carregar mais": só as linhas da página pedida (mesmo corte de perfil)
             return pagina(request, "_linhas.html", tabela=tab, **urls, **ctx)
+        cal_farol = None
+        vis_cal = "cal"
+        fq_sem_vis = urls.get("fq", "")
+        if rid == "vc_planner" and t.get("titulo") == "Calendário":
+            vis_cal = "lista" if consulta.get("vis") == ["lista"] else "cal"
+            mes_q = (consulta.get("mes") or [""])[0]
+            cad_pac = ind.farol(pacotes.RID_CADASTROS)
+            est_web = planner_web.carregar_estado(cfg.dados, cad_pac if isinstance(cad_pac, dict) else None, rel)
+            cal_farol = planner_web.montar_calendario_farol(
+                t, tab.get("idxs"), cad_pac if isinstance(cad_pac, dict) else None, est_web, mes_pedido=mes_q,
+            )
+            fq_sem_vis = re.sub(r"&(?:vis|mes)=[^&]*", "", urls.get("fq", ""))
         return pagina(request, "farol.html", tela=None, tabela=tab, juntas=juntas, kpis=kpis, **urls,
                       faixa=True, ufs=ufs, uf=uf, subnomes=subnomes, sub=sub,
                       ed_enviada=edicoes.MSG_ENVIADA if consulta.get("ed") == ["1"] else "",
-                      aviso_uf=aviso_uf, aviso_kpis=aviso_kpis, kpis_da_aba=kpis_da_aba, titulo_aba=t["titulo"], **ctx)
+                      aviso_uf=aviso_uf, aviso_kpis=aviso_kpis, kpis_da_aba=kpis_da_aba, titulo_aba=t["titulo"],
+                      cal_farol=cal_farol, vis_cal=vis_cal, fq_sem_vis=fq_sem_vis,
+                      pode_planner_editar=(u["perfil"] in planner_web.PERFIS_EDICAO), **ctx)
 
     # ------------------------------------------------------------ T-0026: parcial em imagem e exportação
     QUANDOS = (("acum", "Acumulado"), ("d1", "D-1"), ("hoje", "Hoje"))
@@ -1575,18 +1590,105 @@ def criar_app() -> FastAPI:
         except edicoes.ErroEdicao as e:
             return JSONResponse({"erro": e.msg}, status_code=e.status)
 
-    # ------------------------------------------------------------ T-0041: Cadastros do Analista (somente leitura)
+    # ------------------------------------------------------------ T-0041 / T-0089: Cadastros do Analista (somente leitura)
     @app.get("/cadastros-analista", response_class=HTMLResponse)
     async def cadastros_analista_get(request: Request, secao: str = ""):
-        """T-0041 (§10.17): leitura das 6 seções de Cadastros do Analista (admin, gerente, diretor, analista)."""
+        """T-0041 / T-0089 (§10.17): leitura das 6 seções de Cadastros do Analista (sem JSON cru)."""
         u = usuario(request, cadastros_analista.PERFIS)
         cobranca.registrar_acesso(cfg.dados, u["login"], "cadastros_analista", secao or "planner", "ver")
         pac = ind.farol(pacotes.RID_CADASTROS)
         d = cadastros_analista.montar_tela(pac if isinstance(pac, dict) else None, secao)
-        resp = pagina(request, "cadastros_analista.html", d=d, noindex=True)
+        resp = pagina(request, "cadastros_analista.html", d=d,
+                      pode_planner=(u["perfil"] in planner_web.PERFIS_LEITURA), noindex=True)
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Robots-Tag"] = "noindex"
         return resp
+
+    # ------------------------------------------------------------ T-0089 (Frente 2): BAP Planner Web editável + fila PC
+    @app.get("/planner", response_class=HTMLResponse)
+    async def planner_web_get(request: Request):
+        """T-0089 (RN-ROT-005): versão web do BAP Planner (agenda por cidade, feriados, parâmetros, zonas e rotas fixas)."""
+        u = usuario(request, planner_web.PERFIS_LEITURA)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "planner", "tela", "ver")
+        cad_pac = ind.farol(pacotes.RID_CADASTROS)
+        vc_pl = rel_do("vc_planner")
+        est = planner_web.carregar_estado(
+            cfg.dados,
+            cad_pac if isinstance(cad_pac, dict) else None,
+            vc_pl if isinstance(vc_pl, dict) else None,
+        )
+        pode_editar = u["perfil"] in planner_web.PERFIS_EDICAO
+        meta = {"pode_editar": pode_editar, "csrf": csrf(request)}
+        resp = pagina(
+            request, "planner.html",
+            pl=est,
+            pode_editar=pode_editar,
+            pl_json=planner_web.json_seguro_html(est),
+            meta_json=planner_web.json_seguro_html(meta),
+            noindex=True,
+        )
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp
+
+    async def _ler_json_limitado(request: Request, limite: int) -> tuple[Any, JSONResponse | None]:
+        cl = request.headers.get("content-length")
+        if cl is not None and (not cl.isdigit() or int(cl) > limite):
+            return None, JSONResponse({"ok": False, "erro": "Payload grande demais."}, status_code=413)
+        partes, total = [], 0
+        async for parte in request.stream():
+            total += len(parte)
+            if total > limite:
+                return None, JSONResponse({"ok": False, "erro": "Payload grande demais."}, status_code=413)
+            partes.append(parte)
+        try:
+            return json.loads(b"".join(partes)), None
+        except (ValueError, RecursionError):
+            return None, JSONResponse({"ok": False, "erro": "JSON inválido."}, status_code=400)
+
+    @app.post("/planner/salvar")
+    async def planner_web_salvar(request: Request):
+        """T-0089: salva alterações do BAP Planner Web e enfileira envio seguro para o PC (0600)."""
+        u = usuario(request, planner_web.PERFIS_EDICAO)
+        tok = request.headers.get("X-CSRF-Token", "")
+        if not tok or not secrets.compare_digest(csrf(request), tok):
+            return JSONResponse({"ok": False, "erro": "Sessão expirada. Atualize a página."}, status_code=403)
+        corpo, erro_resp = await _ler_json_limitado(request, 524_288)
+        if erro_resp is not None:
+            return erro_resp
+        reg, erro_msg = planner_web.salvar_alteracao(cfg.dados, u["login"], corpo)
+        if erro_msg or not reg:
+            return JSONResponse({"ok": False, "erro": erro_msg or "Falha ao validar dados."}, status_code=400)
+        cobranca.registrar_acesso(cfg.dados, u["login"], "planner", reg["id"], "salvar")
+        return JSONResponse({"ok": True, "id": reg["id"], "criado_em": reg["criado_em"]})
+
+    @app.get("/api/planner/pendentes")
+    async def api_planner_pendentes(request: Request):
+        """T-0089: fila de alterações do BAP Planner Web aguardando aplicação no PC (autenticação BAP_WEB_TOKEN)."""
+        negado = sem_token(request)
+        if negado:
+            return negado
+        itens = planner_web.listar_pendentes(cfg.dados)
+        return {"pendentes": itens, "qtd": len(itens)}
+
+    @app.post("/api/planner/confirmar")
+    async def api_planner_confirmar(request: Request):
+        """T-0089: confirma aplicação (ou erro) de revisão do BAP Planner Web no PC."""
+        negado = sem_token(request)
+        if negado:
+            return negado
+        corpo, erro_resp = await _ler_json_limitado(request, 16_384)
+        if erro_resp is not None:
+            return erro_resp
+        if not isinstance(corpo, dict):
+            return JSONResponse({"erro": "corpo precisa ser objeto JSON"}, status_code=400)
+        res = planner_web.confirmar_pendente(
+            cfg.dados,
+            str(corpo.get("id") or ""),
+            ok=bool(corpo.get("ok", True)),
+            detalhe=str(corpo.get("detalhe") or ""),
+        )
+        return res
 
     # ------------------------------------------------------------ T-0073: Orçamento 2027 · BAP DISTRIBUIÇÃO (somente admin)
     def _dados_orcamento_2027() -> dict:

@@ -463,6 +463,8 @@ def menu_lateral(perfil: str, no_pacote: dict, ativo: str | None, painel: bool =
                  for r in rids if r in meus]
         if "vc_visitas" in rids and (atualizar_visitas if atualizar_visitas is not None else perfil in visitas.PODEM_PEDIR):     # T-0045: ☰ → Atualizar visitas → botão (3 toques)
             itens.append({"href": "/visitas/atualizar", "nome": "Atualizar visitas", "ativo": ativo == "visitas_atualizar"})
+        if "vc_planner" in rids and perfil in PERFIS_CADASTROS:             # T-0089: BAP Planner Web (admin, gerente, diretor, analista)
+            itens.append({"href": "/planner", "nome": "BAP Planner", "ativo": ativo == "planner"})
         if nome == "Analista Comercial" and perfil in PERFIS_CADASTROS:     # T-0041: Cadastros do Analista (somente leitura)
             itens.append({"href": "/cadastros-analista", "nome": "Cadastros do Analista", "ativo": ativo == "cadastros_analista"})
         if itens:
@@ -509,6 +511,13 @@ def trilha_da_pagina(nav: list[dict], caminho: str, rid: str | None = None, titu
         return trilha
     if caminho == "/cadastros-analista":
         trilha.append({"rotulo": "Cadastros do Analista", "href": ""})
+        return trilha
+    if caminho == "/planner":
+        g = _grupo_por_href("/planner")
+        href_g = _href_grupo(g, evitar="/planner")
+        if g and href_g:
+            trilha.append({"rotulo": g["nome"], "href": href_g})
+        trilha.append({"rotulo": "BAP Planner", "href": ""})
         return trilha
     if caminho == "/usuarios":
         g = _grupo_por_href("/usuarios")

@@ -41,8 +41,13 @@
   </div>
 </form></section>
 {% endif %}
+{% if cal_farol is defined and cal_farol %}
+{% include "_calendario_farol.html" %}
+{% endif %}
+{% if not (cal_farol is defined and cal_farol and vis_cal != 'lista') %}
 {% if tabela.em_cima %}{% for j in juntas %}<section class="junta-cima">{{ grade(j, "", "", "Nenhuma linha.") }}</section>{% endfor %}{% endif %}
 {{ grade(tabela, base, fq, "Nenhuma linha hoje." if tabela.padrao else "Nenhuma linha com este filtro.", mais=mais) }}
+{% endif %}
 {% set juntas = [] if tabela.em_cima else juntas %}
 {% if tabela.sel is defined %}<p class="aviso info sel-aviso">Tabelas de baixo só com {{ tabela.sel_rotulo or 'a linha escolhida' }}. <a href="{{ base }}{{ fq }}">Mostrar todas</a></p>{% endif %}
 {% if juntas %}<div class="juntas bc3-juntas">{% endif %}
