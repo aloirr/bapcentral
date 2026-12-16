@@ -10887,6 +10887,390 @@ def sincronizar_loja_coleta_web(raiz, base: str, token: str, sessao=None,
                 "confirmado": False}
 
 
+# (T-0089, RN-ROT-005) BAP Planner Web -> PC (`planner_config.json` e `PLANNER_MESES`).
+# GET /api/planner/pendentes, POST /api/planner/confirmar.
+ROTA_PLANNER_WEB_PENDENTES = "/api/planner/pendentes"
+ROTA_PLANNER_WEB_CONFIRMAR = "/api/planner/confirmar"
+_RE_PLANNER_MES = re.compile(r"^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$")
+_RE_PLANNER_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_RE_PLANNER_HORA = re.compile(r"^[0-2]\d:[0-5]\d$")
+_RE_PLANNER_DUR = re.compile(r"^[0-2]\d[h:][0-5]\d$")
+_RE_PLANNER_CTRL = re.compile(r"[\x00-\x1f\x7f]")
+_RE_PLANNER_SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")
+_CHAVES_PARAMETROS_PLANNER_WEB = (
+    "curva_s", "curva_a", "curva_b", "curva_c",
+    "meses_curva", "dias_comprante",
+    "churn_30", "churn_60", "churn_90", "inativo",
+    "visitas_por_dia", "visitas_sexta", "excedentes_no_sabado",
+    "dias_cidade_base", "raio_base_km", "top_semanal", "raio_capital_km",
+    "jornada_inicio", "jornada_fim", "jornada_fim_sexta",
+    "jornada_liquida", "jornada_almoco_max",
+)
+
+
+def _data_iso_valida_planner(valor) -> str:
+    s = str(valor or "").strip()
+    m = _RE_PLANNER_ISO.match(s)
+    if not m:
+        return ""
+    try:
+        dt = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return ""
+    if not (1900 <= dt.year <= 2100):
+        return ""
+    return dt.isoformat()
+
+
+def _numero_finito_planner(v):
+    import math                                        # noqa: PLC0415
+    if isinstance(v, bool):
+        return None
+    try:
+        n = float(str(v).replace(",", ".").strip())
+    except (TypeError, ValueError):
+        return None
+    return n if math.isfinite(n) else None
+
+
+def _texto_limpo_planner(valor, rn_, rotulo: str) -> tuple:
+    bruto = str(valor or "")
+    if _RE_PLANNER_CTRL.search(bruto):
+        return None, f"{rotulo} inválido na rota por cidade"
+    limpo = " ".join(bruto.split())[:80]
+    if not limpo:
+        return "", ""
+    if rn_.texto_sem_contato(limpo) != limpo:
+        return None, f"{rotulo} com dado pessoal"
+    return limpo, ""
+
+
+def _validar_alteracoes_planner_web(alt: dict, rn_) -> tuple:
+    """Valida e normaliza as alteracoes vindas do BAP Planner Web (RN-ROT-005 + RN-GER-011)."""
+    if not isinstance(alt, dict):
+        return None, "alterações inválidas"
+    saida = {}
+
+    if "mes" in alt and alt.get("mes") not in (None, ""):
+        mes = str(alt.get("mes") or "").strip()
+        if not _RE_PLANNER_MES.match(mes):
+            return None, "mês inválido"
+        saida["mes"] = mes
+
+    if "feriados" in alt:
+        bruto_fer = alt.get("feriados")
+        if not isinstance(bruto_fer, list):
+            return None, "feriados inválidos"
+        datas = set()
+        for item in bruto_fer[:120]:
+            if isinstance(item, str):
+                iso = _data_iso_valida_planner(item)
+            elif isinstance(item, dict):
+                iso = _data_iso_valida_planner(item.get("data") or item.get("iso"))
+            else:
+                iso = ""
+            if iso:
+                datas.add(iso)
+        saida["feriados"] = sorted(datas)
+
+    if "parametros" in alt:
+        par_raw = alt.get("parametros")
+        if not isinstance(par_raw, dict):
+            return None, "parâmetros inválidos"
+        par_ok = {}
+        for k in _CHAVES_PARAMETROS_PLANNER_WEB:
+            if k not in par_raw:
+                continue
+            v = par_raw[k]
+            if k in ("curva_s", "curva_a", "curva_b", "curva_c"):
+                n = _numero_finito_planner(v)
+                if n is None or n < 0:
+                    return None, f"parâmetro {k} inválido"
+                par_ok[k] = round(n, 2)
+            elif k == "excedentes_no_sabado":
+                if isinstance(v, bool):
+                    par_ok[k] = v
+                else:
+                    sv = str(v or "").strip().lower()
+                    if sv in ("1", "true", "sim"):
+                        par_ok[k] = True
+                    elif sv in ("0", "false", "nao", "não"):
+                        par_ok[k] = False
+                    else:
+                        return None, "parâmetro excedentes_no_sabado inválido"
+            elif k in ("jornada_inicio", "jornada_fim", "jornada_fim_sexta"):
+                sv = str(v or "").strip()
+                if not _RE_PLANNER_HORA.match(sv) or int(sv[:2]) > 23:
+                    return None, f"parâmetro {k} inválido"
+                par_ok[k] = sv
+            elif k in ("jornada_liquida", "jornada_almoco_max"):
+                sv = str(v or "").strip().lower()
+                if not _RE_PLANNER_DUR.match(sv) or int(sv[:2]) > 23:
+                    return None, f"parâmetro {k} inválido"
+                par_ok[k] = sv.replace(":", "h")
+            else:
+                n = _numero_finito_planner(v)
+                if n is None:
+                    return None, f"parâmetro {k} inválido"
+                try:
+                    ni = int(round(n))
+                except (TypeError, ValueError, OverflowError):
+                    return None, f"parâmetro {k} inválido"
+                if ni < 0 or ni > 2000:
+                    return None, f"parâmetro {k} fora da faixa"
+                par_ok[k] = ni
+        if par_ok:
+            saida["parametros"] = par_ok
+
+    if "rota_cidade" in alt:
+        rc_raw = alt.get("rota_cidade")
+        if not isinstance(rc_raw, dict):
+            return None, "rota por cidade inválida"
+        rc_ok = {}
+        for vend, mapa_dias in list(rc_raw.items())[:200]:
+            vk, erro_v = _texto_limpo_planner(vend, rn_, "vendedor")
+            if erro_v or not vk:
+                return None, erro_v or "vendedor inválido na rota por cidade"
+            if not isinstance(mapa_dias, dict):
+                return None, "agenda do vendedor inválida"
+            dias_ok = {}
+            for iso_raw, cids in list(mapa_dias.items())[:62]:
+                iso = _data_iso_valida_planner(iso_raw)
+                if not iso or not isinstance(cids, list):
+                    continue
+                lista = []
+                for c in cids[:20]:
+                    ct, erro_c = _texto_limpo_planner(c, rn_, "cidade")
+                    if erro_c:
+                        return None, erro_c
+                    if ct and ct not in lista:
+                        lista.append(ct)
+                if lista:
+                    dias_ok[iso] = lista
+            rc_ok[vk] = dias_ok
+        saida["rota_cidade"] = rc_ok
+
+    if not saida:
+        return None, "nenhuma alteração aplicável"
+    return saida, ""
+
+
+def _backup_planner_web(raiz_p: Path, arq: Path, ref, rev_id: str) -> Path | None:
+    if not arq.is_file():
+        return None
+    pasta_bkp = raiz_p / SUBPASTA_BACKUP
+    pasta_bkp.mkdir(parents=True, exist_ok=True)
+    base_bkp = f"PLANNER_WEB_{ref:%Y%m%d_%H%M%S}"
+    suf_id = _RE_PLANNER_SAFE_ID.sub("_", rev_id[-8:] if rev_id else "alt").strip("_") or "alt"
+    candidato = pasta_bkp / f"{base_bkp}.json"
+    if candidato.exists():
+        candidato = pasta_bkp / f"{base_bkp}_{suf_id}.json"
+        seq = 2
+        while candidato.exists():
+            candidato = pasta_bkp / f"{base_bkp}_{suf_id}_{seq}.json"
+            seq += 1
+    tmp_bkp = candidato.with_name(f".tmp_{candidato.name}")
+    shutil.copyfile(arq, tmp_bkp)
+    os.replace(tmp_bkp, candidato)
+    _copia_antes_web(raiz_p, arq, hoje=ref.date())
+    return candidato
+
+
+def aplicar_planner_web(raiz, reg: dict, agora=None) -> tuple:
+    """(T-0089, RN-ROT-005) Aplica alteracoes do BAP Planner Web em
+    `SISTEMA BAP/PLANNER_MESES/planner_config_<mes>.json` (quando usado) e no
+    `planner_config.json` da raiz (quando sem PLANNER_MESES ou mes vigente),
+    com backup automatico em `SISTEMA BAP/BACKUP_RELATORIOS/PLANNER_WEB_*.json`
+    e preservacao integral dos campos locais (zonas, areas, pessoas, excecoes,
+    rota_fixa, rota_cidade_fora).
+    Devolve (status, motivo, extra). Falha de disco = pendente sem gravar."""
+    import pastas_bap as _pb                            # noqa: PLC0415
+    import relatorios_nucleo as _rn                     # noqa: PLC0415
+    ref = _com_fuso_manaus(agora)
+    if not isinstance(reg, dict):
+        return "erro", "registro inválido", {}
+    rev_id = str(reg.get("id") or "").strip()[:64]
+    alt_limpa, erro = _validar_alteracoes_planner_web(reg.get("alteracoes"), _rn)
+    if erro or alt_limpa is None:
+        return "erro", erro or "alterações inválidas", {}
+
+    raiz_p = Path(raiz)
+    arq_raiz = raiz_p / ARQ_CONFIG_PLANNER
+    meses_existentes = _pb.meses_do_planner(raiz_p)
+    mes_vig = _pb.mes_vigente(raiz_p, hoje=ref.date())
+    usa_meses = bool(meses_existentes)
+
+    mes_alvo = alt_limpa.get("mes") or mes_vig
+    arq_mes = _pb.config_do_mes(raiz_p, mes_alvo) if mes_alvo else None
+    if arq_mes is not None and arq_mes.is_file():
+        usa_meses = True
+
+    # Arquivo base para ler o estado atual preservando campos locais
+    if usa_meses and arq_mes is not None and arq_mes.is_file():
+        arq_leitura = arq_mes
+    elif usa_meses and mes_vig and _pb.config_do_mes(raiz_p, mes_vig).is_file():
+        arq_leitura = _pb.config_do_mes(raiz_p, mes_vig)
+    else:
+        arq_leitura = arq_raiz
+
+    atual = {"versao": 1}
+    if arq_leitura.is_file():
+        try:
+            bruto_txt = arq_leitura.read_text(encoding="utf-8")
+        except OSError:
+            return "pendente", "falha ao ler planner_config.json", {}
+        try:
+            lido = json.loads(bruto_txt)
+        except ValueError:
+            return "erro", "planner_config.json ilegível", {}
+        if not isinstance(lido, dict):
+            return "erro", "planner_config.json com formato inválido", {}
+        atual = lido
+
+    if not mes_alvo:
+        mes_alvo = str(atual.get("mes") or "").strip()
+        if _RE_PLANNER_MES.match(mes_alvo):
+            arq_mes = _pb.config_do_mes(raiz_p, mes_alvo)
+
+    alvos: list[Path] = []
+    if usa_meses and arq_mes is not None:
+        alvos.append(arq_mes)
+        if not mes_vig or mes_alvo == mes_vig:
+            alvos.append(arq_raiz)
+    else:
+        alvos.append(arq_raiz)
+
+    # Backup obrigatorio antes de qualquer escrita (Regra 7: dado digitado intocavel)
+    bkp_path = None
+    try:
+        for alvo in alvos:
+            if alvo.is_file():
+                bkp = _backup_planner_web(raiz_p, alvo, ref, rev_id)
+                if bkp_path is None:
+                    bkp_path = bkp
+    except OSError:
+        return "pendente", "falha ao criar backup do planner_config.json", {}
+
+    novo = dict(atual)
+    if "mes" in alt_limpa:
+        novo["mes"] = alt_limpa["mes"]
+    if "feriados" in alt_limpa:
+        novo["feriados"] = alt_limpa["feriados"]
+    if "parametros" in alt_limpa:
+        par_atual = atual.get("parametros")
+        par = dict(par_atual) if isinstance(par_atual, dict) else {}
+        par.update(alt_limpa["parametros"])
+        novo["parametros"] = par
+    if "rota_cidade" in alt_limpa:
+        rc_atual = atual.get("rota_cidade")
+        rc = dict(rc_atual) if isinstance(rc_atual, dict) else {}
+        for vk, mapa_dias in alt_limpa["rota_cidade"].items():
+            if mapa_dias:
+                rc[vk] = dict(mapa_dias)
+            else:
+                rc.pop(vk, None)
+        novo["rota_cidade"] = rc
+
+    conteudo = json.dumps(novo, ensure_ascii=False, indent=2)
+    try:
+        for alvo in alvos:
+            alvo.parent.mkdir(parents=True, exist_ok=True)
+            tmp = alvo.with_name(f".tmp_{alvo.name}")
+            tmp.write_text(conteudo, encoding="utf-8")
+            os.replace(tmp, alvo)
+    except OSError:
+        return "pendente", "falha de disco ao gravar planner_config.json", {}
+
+    return "aplicada", "", {
+        "rev_id": rev_id,
+        "backup": bkp_path.name if bkp_path else "",
+        "campos": sorted(alt_limpa.keys()),
+    }
+
+
+def sincronizar_planner_web(raiz, base: str, token: str, sessao=None,
+                            log=print) -> dict:
+    """(T-0089, RN-ROT-005) Puxa GET /api/planner/pendentes, aplica no
+    `planner_config.json` local com backup automatico e idempotencia
+    (`APLICADAS_WEB`), e confirma em POST /api/planner/confirmar.
+    Log apenas com contagens (zero PII, zero token). Nunca levanta."""
+    cont = {"aplicadas": 0, "erros": 0, "pendentes": 0, "confirmado": False}
+    try:
+        sessao = sessao or __import__("requests")
+        base_limpa = str(base or "").rstrip("/")
+        if not base_limpa or not token:
+            return cont
+        cab = {"Authorization": f"Bearer {token}"}
+        r = sessao.get(f"{base_limpa}{ROTA_PLANNER_WEB_PENDENTES}",
+                       headers=cab, timeout=30)
+        if r.status_code == 404:
+            return cont
+        if r.status_code != 200:
+            log(f"Planner web: o site respondeu {r.status_code}.")
+            cont["erros"] = 1
+            return cont
+        dados = r.json()
+        itens = dados.get("pendentes") if isinstance(dados, dict) else None
+        if not isinstance(itens, list) or not itens:
+            return cont
+
+        feitos = aplicadas_web(raiz)
+        processados = 0
+        confirmacoes_ok = 0
+        for reg in itens:
+            if not isinstance(reg, dict):
+                continue
+            rev_id = str(reg.get("id") or "").strip()[:64]
+            if not rev_id:
+                continue
+            chave_idem = f"planner:{rev_id}"
+            ja = feitos.get(chave_idem)
+            if ja is not None:
+                status, motivo = ja
+            else:
+                status, motivo, extra = aplicar_planner_web(raiz, reg)
+                if status == "pendente":
+                    cont["pendentes"] += 1
+                    log(f"Planner web: {motivo}; tentarei na proxima rodada.")
+                    break
+                reg_log = {
+                    "id": chave_idem,
+                    "usuario": str(reg.get("usuario") or "")[:40],
+                    "rid": "planner",
+                    "tabela": "planner_config",
+                    "chave": rev_id,
+                    "valores": {"campos": extra.get("campos", [])},
+                }
+                _registrar_aplicada_web(raiz, reg_log, status, motivo, "planner", extra)
+                feitos[chave_idem] = (status, motivo)
+
+            processados += 1
+            if status == "aplicada":
+                cont["aplicadas"] += 1
+            else:
+                cont["erros"] += 1
+
+            rc = sessao.post(
+                f"{base_limpa}{ROTA_PLANNER_WEB_CONFIRMAR}",
+                headers={**cab, "Content-Type": "application/json"},
+                json={"id": rev_id, "ok": status == "aplicada", "detalhe": motivo},
+                timeout=30,
+            )
+            if rc.status_code == 200:
+                confirmacoes_ok += 1
+        cont["confirmado"] = (processados > 0
+                              and confirmacoes_ok == processados
+                              and cont["pendentes"] == 0)
+        if cont["aplicadas"] or cont["erros"]:
+            log(f"Planner web: {cont['aplicadas']} aplicada(s), "
+                f"{cont['erros']} erro(s), {cont['pendentes']} pendente(s).")
+        return cont
+    except Exception as erro:                           # noqa: BLE001
+        log(f"Planner web: nao terminei ({type(erro).__name__}).")
+        cont["erros"] += 1
+        return cont
+
+
 # (T-0041, §10.17) Cadastros do Analista na web (SOMENTE LEITURA, 6 secoes).
 # Escrita pela web (T-0042) permanece desativada ate autorizacao explicita.
 RID_CADASTROS_WEB = "cadastros_analista"
@@ -13460,6 +13844,9 @@ def passo_pacote_web(simular_pacote: bool = False) -> dict:
                     PASTA_LOCAL, _base, _tk,
                     log=lambda m: log.info("%s", str(m).replace(_tk, "***")))
                 sincronizar_visitas_web(      # (T-0045) o que a nuvem baixou
+                    PASTA_LOCAL, _base, _tk,
+                    log=lambda m: log.info("%s", str(m).replace(_tk, "***")))
+                sincronizar_planner_web(      # (T-0089) alteracoes do BAP Planner Web
                     PASTA_LOCAL, _base, _tk,
                     log=lambda m: log.info("%s", str(m).replace(_tk, "***")))
         resultados = coletar_relatorios_web(hoje.year, hoje.month)
