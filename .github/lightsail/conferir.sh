@@ -73,6 +73,13 @@ case ${SOMENTE_HTTPS_ARTURO-false} in
   false) ;;
   *) exit 1 ;;
 esac
+case ${RELER_SYSTEMD_ARTURO-false} in
+  true)
+    [[ $operacao == arturo-https-manutencao ]]
+    modo_https=https-reler ;;
+  false) modo_https=https ;;
+  *) exit 1 ;;
+esac
 mkdir -m 700 "$pasta"
 limpar() {
   local rc=$?
@@ -111,6 +118,8 @@ unset destinatario ARTURO_WEB_CHAVE ARTURO_WEB_ISSUE
 # Os pacotes fixos de banco são conferidos antes de solicitar qualquer acesso SSH.
 if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
   prazo_arturo postgresql.py obter
+  # Os dois modos usam o mesmo receptor da revisão aprovada.
+  destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$web/receber.sh")
 fi
 if [[ $operacao == cuboprime-implantar ]]; then
   cubo=$(realpath "$(dirname "$0")")
@@ -170,17 +179,15 @@ REMOTO
   exit 0
 fi
 if [[ $operacao == arturo-https-manutencao ]]; then
-  # Operação independente. Nenhum input compõe o comando ou o tar.
-  destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()) + " -- https")' <"$web/receber.sh")
+  # O único argumento é um dos dois nomes literais definidos acima.
   tar -cf - -C "$web" banco.sh proxy.sh virtualhost.caddy servico.sh instalar.sh preparar-https.sh \
       postgresql.py -C "$pasta" postgresql |
-      conectar 570 "$destino"
+      conectar 570 "$destino -- $modo_https"
   exit 0
 fi
 if [[ $operacao == arturo-implantar ]]; then
   # O receptor, as unidades e as sondas vêm exclusivamente desta revisão da main.
   # Nem o operador nem a release podem substituir os scripts da instalação.
-  destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$web/receber.sh")
   tar -cf - -C "$web" banco.sh proxy.sh virtualhost.caddy servico.sh iniciar.sh instalar.sh \
       acesso.mjs conferir-login.py entrega.py postgresql.py -C "$pasta" destinatario entrega postgresql |
       conectar 570 "$destino"

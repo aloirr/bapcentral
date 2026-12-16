@@ -238,7 +238,7 @@ O HTTPS dos sites BAP pode sofrer interrupção breve.
    Nunca repetir a operação automaticamente.
 5. Após o aceite e a autorização de instalação, seguir [Execução e aceite](#execução-e-aceite)
    em nova execução de `arturo-implantar`, com `somente_https_arturo=false`,
-   novo destinatário e `pacote` vazio. O executor busca o servidor assinado.
+   `reler_systemd_arturo=false`, novo destinatário e `pacote` vazio. O executor busca o servidor assinado.
    O instalador reconhece o bloco já ativo e exige a permanência do processo
    do proxy durante toda a instalação. Manter o redirecionamento geral até o
    aceite de saúde e login na origem.
@@ -261,14 +261,52 @@ exige a propriedade `DropInPaths=` presente e vazia.
 | `unidade-`, `modelo-` ou `arquivo-` | Unidade do proxy, modelo ativo ou Caddyfile. O sufixo aponta tipo, consulta de metadados, dono e grupo, modo, vínculos ou SHA-256. |
 | `consulta-` | Falha ao consultar a propriedade indicada, o processo ou a resposta HTTP. |
 | `caminho`, `recarga`, `complementos`, `servico` | Origem da unidade, indicação de recarga pendente, complementos ou estado do serviço. |
+| `relacoes` | Propriedade ausente, nome alternativo ou dependência que pode afetar outra unidade. |
 | `diretorio`, `binario`, `pid`, `pid-alterado`, `usuario`, `executavel`, `comando` | Identidade do diretório, do executável ou do processo em execução. |
 | `abertura`, `resposta-http` | Abertura do Caddyfile conferido ou resposta local anterior ao novo site. |
 
 A saída pública informa só o motivo previsto. Uma falha desconhecida
 também invalida o aceite e seu texto não é publicado. Durante reinício,
-aceite e recuo, a verificação conserva a etapa externa. Continuam
-proibidos a repetição automática, `daemon-reload` e a alteração de unidades
-ou permissões do BAP nesta manutenção.
+aceite e recuo, a verificação conserva a etapa externa. Nesta manutenção
+continuam proibidas a repetição automática e a mudança de unidades ou
+permissões do BAP.
+
+### Releitura condicional do systemd na manutenção HTTPS (T-0094)
+
+A [execução 49705076653](https://github.com/aloirr/bapcentral/actions/runs/49705076653)
+parou em `caddy-recarga` antes da troca do Caddyfile ou de qualquer reinício.
+A consulta terminou sem erro, mas não devolveu `no`. Esse resultado antigo
+não permite distinguir uma pendência de uma propriedade ausente. O acesso
+SSH foi fechado e reconferido. A configuração de entrada foi restaurada.
+
+A opção `reler_systemd_arturo` vem desmarcada. Mantê-la assim salvo autorização
+específica para **uma releitura global do systemd** na janela de manutenção
+descrita acima. Só é aceita junto de `somente_https_arturo=true`, com
+`arturo-implantar`, SSH e os dois campos de texto vazios. A opção não concede
+permissão para reiniciar outros serviços. O comando `systemctl daemon-reload`
+relê as unidades de toda a VM, executa os geradores e reconstrói as dependências.
+**O recuo do Caddy não desfaz essa releitura.**
+
+- Exigir `NeedDaemonReload=no` ou `yes` literal. Valor ausente ou inesperado
+  interrompe a pré-verificação em `caddy-estado-recarga`. Com `yes` sem a
+  opção, a verificação para em `caddy-recarga`. Com `no`, a releitura é dispensada.
+- Em ambos os modos, conferir as relações do proxy antes da troca e de
+  cada reinício, inclusive no recuo. Bloquear vínculos que possam propagar
+  a parada ou o reinício a outra unidade, mesmo se já existiam no início.
+  O conflito padrão com `shutdown.target` é aceito.
+- Com a opção e `yes`, conferir antes da releitura o processo, a unidade,
+  as duas configurações validadas, as sondas e as identidades dos serviços.
+  Recusar outra definição, nomes adicionais, diretórios de complementos ou
+  dependências do proxy nos caminhos de busca do gerente. Confirmar a
+  pendência imediatamente antes do comando.
+- Após o comando, exigir `no`, as mesmas relações do proxy, arquivos íntegros,
+  identidades preservadas e sondas saudáveis antes de trocar o Caddyfile.
+  Em `antes-releitura`, `releitura` ou `apos-releitura`, parar e inspecionar
+  a etapa indicada. Uma falha do comando pode deixar seu efeito incerto.
+- Com a opção marcada, exigir exatamente um marco adicional antes dos quatro
+  marcos de manutenção, `Arturo HTTPS: systemd relido e conferido.` ou
+  `Arturo HTTPS: releitura dispensada.`. Sem todos os marcos na ordem, êxito
+  do job e duplo fechamento do SSH, não prosseguir para a instalação.
 
 ### Primeira conta sem cofre de Actions (T-0087)
 
@@ -334,8 +372,8 @@ preservar o estado e pedir inspeção autorizada. Nunca repetir o provisionament
 Após aprovação nominal do PR de governança, CI verde, merge e autorização
 específica da instalação, confirmar o titular, o SHA da main e a inexistência
 de execução concorrente ou incerta. Usar o formulário de `bap-vm.yml` com
-`arturo-implantar`, SSH marcado, `somente_https_arturo` desmarcado, `pacote`
-vazio e `destinatario` igual ao código público AT1 do titular. As outras operações exigem este último campo vazio.
+`arturo-implantar`, SSH marcado, `somente_https_arturo` e `reler_systemd_arturo`
+desmarcados, `pacote` vazio e `destinatario` igual ao código público AT1 do titular. As outras operações exigem este último campo vazio.
 A lista de arquivos, o destino e os comandos são fixos. O ensaio antigo e a migração BAP não participam.
 
 - O executor valida o ponto público, a assinatura e o pacote antes de abrir SSH.

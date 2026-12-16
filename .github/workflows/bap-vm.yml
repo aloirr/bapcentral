@@ -23,6 +23,10 @@ on:
         description: "Só com arturo-implantar e SSH. Deixe pacote e destinatário vazios. Reinicia o proxy BAP em janela autorizada."
         type: boolean
         default: false
+      reler_systemd_arturo:
+        description: "Só na manutenção HTTPS autorizada. Permite uma releitura global do systemd se o proxy indicar pendência."
+        type: boolean
+        default: false
 permissions: {}
 jobs:
   acesso:
@@ -35,8 +39,9 @@ jobs:
       id-token: write
     uses: ./.github/workflows/bap-vm-aws.yml
     secrets:
-      arturo: ${{ !inputs.somente_https_arturo && inputs.operacao == 'arturo-hml' && secrets.ARTURO_HML_BBAD725 || '' }}
+      arturo: ${{ !inputs.reler_systemd_arturo && !inputs.somente_https_arturo && inputs.operacao == 'arturo-hml' && secrets.ARTURO_HML_BBAD725 || '' }}
     with:
+      reler_systemd_arturo: ${{ inputs.reler_systemd_arturo }}
       ssh: ${{ inputs.ssh }}
       operacao: ${{ inputs.operacao }}
       pacote: ${{ inputs.pacote }}

@@ -76,14 +76,15 @@ case "$CASO" in cubo_ok|cubo_falha)
   test "$CASO" = cubo_ok || exit 9;;
 esac
 case "$CASO" in https_*)
+  case "$CASO" in https_reler_*) modo=https-reler;; *) modo=https;; esac
   test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
   case "$*" in
     *migrar.sh*|*homologar.mjs*|*"$sentinela"*) exit 5;;
-    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*preparar-https.sh*" -- https") :;;
+    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*preparar-https.sh*" -- $modo") :;;
     *) exit 6;;
   esac
   tar -xf - -C "$p/manutencao" || exit 8
-  test "$CASO" = https_ok || exit 11;;
+  case "$CASO" in https_ok|https_reler_ok) :;; *) exit 11;; esac;;
 esac
 case "$CASO" in web_*)
   test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}" || exit 4
@@ -138,7 +139,7 @@ case "${2:-}" in
     test -z "${ARTURO_WEB_DESTINATARIO:-}${GH_TOKEN:-}${ARTURO_HML:-}" || exit 2
     echo postgresql >>"$p/pacotes"
     mkdir postgresql && touch postgresql/conferida || exit 3
-    case "$CASO" in web_ok|web_falha|https_ok|https_falha|https_prazo) :;; *) exit 4;; esac;;
+    case "$CASO" in web_ok|web_falha|https_ok|https_falha|https_reler_ok|https_reler_falha|https_prazo) :;; *) exit 4;; esac;;
   */arturo-web/entrega.py)
     test "$1" = -I && test "$3" = preparar || exit 1
     test -z "${ARTURO_WEB_DESTINATARIO:-}" || exit 2
@@ -157,13 +158,16 @@ cubo=(cubo_sem_ssh cubo_pacote cubo_destinatario cubo_https cubo_invalido)
 if [[ -n ${CUBO_PACOTE:-} ]]; then cubo+=(cubo_ok cubo_falha); fi
 export sentinela
 web+=(https_sem_ssh https_envelope https_destinatario https_livre https_direto https_diagnostico
-      https_hml https_visitas https_valor https_vazio https_pg https_prazo https_ok https_falha)
+      https_hml https_visitas https_valor https_vazio https_pg https_prazo https_ok https_falha
+      https_reler_sem_ssh https_reler_envelope https_reler_destinatario https_reler_web https_reler_cubo
+      https_reler_hml https_reler_diagnostico https_reler_valor https_reler_vazio https_reler_ok https_reler_falha)
 sentinela=$(node arturo-web/acesso.mjs gerar | node arturo-web/acesso.mjs publico)
 for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}" "${atualizar[@]}" "${cubo[@]}"; do
   export CASO
   export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
   export TESTAR_SSH=true OPERACAO=diagnostico PACOTE_AGE='' ARTURO_HML='' GH_TOKEN=''
-  export ARTURO_WEB_DESTINATARIO='' SOMENTE_HTTPS_ARTURO=false
+  export ARTURO_WEB_DESTINATARIO='' SOMENTE_HTTPS_ARTURO=false RELER_SYSTEMD_ARTURO=false
+  if [[ $CASO == https_reler_* ]]; then RELER_SYSTEMD_ARTURO=true; fi
   if [[ $CASO == https_* ]]; then OPERACAO='arturo-implantar'; SOMENTE_HTTPS_ARTURO=true; fi
   if [[ $CASO == arturo_* ]]; then OPERACAO='arturo-hml'; fi
   if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_DESTINATARIO=$sentinela; fi
@@ -174,9 +178,15 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
     cubo_destinatario) OPERACAO=cuboprime-implantar; ARTURO_WEB_DESTINATARIO=$sentinela;;
     cubo_https) OPERACAO=cuboprime-implantar; SOMENTE_HTTPS_ARTURO=true;;
     cubo_*) OPERACAO=cuboprime-implantar;;
-    https_sem_ssh) TESTAR_SSH=false;;
-    https_envelope) PACOTE_AGE=indevido;;
-    https_destinatario) ARTURO_WEB_DESTINATARIO=$sentinela;;
+    https_sem_ssh|https_reler_sem_ssh) TESTAR_SSH=false;;
+    https_envelope|https_reler_envelope) PACOTE_AGE=indevido;;
+    https_destinatario|https_reler_destinatario) ARTURO_WEB_DESTINATARIO=$sentinela;;
+    https_reler_web) SOMENTE_HTTPS_ARTURO=false; ARTURO_WEB_DESTINATARIO=$sentinela;;
+    https_reler_cubo) SOMENTE_HTTPS_ARTURO=false; OPERACAO=cuboprime-implantar;;
+    https_reler_hml) SOMENTE_HTTPS_ARTURO=false; OPERACAO='arturo-hml';;
+    https_reler_diagnostico) SOMENTE_HTTPS_ARTURO=false; OPERACAO=diagnostico;;
+    https_reler_valor) RELER_SYSTEMD_ARTURO='true; false';;
+    https_reler_vazio) RELER_SYSTEMD_ARTURO='';;
     https_livre) OPERACAO='arturo-implantar; true';;
     https_direto) OPERACAO='arturo-https-manutencao';;
     https_diagnostico) OPERACAO=diagnostico;;
@@ -184,7 +194,7 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
     https_visitas) OPERACAO=visitas;;
     https_valor) SOMENTE_HTTPS_ARTURO=sim;;
     https_vazio) SOMENTE_HTTPS_ARTURO='';;
-    https_ok|https_falha) mkdir "$p/manutencao";;
+    https_ok|https_falha|https_reler_ok|https_reler_falha) mkdir "$p/manutencao";;
     web_sem_ssh) TESTAR_SSH=false;;
     web_envelope) PACOTE_AGE=indevido;;
     web_livre) OPERACAO='arturo-implantar; true';;
@@ -234,14 +244,14 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/entrega"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/postgresql"
   case $CASO in
-    https_pg|web_pg|https_prazo|https_ok|https_falha|web_ok|web_falha)
+    https_pg|web_pg|https_prazo|https_ok|https_falha|https_reler_ok|https_reler_falha|web_ok|web_falha)
       test "$(cat "$p/pacotes")" = postgresql;;
     *) test ! -s "$p/pacotes";;
   esac
   if grep -Fq "$sentinela" "$p/log"; then exit 1; fi
   case $CASO in
-    https_ok|https_falha)
-      if [[ $CASO == https_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
+    https_ok|https_falha|https_reler_ok|https_reler_falha)
+      if [[ $CASO == *_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       grep -Fxq 'Arturo HTTPS: manutenção exclusiva solicitada.' "$p/log"
       arquivos=(banco.sh proxy.sh virtualhost.caddy servico.sh instalar.sh preparar-https.sh postgresql.py)
       printf '%s\n' "${arquivos[@]}" postgresql postgresql/conferida | sort >"$p/lista"

@@ -7,6 +7,43 @@ umask 077
 readonly unidade_proxy=/etc/systemd/system/bap-proxy.service
 readonly hash_unidade=b8c8fd4596594eb11be10f140a28a459b72d0a038831c71239752f6557a6e088
 
+# Ler a propriedade por inteiro. Uma consulta sem erro também pode omiti-la.
+ler_recarga() {
+    local -n estado=$1
+    proxy_passo consulta-recarga
+    estado=$(systemctl show -p NeedDaemonReload --value bap-proxy.service) || return 1
+    proxy_passo estado-recarga
+    [[ $estado == yes || $estado == no ]]
+}
+
+# Outra unidade pode propagar o reinício mesmo sem mudar o arquivo do proxy.
+# Conferir os dois sentidos em todas as fases, inclusive antes de um recuo.
+relacoes_proxy() {
+    local campos=Names,Wants,Requires,Requisite,BindsTo,Upholds,Conflicts,ConsistsOf,PropagatesStopTo,OnFailure,OnSuccess,RequiredBy,BoundBy,RequisiteOf,ConflictedBy,UpheldBy
+    systemctl show -p "$campos" --all bap-proxy.service | python3 -I -c '
+import sys
+
+def exigir(ok):
+    if not ok:
+        sys.exit(1)
+
+dados = {}
+for linha in sys.stdin:
+    chave, separador, valor = linha.rstrip("\n").partition("=")
+    exigir(separador and chave not in dados)
+    dados[chave] = sorted(valor.split())
+exigir(set(dados) == set(sys.argv[1].split(",")))
+exigir(dados["Names"] == ["bap-proxy.service"])
+# Por padrão o systemd conflita a unidade com o desligamento da máquina.
+exigir(dados["Conflicts"] in ([], ["shutdown.target"]))
+for chave in dados.keys() - {"Names", "Wants", "Requires", "Conflicts"}:
+    exigir(not dados[chave])
+# A ordem das propriedades e dos destinos pode mudar durante a releitura.
+for chave in sorted(dados):
+    print(chave, *dados[chave])
+' "$campos"
+}
+
 unidade_original() {
     local valor
     proxy_arquivo "$unidade_proxy" "$hash_unidade" unidade || return 1
@@ -14,21 +51,72 @@ unidade_original() {
     valor=$(systemctl show -p FragmentPath --value bap-proxy.service) || return 1
     proxy_passo caminho
     [[ $valor == "$unidade_proxy" ]] || return 1
-    proxy_passo consulta-recarga
-    valor=$(systemctl show -p NeedDaemonReload --value bap-proxy.service) || return 1
+    ler_recarga valor || return 1
     proxy_passo recarga
-    [[ $valor == no ]] || return 1
+    [[ $valor == "${1-no}" ]] || return 1
     proxy_passo consulta-complementos
     # Com --value, uma propriedade ausente também pode parecer uma lista vazia.
     valor=$(systemctl show -p DropInPaths --all bap-proxy.service) || return 1
     [[ $valor == DropInPaths=* ]] || return 1
     proxy_passo complementos
-    [[ $valor == DropInPaths= ]]
+    [[ $valor == DropInPaths= ]] || return 1
+    proxy_passo relacoes
+    valor=$(relacoes_proxy) || return 1
+    [[ -n $valor && ( -z $relacoes_iniciais || $valor == "$relacoes_iniciais" ) ]] || return 1
+    relacoes_iniciais=$valor
 }
 
 # As referências abertas impedem o reuso de inodes após uma troca alheia.
 mesmo_arquivo() {
     [[ -f $1 && ! -L $1 && $1 -ef /proc/self/fd/$2 ]]
+}
+
+# O gerente ainda pode desconhecer complementos novos em disco. Conferir
+# também diretórios globais, por prefixo, geradores e unidades transitórias.
+sem_sobreposicoes() {
+    local caminhos
+    caminhos=$(systemctl show -p UnitPath --all) || return 1
+    python3 -I -c '
+from pathlib import Path
+import sys
+
+def exigir(ok):
+    if not ok:
+        sys.exit(1)
+
+linha = sys.argv[1]
+exigir(linha.startswith("UnitPath=") and "\n" not in linha)
+raizes = linha.removeprefix("UnitPath=").split()
+exigir({"/etc/systemd/system", "/run/systemd/system", "/usr/lib/systemd/system"} <= set(raizes))
+unidade = "bap-proxy.service"
+for raiz in raizes:
+    exigir(Path(raiz).is_absolute() and "\\" not in raiz)
+    for nome in (unidade, unidade+".d", "bap-.service.d", "service.d",
+                 unidade+".wants", unidade+".requires", unidade+".upholds"):
+        if raiz == "/etc/systemd/system" and nome == unidade:
+            continue
+        try:
+            (Path(raiz) / nome).lstat()
+        except FileNotFoundError:
+            continue
+        sys.exit(1)
+' "$caminhos"
+}
+
+# Comparar os mesmos arquivos abertos, inclusive os dois candidatos ao rename.
+conferir_troca() {
+    preservados
+    systemctl is-active --quiet bap-proxy.service
+    proxy_http '200|'
+    proxy_identificar
+    [[ $proxy_pid == "$inicial" ]]
+    unidade_original "$1"
+    proxy_confere "$proxy_base"
+    proxy_arquivo "$recuo" "$proxy_base" arquivo
+    proxy_arquivo "$novo" "$proxy_novo" arquivo
+    mesmo_arquivo "$recuo" 4
+    mesmo_arquivo "$novo" 7
+    mesmo_arquivo "$proxy_dir/Caddyfile" 5
 }
 
 # A unidade é Type=simple. Aguardar o exec e as sondas antes de aceitar o PID.
@@ -109,7 +197,9 @@ finalizar_https() {
 }
 
 preparar_https() {
-    etapa=servicos antes='' novo='' recuo='' troca=0
+    [[ $# == 0 || ( $# == 1 && $1 == https-reler ) ]] || return 1
+    local recarga=no
+    etapa=servicos antes='' novo='' recuo='' troca=0 relacoes_iniciais=''
     # Conservar o canal de resultado inclusive se uma validação redirecionar a saída.
     exec 6>&1
     trap 'finalizar_https >&6 2>&6' EXIT
@@ -125,7 +215,8 @@ preparar_https() {
     etapa=postgresql
     banco_preverificar
     etapa=caddy-inicial
-    unidade_original
+    if [[ ${1:-} == https-reler ]]; then ler_recarga recarga; fi
+    unidade_original "$recarga"
     proxy_passo servico
     systemctl is-active --quiet bap-proxy.service
     proxy_identificar
@@ -140,7 +231,6 @@ preparar_https() {
     local versao
     versao=$(proxy_caddy version)
     [[ $versao == 2.6.2 ]]
-    echo 'Arturo HTTPS: pré-requisitos conferidos.'
 
     etapa=arquivos
     novo=$(mktemp "$proxy_dir/.arturo-novo.XXXXXXXX")
@@ -152,13 +242,27 @@ preparar_https() {
     chmod 0644 "$novo" "$recuo"
     proxy_validar_arquivo "$recuo" "$proxy_base"
     proxy_validar_arquivo "$novo" "$proxy_novo"
-    preservados
-    unidade_original
-    proxy_mesmo_processo
-    proxy_confere "$proxy_base"
-    mesmo_arquivo "$recuo" 4
-    mesmo_arquivo "$novo" 7
-    mesmo_arquivo "$proxy_dir/Caddyfile" 5
+    if [[ $recarga == yes ]]; then
+        # Alcance global, uma vez e apenas com autorização. A releitura não é
+        # desfeita pelo recuo do Caddy. Qualquer divergência impede a troca.
+        etapa='antes-releitura'
+        [[ ${1:-} == https-reler ]]
+        sem_sobreposicoes
+        conferir_troca yes
+        etapa=releitura
+        systemctl daemon-reload
+        etapa='apos-releitura'
+        sem_sobreposicoes
+        conferir_troca no
+        echo 'Arturo HTTPS: systemd relido e conferido.'
+    else
+        conferir_troca no
+        if [[ ${1:-} == https-reler ]]; then
+            echo 'Arturo HTTPS: releitura dispensada.'
+        fi
+    fi
+    etapa=arquivos
+    echo 'Arturo HTTPS: pré-requisitos conferidos.'
     troca=1
     mv -T "$novo" "$proxy_dir/Caddyfile"
 
@@ -188,6 +292,6 @@ preparar_https() {
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     # shellcheck source=instalar.sh
     source "$PWD/instalar.sh"
-    preparar_host "$@"
-    preparar_https
+    preparar_host
+    preparar_https "$@"
 fi
