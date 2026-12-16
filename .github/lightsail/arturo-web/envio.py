@@ -9,6 +9,7 @@ import stat
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 CONF = Path("/etc/arturo-mail")
@@ -18,6 +19,15 @@ TITULAR = "8bb0ec05300cc4c52427ecae08053cb040610ef9b483721432d9623f58a504f0"
 def exigir(condicao, etapa):
     if not condicao:
         raise SystemExit("Arturo Web: prova de envio indisponível.")
+
+
+@contextmanager
+def verificar_item(codigo):
+    """O processo pai só recebe um código fixo. Nunca repasse a exceção do arquivo."""
+    try:
+        yield
+    except (OSError, ValueError, SystemExit):
+        raise SystemExit(codigo) from None
 
 
 def privado(arquivo):
@@ -40,34 +50,38 @@ def credencial(nome, pasta=None):
 
 def titular(pasta=None):
     if pasta is None:
-        meta = CONF.lstat()
-        exigir(stat.S_ISDIR(meta.st_mode) and meta.st_uid == meta.st_gid == 0
-               and stat.S_IMODE(meta.st_mode) == 0o700, "diretório")
-    conta = credencial("recipient", pasta)
-    exigir(hashlib.sha256(conta.encode()).hexdigest() == TITULAR, "destino")
+        with verificar_item(20):
+            meta = CONF.lstat()
+            exigir(stat.S_ISDIR(meta.st_mode) and meta.st_uid == meta.st_gid == 0
+                   and stat.S_IMODE(meta.st_mode) == 0o700, "diretório")
+    with verificar_item(21):
+        conta = credencial("recipient", pasta)
+        exigir(hashlib.sha256(conta.encode()).hexdigest() == TITULAR, "destino")
     return conta
 
 
 def credenciais(pasta=None):
     conta = titular(pasta)
-    remetente = credencial("sender", pasta)
-    exigir(conta != remetente and len(remetente) <= 254 and re.fullmatch(
-        r"[a-z0-9]+(?:[._+-][a-z0-9]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}",
-        remetente), "remetente")
-    chave = credencial("resend", pasta)
-    exigir(re.fullmatch(r"re_[A-Za-z0-9_-]{16,253}", chave), "envio")
+    with verificar_item(22):
+        remetente = credencial("sender", pasta)
+        exigir(conta != remetente and len(remetente) <= 254 and re.fullmatch(
+            r"[a-z0-9]+(?:[._+-][a-z0-9]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}",
+            remetente), "remetente")
+    with verificar_item(23):
+        chave = credencial("resend", pasta)
+        exigir(re.fullmatch(r"re_[A-Za-z0-9_-]{16,253}", chave), "envio")
     return conta, remetente, chave
 
 
 def comprovante(configuracao, instante, mensagem):
     conta, remetente, chave = configuracao
-    dados = f"arturo-080\n{instante}\n{mensagem}\n{conta}\n{remetente}".encode()
+    dados = f"arturo-0100\n{instante}\n{mensagem}\n{conta}\n{remetente}".encode()
     selo = hmac.digest(chave.encode(), dados, "sha256").hex()
-    return f"arturo-080 {instante} {mensagem} {selo}\n".encode()
+    return f"arturo-0100 {instante} {mensagem} {selo}\n".encode()
 
 
 def ler(bruto):
-    formato = re.fullmatch(rb"arturo-080 ([0-9]{10}) ([0-9a-f]{64}) [0-9a-f]{64}\n", bruto)
+    formato = re.fullmatch(rb"arturo-0100 ([0-9]{10}) ([0-9a-f]{64}) [0-9a-f]{64}\n", bruto)
     exigir(formato, "recibo")
     return int(formato[1]), formato[2].decode("ascii")
 
@@ -82,7 +96,7 @@ def permitir_prova():
     # Um aceite repetido não renova o prazo. Mesmo após expirar, recusar a
     # reutilização do ID da mensagem anterior. Nunca registrar o ID em claro.
     config = credenciais()
-    alvo = CONF / "prova-080"
+    alvo = CONF / "prova-0100"
     if not alvo.exists() and not alvo.is_symlink():
         return None
     anterior = privado(alvo)
@@ -95,12 +109,12 @@ def permitir_prova():
 
 
 def vigente():
-    conferir(privado(CONF / "prova-080"), credenciais(), int(time.time()))
+    conferir(privado(CONF / "prova-0100"), credenciais(), int(time.time()))
 
 
 def registrar(bruto):
     # Somente o recibo autenticado, nunca a resposta do provedor ou credenciais.
-    alvo = CONF / "prova-080"
+    alvo = CONF / "prova-0100"
     conferir(bruto, credenciais(), int(time.time()))
     exigir(ler(bruto)[1] != permitir_prova(), "prova repetida")
     with tempfile.NamedTemporaryFile(dir=CONF, delete=False) as tmp:
@@ -128,13 +142,13 @@ def emitir(configuracao):
     }).encode()
     # Sem redirecionamento ou repetição. Proteger também contra uma segunda
     # execução no mesmo dia com as mesmas credenciais.
-    lote = f"prova-080/{instante // 86400}/{remetente}/{conta}".encode()
+    lote = f"prova-0100/{instante // 86400}/{remetente}/{conta}".encode()
     identificador = hmac.digest(chave.encode(), lote, "sha256").hex()
     cliente = http.client.HTTPSConnection("api.resend.com", timeout=7)
     try:
         cliente.request("POST", "/emails", mensagem, {
             "Authorization": "Bearer " + chave, "Content-Type": "application/json",
-            "User-Agent": "Arturo/0.8.0", "Idempotency-Key": "arturo-080-prova-" + identificador,
+            "User-Agent": "Arturo/0.10.0", "Idempotency-Key": "arturo-0100-prova-" + identificador,
         })
         resposta = cliente.getresponse()
         exigir(resposta.status in (200, 201), "aceite")
@@ -151,7 +165,7 @@ def main():
     if sys.argv == ["-"] and os.geteuid() != 0:
         # Somente via stdin da unidade transitória. A saída vai ao tmpfs privado.
         pasta = Path(os.environ["CREDENTIALS_DIRECTORY"])
-        exigir(pasta == Path("/run/credentials/arturo-mail-prova-080.service"), "origem")
+        exigir(pasta == Path("/run/credentials/arturo-mail-prova-0100.service"), "origem")
         sys.stdout.buffer.write(emitir(credenciais(pasta)))
         return
     exigir(os.geteuid() == 0, "operador")

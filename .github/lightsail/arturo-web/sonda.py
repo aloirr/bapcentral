@@ -12,7 +12,7 @@ acesso = runpy.run_path(str(BASE / "conferir-login.py"))
 consultar = acesso["consultar"]
 exigir = acesso["exigir"]
 alvo = runpy.run_path(str(BASE / "entrega.py"))["ATUALIZACAO"]
-envio = runpy.run_path(str(BASE / "envio-080.py"))
+envio = runpy.run_path(str(BASE / "envio.py"))
 titular = envio["titular"]
 credenciais = envio["credenciais"]
 

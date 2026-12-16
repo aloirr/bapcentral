@@ -3,13 +3,13 @@
 # shellcheck source-path=SCRIPTDIR
 readonly mail_base=/opt/arturo-mail mail_conf=/etc/arturo-mail mail_run=/run/arturo-mail
 readonly socket_mail=arturo-mail.socket modelo_mail=arturo-mail@.service
-readonly prova=arturo-web-prova-080.service migracao=arturo-web-esquema-080.service
-readonly rede=arturo-mail-rede-080.service teste_envio=arturo-mail-prova-080.service
+readonly prova=arturo-web-prova-0100.service migracao=arturo-web-esquema-0100.service
+readonly rede=arturo-mail-rede-0100.service teste_envio=arturo-mail-prova-0100.service
 # shellcheck source=instalar.sh
 source ./instalar.sh
-inicializar_080() {
+inicializar_atualizacao() {
     preparar_host
-    readonly nova="$web_base/nova-080" anterior="$web_base/anterior-070" recibo="$web_conf/recibo-080"
+    readonly nova="$web_base/nova-0100" anterior="$web_base/anterior-070" recibo="$web_conf/recibo-0100"
 }
 declare -A criados=()
 velha='' nova_id='' relacoes_web='' recarga=0 mail_ativado=0 transitorias=0
@@ -73,16 +73,20 @@ servico_original() {
     proxy_identificar
     proxy_confere "$proxy_novo"
     proxy_http "308|https://$proxy_host/v1/saude"
-    python3 -I sonda-080.py anterior
+    python3 -I sonda.py anterior
 }
 
 sem_ocupantes() {
     local caminho unidade escutas
-    for caminho in "$nova" "$anterior" "$recibo" "$mail_base" "$mail_run" "$web_base/iniciar-080.sh" \
+    # Uma tentativa interrompida da 0.8.0 também exige inspeção. Só observar
+    # os nomes anteriores, sem incluí-los nas rotinas de limpeza nem de parada.
+    for caminho in "$nova" "$anterior" "$recibo" "$mail_base" "$mail_run" "$web_base/iniciar-candidato.sh" \
+        "$web_base/nova-080" "$web_conf/recibo-080" "$web_base/iniciar-080.sh" \
         "$web_unit"/arturo-mail{.socket,@.service}{,.d} "$web_unit/sockets.target.wants/$socket_mail"; do
         ausente "$caminho" || return 1
     done
-    for unidade in "$prova" "$migracao" "$rede" "$teste_envio" "$socket_mail" arturo-mail@prova.service; do
+    for unidade in "$prova" "$migracao" "$rede" "$teste_envio" "$socket_mail" arturo-mail@prova.service \
+        arturo-web-{prova,esquema}-080.service arturo-mail-{rede,prova}-080.service; do
         [[ $(systemctl show -p LoadState --value "$unidade") == not-found ]] || return 1
     done
     escutas=$(ss -H -lnt 'sport = :3412') || return 1
@@ -105,8 +109,8 @@ preparar_copia() {
     mkdir -m 0700 "$recibo"
     registrar "$recibo"
     install -m 0600 "$DIR"/entrega/{manifesto.json,manifesto.json.sig,chave,issue} "$recibo/"
-    install -m 0640 -g arturo-web iniciar-080.sh "$web_base/iniciar-080.sh"
-    registrar "$web_base/iniciar-080.sh"
+    install -m 0640 -g arturo-web iniciar-candidato.sh "$web_base/iniciar-candidato.sh"
+    registrar "$web_base/iniciar-candidato.sh"
     mkdir -m 0755 "$mail_base"
     registrar "$mail_base"
     install -m 0755 "$web_base/node" "$mail_base/node"
@@ -134,7 +138,7 @@ emissor_transitorio() {
     local -a comando=(systemd-run --quiet --collect --wait --pipe --service-type=exec --unit="$unidade"
         "${opcoes[@]}" -p RuntimeMaxSec=15s -p TimeoutStopSec=1s)
     if [[ $modo == envio ]]; then
-        "${comando[@]}" /usr/bin/python3 -I - <envio-080.py >"$DIR/recibo-envio"
+        "${comando[@]}" /usr/bin/python3 -I - <envio.py >"$DIR/recibo-envio"
     else
         [[ $modo == rede ]]
         "${comando[@]}" -p IPAddressDeny=127.0.0.1/32 "$mail_base/node" --input-type=module -
@@ -142,11 +146,11 @@ emissor_transitorio() {
 }
 
 provar_envio() {
-    python3 -I envio-080.py permitir
+    python3 -I envio.py permitir
     transitorias=1
     emissor_transitorio envio
-    python3 -I envio-080.py registrar <"$DIR/recibo-envio"
-    python3 -I sonda-080.py anterior
+    python3 -I envio.py registrar <"$DIR/recibo-envio"
+    python3 -I sonda.py anterior
 }
 
 # Bloquear ainda o endereço de teste local, já verificado acessível. Não
@@ -180,7 +184,7 @@ habilitar_envio() {
     local arq
     transitorias=1
     testar_rede
-    python3 -I sonda-080.py anterior
+    python3 -I sonda.py anterior
     for arq in "$modelo_mail" "$socket_mail"; do
         (set -C; cat "$arq" >"$web_unit/$arq")
         registrar "$web_unit/$arq"
@@ -194,7 +198,7 @@ habilitar_envio() {
     systemctl --no-reload enable "$socket_mail"
     systemctl start "$socket_mail"
     conferir_socket
-    python3 -I sonda-080.py transporte
+    python3 -I sonda.py transporte
 }
 
 conferir_socket() {
@@ -223,7 +227,7 @@ executar_isolado() {
         -p IPAddressDeny=any -p IPAddressAllow=localhost -p 'CapabilityBoundingSet=' \
         -p 'InaccessiblePaths=-/opt/arturo -/opt/bap -/var/lib/arturo -/var/lib/bap' \
         -p LimitCORE=0 -p MemoryMax=384M -p TasksMax=64 -p RuntimeMaxSec=80s -p TimeoutStopSec=10s \
-        -p StandardOutput=null -p StandardError=null /bin/bash "$web_base/iniciar-080.sh" "$modo"
+        -p StandardOutput=null -p StandardError=null /bin/bash "$web_base/iniciar-candidato.sh" "$modo"
 }
 
 parar_transitoria() {
@@ -244,7 +248,7 @@ provar_copia() {
         sleep 1
     done
     processo_local "$prova" 3412 "$web_base/node"
-    python3 -I sonda-080.py candidato
+    python3 -I sonda.py candidato
     parar_transitoria "$prova"
     banco_migrado
 }
@@ -315,7 +319,7 @@ parar_novas() {
 
 limpar_novas() {
     local caminho
-    for caminho in "$web_unit/$socket_mail" "$web_unit/$modelo_mail" "$web_base/iniciar-080.sh" \
+    for caminho in "$web_unit/$socket_mail" "$web_unit/$modelo_mail" "$web_base/iniciar-candidato.sh" \
         "$mail_base" "$recibo" "$nova"; do
         [[ -n ${criados[$caminho]:-} ]] || continue
         proprio "$caminho" || return 1

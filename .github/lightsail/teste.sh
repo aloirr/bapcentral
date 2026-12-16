@@ -157,7 +157,7 @@ case "${2:-}" in
     mkdir postgresql && touch postgresql/conferida || exit 3
     case "$CASO" in web_ok|web_falha|https_ok|https_falha|https_reler_ok|https_reler_falha|https_prazo) :;; *) exit 4;; esac;;
   */arturo-web/entrega.py)
-    if test "$3" = preparar-080; then
+    if test "$3" = preparar-atualizacao; then
       test "$1" = -I && test "$#" = 3 || exit 1
       test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}" || exit 2
       mkdir entrega && touch entrega/conferida || exit 3
@@ -306,7 +306,7 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
     nova_ok|nova_falha|prova_ok|prova_falha)
       if [[ $CASO == *_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       arquivos=(banco.sh proxy.sh servico.sh instalar.sh iniciar.sh entrega.py conferir-login.py
-        atualizar.sh atualizar-banco.sh atualizar-servico.sh iniciar-080.sh sonda-080.py envio-080.py arturo-mail.socket arturo-mail@.service)
+        atualizar.sh atualizar-banco.sh atualizar-servico.sh iniciar-candidato.sh sonda.py envio.py arturo-mail.socket arturo-mail@.service)
       printf '%s\n' "${arquivos[@]}" entrega entrega/conferida | sort >"$p/lista"
       find "$p/$CASO" -mindepth 1 -printf '%P\n' | sort | cmp "$p/lista" -
       for arq in "${arquivos[@]}"; do cmp "arturo-web/$arq" "$p/$CASO/$arq"; done

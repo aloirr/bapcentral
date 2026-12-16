@@ -1,4 +1,4 @@
-"""Sem VM ou provedor. O validador de distribuição aceita somente os bytes da issue 66."""
+"""Sem VM ou provedor. O validador de distribuição aceita somente os bytes da issue 75."""
 import contextlib
 import hashlib
 import json
@@ -16,16 +16,49 @@ from unittest.mock import Mock, patch
 base = Path(__file__).resolve().parent
 entrega = runpy.run_path(str(base / "entrega.py"))
 alvo = entrega["ATUALIZACAO"]
-sonda = runpy.run_path(str(base / "sonda-080.py"))
+sonda = runpy.run_path(str(base / "sonda.py"))
 sondar = sonda["sondar"]
 envio = sonda["envio"]
+
+
+class Publicacao(unittest.TestCase):
+    def test_confianca_incompleta_impede_download_e_gravacao(self):
+        preparar = entrega["preparar"]
+        candidato = alvo._replace(origem="https://teste.invalid/", chave=b"teste", aprovacao="2026-01-01T00:00:00Z")
+        baixar = Mock(side_effect=AssertionError("download indevido"))
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch.dict(preparar.__globals__, baixar=baixar):
+            for campo, vazio in (("origem", ""), ("chave", b""), ("aprovacao", "")):
+                with self.subTest(campo=campo), self.assertRaisesRegex(ValueError, "publicação pendente"):
+                    preparar(candidato._replace(**{campo: vazio}))
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+            baixar.assert_not_called()
+
+
+@contextlib.contextmanager
+def pasta_de_envio():
+    """Simula o proprietário root apenas nos metadados dos arquivos de teste."""
+    conferir = sonda["credenciais"]
+    conta = "titular@example.invalid"
+    original = Path.lstat
+
+    def meta(caminho):
+        dados = list(original(caminho))
+        dados[4] = dados[5] = 0
+        return os.stat_result(dados)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        pasta = Path(tmp) / "isolada"
+        with patch.object(Path, "lstat", meta), patch.dict(
+                conferir.__globals__, CONF=pasta, TITULAR=hashlib.sha256(conta.encode()).hexdigest()):
+            yield pasta, conta, conferir
 
 
 class Sonda(unittest.TestCase):
     def ensaiar(self, modo, trocar=None):
         saude = sonda["acesso"]["SAUDE"].copy()
         if modo != "anterior":
-            saude.update(sha=alvo.sha, versao="0.8.0", migracao_head="004-access.sql")
+            saude.update(sha=alvo.sha, versao="0.10.0", migracao_head="004-access.sql")
         passos = [
             ("/v1/saude", 200, saude),
             ("/", 200, '<html data-arturo="service" data-registration="closed">'),
@@ -66,59 +99,71 @@ class Sonda(unittest.TestCase):
             with self.subTest(rota=troca[0]), self.assertRaises(SystemExit):
                 self.ensaiar("candidato", troca)
 
-    def test_credenciais_locais(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            pasta = Path(tmp)
-            conta = "titular@example.invalid"
-            chave = "re_" + secrets.token_hex(15)
-            conferir = sonda["credenciais"]
-            original = Path.lstat
+    def test_pre_voo_informa_apenas_o_item_sem_contatar_o_provedor(self):
+        with pasta_de_envio() as (pasta, conta, conferir), patch("http.client.HTTPSConnection") as cliente:
+            def recusa(codigo):
+                with self.assertRaises(SystemExit) as falha:
+                    conferir()
+                self.assertEqual(falha.exception.code, codigo)
 
-            def meta(caminho):
-                dados = list(original(caminho))
-                dados[4] = dados[5] = 0  # Simular root somente nos metadados.
-                return os.stat_result(dados)
-
-            with patch.object(Path, "lstat", meta), patch.dict(
-                conferir.__globals__, CONF=pasta, TITULAR=hashlib.sha256(conta.encode()).hexdigest()
+            recusa(20)
+            pasta.mkdir(mode=0o700)
+            for codigo, nome, conteudo in (
+                (21, "recipient", conta), (22, "sender", "envio@example.invalid"),
+                (23, "resend", "re_" + secrets.token_hex(20)),
             ):
-                for arquivo, valor in {"sender": "envio@example.invalid", "recipient": conta,
-                                       "resend": chave}.items():
-                    (pasta / arquivo).write_text(valor + "\n")
-                conferir()
-                # O selo fica só no servidor e depende da mesma configuração.
-                id_msg = hashlib.sha256(b"envio").hexdigest()
-                registro = envio["comprovante"](conferir(), 1800000000, id_msg)
-                with patch("time.time", return_value=1800000010):
-                    envio["registrar"](registro)
+                with self.subTest(item=nome):
+                    recusa(codigo)
+                    item = pasta / nome
+                    item.write_text("invalido")
+                    item.chmod(0o600)
+                    recusa(codigo)
+                    item.write_text(conteudo)
+                    item.chmod(0o640)
+                    recusa(codigo)
+                    item.chmod(0o600)
+            conferir()
+            pasta.chmod(0o750)
+            recusa(20)
+            cliente.assert_not_called()
+
+    def test_credenciais_locais(self):
+        with pasta_de_envio() as (pasta, conta, conferir):
+            pasta.mkdir(mode=0o700)
+            chave = "re_" + secrets.token_hex(15)
+            for arquivo, valor in {"sender": "envio@example.invalid", "recipient": conta,
+                                   "resend": chave}.items():
+                (pasta / arquivo).write_text(valor + "\n")
+            conferir()
+            # O selo fica só no servidor e depende da mesma configuração.
+            id_msg = hashlib.sha256(b"envio").hexdigest()
+            registro = envio["comprovante"](conferir(), 1800000000, id_msg)
+            with patch("time.time", return_value=1800000010):
+                envio["registrar"](registro)
+                envio["vigente"]()
+                self.assertEqual((pasta / "prova-0100").read_bytes(), registro)
+                with self.assertRaises(SystemExit):
+                    envio["permitir_prova"]()
+                (pasta / "resend").write_text("re_" + secrets.token_hex(15))
+                with self.assertRaises(SystemExit):
                     envio["vigente"]()
-                    self.assertEqual((pasta / "prova-080").read_bytes(), registro)
-                    with self.assertRaises(SystemExit):
-                        envio["permitir_prova"]()
-                    (pasta / "resend").write_text("re_" + secrets.token_hex(15))
-                    with self.assertRaises(SystemExit):
-                        envio["vigente"]()
-                    (pasta / "resend").write_text(chave)
-                for nome, valor in (("recipient", "outro@example.invalid"), ("sender", conta),
-                                    ("sender", "x\noutro"), ("resend", "curta")):
-                    caminho = pasta / nome
-                    anterior = caminho.read_bytes()
-                    caminho.write_text(valor)
-                    with self.assertRaises(SystemExit):
-                        conferir()
-                    caminho.write_bytes(anterior)
-                arquivo = pasta / "resend"
-                arquivo.chmod(0o640)
+                (pasta / "resend").write_text(chave)
+            for nome, valor in (("recipient", "outro@example.invalid"), ("sender", conta),
+                                ("sender", "x\noutro"), ("resend", "curta")):
+                caminho = pasta / nome
+                anterior = caminho.read_bytes()
+                caminho.write_text(valor)
                 with self.assertRaises(SystemExit):
                     conferir()
-                arquivo.chmod(0o600)
-                (pasta / "link").hardlink_to(arquivo)
-                with self.assertRaises(SystemExit):
-                    conferir()
-                arquivo.unlink()
-                arquivo.symlink_to(pasta / "link")
-                with self.assertRaises(SystemExit):
-                    conferir()
+                caminho.write_bytes(anterior)
+            arquivo = pasta / "resend"
+            (pasta / "link").hardlink_to(arquivo)
+            with self.assertRaises(SystemExit):
+                conferir()
+            arquivo.unlink()
+            arquivo.symlink_to(pasta / "link")
+            with self.assertRaises(SystemExit):
+                conferir()
 
 
 class ProvaEnvio(unittest.TestCase):
@@ -142,7 +187,8 @@ class ProvaEnvio(unittest.TestCase):
             dados[i] += "x"
             with self.assertRaises(SystemExit):
                 conferir(registro, dados, self.instante)
-        for invalido in (registro[:-1], registro + b"extra", registro.replace(b"1800", b"1801")):
+        for invalido in (registro[:-1], registro + b"extra", registro.replace(b"1800", b"1801"),
+                         registro.replace(b"arturo-0100", b"arturo-080")):
             with self.assertRaises(SystemExit):
                 conferir(invalido, self.dados, self.instante)
 
@@ -182,7 +228,7 @@ class ProvaEnvio(unittest.TestCase):
                     with patch("time.time", return_value=self.instante):
                         with self.assertRaises(SystemExit):
                             envio["registrar"](self.enviar(200, resposta))
-                        self.assertEqual((pasta / "prova-080").read_bytes(), primeiro)
+                        self.assertEqual((pasta / "prova-0100").read_bytes(), primeiro)
                 with patch("time.time", return_value=inicio + 86400):
                     with self.assertRaises(SystemExit):
                         envio["vigente"]()
@@ -200,14 +246,14 @@ class ProvaEnvio(unittest.TestCase):
                 self.enviar(status, corpo)
 
 
-@unittest.skipUnless(os.environ.get("ARTURO_ENTREGA_080"), "requer entrega publicada da issue 66")
-class Entrega080(unittest.TestCase):
+@unittest.skipUnless(os.environ.get("ARTURO_ENTREGA_DESTINO"), "requer entrega publicada da issue 75")
+class EntregaAtualizacao(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.raiz = Path(tmp.name)
         self.pasta = self.raiz / "entrega"
-        origem = Path(os.environ["ARTURO_ENTREGA_080"]).resolve(strict=True)
+        origem = Path(os.environ["ARTURO_ENTREGA_DESTINO"]).resolve(strict=True)
 
         def local(pasta, pacote):
             self.assertEqual(pacote, alvo)

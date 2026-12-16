@@ -425,14 +425,23 @@ bash teste-https.sh
 bash teste-fluxo.sh
 ```
 
-## T-0095 · Atualização do Arturo Web para a 0.8.0
+## T-0096 · Atualização direta do Arturo Web para a 0.10.0
 
-A operação fixa `arturo-atualizar` atende somente à transição da 0.7.0
-assinada da issue 57 para a [0.8.0 aprovada na issue 66](https://github.com/aloirr/Arturo/issues/66).
-A [revisão de distribuição](https://github.com/aloirr/Arturo/tree/bea80984aacf59587dca7b2fc4fc49bdb0a3aad65c27f59f4f2c0b2a6a84be04/docs/servidor/v0.8.0)
-é imutável. O executor e a VM verificam o manifesto Ed25519, o produto,
-as somas e a lista exata dos arquivos. A impressão SHA-256 da chave
-pública SPKI DER é `ffd0592b0d277194bf0695702080bf4d5e8cca333f88037c814f1a7a447d1497`.
+A operação fixa `arturo-atualizar` admite apenas a origem assinada na
+[issue 57](https://github.com/aloirr/Arturo/issues/57) e o destino da
+[issue 75](https://github.com/aloirr/Arturo/issues/75). A versão 0.10.0
+inclui o acesso por e-mail, a busca no Histórico e o reaproveitamento de
+pedidos. Aplica `004-access.sql` uma vez na cópia da 0.7.0. As versões
+intermediárias permanecem no histórico. Nenhuma delas precisa ser instalada.
+
+A [distribuição aprovada](https://github.com/aloirr/Arturo/tree/cd788f541c4295d8be8716f5ccb80fbdcb18d40f1665bbd8fb2d9a73d94e6143/docs/servidor/v0.10.0)
+contém os quatro arquivos do [produto](https://github.com/aloirr/Arturo/commit/688f896d2e83382adcd574a3e5ac164904e784b012a46e270a4c8c8c3544f675).
+O SHA-256 do pacote é
+`7399f84ae87f238d70f24bcd3c9cf7c35329321189ac21f15cf9e37af6465fcc`.
+A impressão SHA-256 da chave pública Ed25519 em SPKI DER é
+`0461d5c29dda77e2ed2349b376b0337682358cfab36698e3815830fa9c76cc81`.
+O executor e a VM verificam o manifesto Ed25519, o produto, as somas e o
+inventário completo.
 O instalador inicial e a homologação mantêm seus próprios contratos.
 
 ### Antes da janela
@@ -460,6 +469,22 @@ como root verifica formato e titular. O systemd entrega as três credenciais
 à unidade de prova e à unidade por conexão, que testa a legibilidade de
 cada arquivo antes de executar o programa assinado.
 
+Se a conferência local falhar, a operação encerra antes de chamar o
+provedor ou parar o painel. O log identifica apenas a etapa.
+
+| Etapa | O que conferir na configuração privada |
+|---|---|
+| `pasta-envio` | Presença, proprietário e permissões do diretório do emissor. |
+| `destino-envio` | Arquivo do destinatário e correspondência com o titular. |
+| `remetente-envio` | Arquivo do remetente, formato e diferença em relação ao destino. |
+| `chave-envio` | Arquivo da chave exclusiva do Arturo, permissões e formato. |
+| `credenciais` | A sonda falhou sem identificar um dos quatro itens. |
+
+Durante `arturo-provar-envio`, uma falha em `envio` pode ocorrer após o
+aceite pelo provedor. Reconciliar o resultado antes de qualquer nova
+tentativa. Na atualização, essa etapa apenas prepara e verifica o serviço
+local. Nunca publicar o conteúdo dos arquivos ou a resposta do provedor.
+
 ### Conferência em cinco passos
 
 1. Conferir a identidade, a main aprovada, os Guardiões e os resultados de
@@ -471,7 +496,7 @@ cada arquivo antes de executar o programa assinado.
 2. Com a autorização de envio, selecionar `arturo-provar-envio` e somente
    SSH. Esta operação envia uma mensagem fixa de teste sem senha, código,
    link ou ativação. Mantém a 0.7.0 em funcionamento. O aceite do provedor
-   gera um recibo local autenticado em `/etc/arturo-mail/prova-080`, válido
+   gera um recibo local autenticado em `/etc/arturo-mail/prova-0100`, válido
    por 24 horas para o mesmo titular, remetente e chave. Não comprova leitura.
    Aguardar a confirmação do titular. Somente com ela e com a autorização
    de implantação, selecionar `arturo-atualizar` com SSH e
@@ -487,7 +512,7 @@ cada arquivo antes de executar o programa assinado.
    HTTP 202, `firstAccess=true`, ausência de cookie e área privada protegida.
 4. Acompanhar a troca para a porta 3411 e a verificação de HTTPS, cadastro
    fechado e identidade dos serviços vizinhos. O fluxo preserva o diretório
-   `anterior-070`, o recibo original e o novo `recibo-080`. Seguir o ID até o resultado
+   `anterior-070`, o recibo original e o novo `recibo-0100`. Seguir o ID até o resultado
    final e a comprovação do fechamento. Conferir externamente a página,
    `/v1/saude`, a versão, o SHA e a preservação de `/baixar`.
 5. O titular conclui o primeiro acesso no navegador e confirma o código
@@ -501,18 +526,18 @@ Conservar uma cópia interrompida, fechada, para revisão. Após o início da
 reabertura, suspender novas gravações e preservar ambas as versões e bancos.
 Um resultado incerto, dados residuais ou uma falha de recuo exigem inspeção
 e autorização antes de outra operação. Nunca descartar dados automaticamente
-nem iniciar a 0.7.0 com o esquema da 0.8.0.
+nem iniciar a 0.7.0 com o esquema da 0.10.0.
 
 ### Ensaios locais da atualização
 
 Além dos testes do instalador anterior, executar os comandos abaixo em
 `.github/lightsail/arturo-web`. Para o ensaio completo, apontar
-`ARTURO_ENTREGA` e `ARTURO_ENTREGA_080` para os respectivos conjuntos de
-quatro arquivos assinados da 0.7.0 e 0.8.0 e usar PostgreSQL 16.16 local.
+`ARTURO_ENTREGA` e `ARTURO_ENTREGA_DESTINO` para os respectivos conjuntos de
+quatro arquivos assinados da 0.7.0 e 0.10.0 e usar PostgreSQL 16.16 local.
 A suíte cria um cluster descartável e não usa AWS ou provedor de e-mail.
 
 ```bash
-python3 -I teste-080.py
+python3 -I teste-atualizacao.py
 bash teste-atualizar.sh
 bash teste-atualizar-banco.sh
 bash ../teste.sh

@@ -30,9 +30,18 @@ if (($#)); then
     }
     python3() {
         [[ $1 == -I && $# == 3 ]]
+        if [[ $2 == sonda.py && $3 == credenciais && $caso == *-envio ]]; then
+            passo credenciais
+            case $caso in
+                pasta-envio) return 20 ;;
+                destino-envio) return 21 ;;
+                remetente-envio) return 22 ;;
+                chave-envio) return 23 ;;
+            esac
+        fi
         case $2 in
-            entrega.py|sonda-080.py) passo "$3" ;;
-            envio-080.py)
+            entrega.py|sonda.py) passo "$3" ;;
+            envio.py)
                 [[ $3 == conferir ]]
                 if [[ -f segundo ]]; then passo recibo3
                 elif [[ -f primeiro ]]; then touch segundo; passo recibo2
@@ -77,25 +86,29 @@ if (($#)); then
     # shellcheck disable=SC2329
     limpar_novas() { passo limpar; }
     if [[ $caso == recuo ]]; then provar_copia() { return 1; }; fi
-    if [[ $caso == enviar || $caso == mensagem ]]; then atualizar provar-envio; else atualizar atualizar; fi
+    case $caso in
+        enviar|mensagem|*-envio) atualizar provar-envio ;;
+        *) atualizar atualizar ;;
+    esac
     exit 0
 fi
 
 p=$(mktemp -d)
 trap 'rm -rf -- "$p"' EXIT
 cd "$p"
-antes=(conferir-070 extrair-080 recursos servicos ausente origem credenciais recibo1 espaco preparo emissor recibo2)
+antes=(conferir-070 extrair-atualizacao recursos servicos ausente origem credenciais recibo1 espaco preparo emissor recibo2)
 durante=(parar copiar migrar dados provar trocar socket unidade recibo3)
 depois=(abrir local https habilitar)
 ordem=("${antes[@]}" "${durante[@]}" "${depois[@]}")
 printf '%s\n' "${ordem[@]}" >esperado
-for caso in "${ordem[@]}" sinal recuo vizinhos falha_parar enviar mensagem sucesso; do
+itens=(pasta-envio destino-envio remetente-envio chave-envio)
+for caso in "${ordem[@]}" "${itens[@]}" sinal recuo vizinhos falha_parar enviar mensagem sucesso; do
     mkdir "$caso"
     rc=0
     bash "$DIR/teste-atualizar.sh" "$caso" "$p/$caso" >"$caso/log" 2>&1 || rc=$?
     if [[ $caso == enviar ]]; then
         test "$rc" = 0
-        printf '%s\n' conferir-070 extrair-080 recursos servicos ausente origem credenciais mensagem |
+        printf '%s\n' conferir-070 extrair-atualizacao recursos servicos ausente origem credenciais mensagem |
             cmp - enviar/passos
         test "$(wc -l <enviar/log)" = 3
         continue
@@ -107,7 +120,11 @@ for caso in "${ordem[@]}" sinal recuo vizinhos falha_parar enviar mensagem suces
         continue
     fi
     test "$rc" = 1
-    grep -q '^Arturo 0.8.0: falha em ' "$caso/log"
+    grep -Fq 'Arturo 0.10.0: falha em ' "$caso/log"
+    if [[ $caso == *-envio ]]; then
+        grep -Fxq "Arturo 0.10.0: falha em $caso." "$caso/log"
+        ! grep -Exq 'mensagem|parar|copiar|migrar|abrir|recibo1' "$caso/passos" || exit 1
+    fi
     if [[ $caso == recuo ]]; then
         grep -q 'recuo incerto' "$caso/log"
         ! grep -qx restaurar "$caso/passos" || exit 1
@@ -148,14 +165,15 @@ chmod 0700 fachada/id fachada/sudo
 export PATH="$HOME:$PATH"
 [[ $(command -v sudo) == "$HOME/sudo" ]]
 printf 'cat log\necho nao-publicar\n' >atualizar.sh
-for caso in sucesso truncado duplicado misto desconhecido destinatario credenciais https sinal enviar invertido; do
+for caso in sucesso truncado duplicado misto desconhecido destinatario credenciais https sinal enviar invertido "${itens[@]}"; do
     modo=atualizar
     membros=(atualizar.sh log entrega)
     case "$caso" in
         sucesso) cp sucesso/log log ;;
         enviar) modo=provar-envio; cp enviar/log log ;;
+        *-envio) modo=provar-envio; cp "$caso/log" log; echo 'Arturo 0.10.0: falha em chave-envio.nao-publicar.' >>log ;;
         invertido) modo=provar-envio; cp sucesso/log log ;;
-        desconhecido) cp sucesso/log log; echo 'Arturo 0.8.0: falha em nao-publicar.' >>log ;;
+        desconhecido) cp sucesso/log log; echo 'Arturo 0.10.0: falha em nao-publicar.' >>log ;;
         truncado) head -5 sucesso/log >log ;;
         duplicado) cat sucesso/log sucesso/log >log ;;
         misto) cat sucesso/log sinal/log >log ;;
@@ -168,12 +186,43 @@ for caso in sucesso truncado duplicado misto desconhecido destinatario credencia
     if [[ $caso == sucesso || $caso == enviar ]]; then test "$rc" = 0; cmp log retorno
     else
         test "$rc" != 0
-        case "$caso" in credenciais|https|sinal) grep -q 'falha em' retorno;; esac
+        case "$caso" in
+            credenciais|https|sinal) grep -q 'falha em' retorno ;;
+            *-envio) cmp "$caso/log" retorno ;;
+        esac
     fi
 done
 echo 'OK receptor fechado, saída privada, falhas, marcos faltantes, mistos e repetidos'
 
 biblioteca=$DIR
+# Resíduos da atualização anterior impedem o avanço, sem limpeza ou parada.
+(
+    cd "$biblioteca"
+    # shellcheck source=atualizar-servico.sh
+    source ./atualizar-servico.sh
+    web_base=$p/residuos web_unit=$p/unidades web_conf=$p/configuracao
+    preparar_host() { :; }
+    inicializar_atualizacao
+    ocupado=''
+    ausente() { [[ $1 != "$ocupado" ]]; }
+    ss() { :; }
+    systemctl() {
+        case $1 in
+            show) if [[ $5 == "$ocupado" ]]; then echo loaded; else echo not-found; fi ;;
+            list-units) return 0 ;;
+            *) exit 92 ;;
+        esac
+    }
+    sem_ocupantes
+    for ocupado in "$web_base/nova-080" "$web_conf/recibo-080" "$web_base/iniciar-080.sh" \
+        arturo-web-{prova,esquema}-080.service arturo-mail-{rede,prova}-080.service; do
+        if sem_ocupantes; then exit 1; fi
+    done
+    ocupado=$mail_conf/prova-080
+    sem_ocupantes
+)
+echo 'OK restos da 0.8.0 bloqueiam o avanço e o recibo antigo permanece isolado'
+
 # Executar as funções reais de troca em caminhos descartáveis. Um objeto
 # alheio não pode ser removido, mesmo que ocupe o nome que nós criamos.
 (
@@ -183,7 +232,7 @@ biblioteca=$DIR
     cd "$p"
     web_base=$p/app web_unit=$p/unidades web_conf=$p/conf
     preparar_host() { :; }
-    inicializar_080
+    inicializar_atualizacao
     mkdir -p "$web_base/versao" "$nova" "$web_unit" "$recibo"
     touch "$web_base/versao/antiga" "$nova/nova"
     velha=$(identidade "$web_base/versao")
