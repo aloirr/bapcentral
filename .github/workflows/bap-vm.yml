@@ -5,7 +5,7 @@ on:
       operacao:
         description: Operação fixa na VM dedicada do BAP
         type: choice
-        options: [diagnostico, preparar, configurar, copiar, ativar, visitas, recuar, encerrar, validar-copias, atualizar-bap, arturo-hml, arturo-implantar, cuboprime-preparar, cuboprime-importar, cuboprime-implantar]
+        options: [diagnostico, preparar, configurar, copiar, ativar, visitas, recuar, encerrar, validar-copias, atualizar-bap, arturo-hml, arturo-implantar, arturo-provar-envio, arturo-atualizar, cuboprime-preparar, cuboprime-importar, cuboprime-implantar]
         default: diagnostico
       pacote:
         description: Envelope age em Base64 para configurar ou confirmar o corte em copiar, ativar e visitas.
@@ -17,6 +17,10 @@ on:
         required: false
       ssh:
         description: "Testar SSH com abertura temporária de 22/TCP para o IP do executor"
+        type: boolean
+        default: false
+      recebimento_arturo:
+        description: "Só em arturo-atualizar. O titular confirmou o recebimento do teste enviado há menos de 24 h."
         type: boolean
         default: false
       somente_https_arturo:
@@ -41,6 +45,7 @@ jobs:
     secrets:
       arturo: ${{ !inputs.reler_systemd_arturo && !inputs.somente_https_arturo && inputs.operacao == 'arturo-hml' && secrets.ARTURO_HML_BBAD725 || '' }}
     with:
+      recebimento_arturo: ${{ inputs.recebimento_arturo }}
       reler_systemd_arturo: ${{ inputs.reler_systemd_arturo }}
       ssh: ${{ inputs.ssh }}
       operacao: ${{ inputs.operacao }}

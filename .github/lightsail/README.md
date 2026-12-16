@@ -424,3 +424,96 @@ bash teste-proxy.sh
 bash teste-https.sh
 bash teste-fluxo.sh
 ```
+
+## T-0095 · Atualização do Arturo Web para a 0.8.0
+
+A operação fixa `arturo-atualizar` atende somente à transição da 0.7.0
+assinada da issue 57 para a [0.8.0 aprovada na issue 66](https://github.com/aloirr/Arturo/issues/66).
+A [revisão de distribuição](https://github.com/aloirr/Arturo/tree/bea80984aacf59587dca7b2fc4fc49bdb0a3aad65c27f59f4f2c0b2a6a84be04/docs/servidor/v0.8.0)
+é imutável. O executor e a VM verificam o manifesto Ed25519, o produto,
+as somas e a lista exata dos arquivos. A impressão SHA-256 da chave
+pública SPKI DER é `ffd0592b0d277194bf0695702080bf4d5e8cca333f88037c814f1a7a447d1497`.
+O instalador inicial e a homologação mantêm seus próprios contratos.
+
+### Antes da janela
+
+O merge de governança exige a aprovação do titular no SHA do BAP.
+A execução na VM precisa de autorização específica para a breve parada
+do Arturo Web, a migração da cópia de seu banco e o emissor dedicado.
+A janela deve autorizar uma releitura global do systemd para incluir as
+unidades de envio e outra somente se for preciso desfazer a inclusão
+durante o recuo. A prova de e-mail não faz releitura. O fluxo mantém
+o Caddy, o DNS, o redirecionamento de `/baixar`, o processo do PostgreSQL
+e as unidades pessoais e do BAP em funcionamento, sem reinício.
+
+O responsável pelo envio deve confirmar o remetente e a permissão de envio
+exclusiva do Arturo. A prova de entrega precisa de autorização própria
+antes da janela. Os arquivos locais `recipient`, `sender` e `resend`
+devem estar em `/etc/arturo-mail`, com proprietário e grupo root, modos
+0700 no diretório e 0600 nos arquivos. O primeiro recebe o endereço inicial
+definido pelo titular, o segundo recebe o remetente verificado e o terceiro
+recebe a chave de envio restrita. Nunca os fornecer pelo GitHub, chat, logs
+ou parâmetros da execução. A origem da conta é a mesma da instalação
+anterior. O migrador recebe apenas o destinatário e a própria conexão.
+A aplicação mantém a saída de rede limitada à máquina local. O pré-voo
+como root verifica formato e titular. O systemd entrega as três credenciais
+à unidade de prova e à unidade por conexão, que testa a legibilidade de
+cada arquivo antes de executar o programa assinado.
+
+### Conferência em cinco passos
+
+1. Conferir a identidade, a main aprovada, os Guardiões e os resultados de
+   `bap-vm.yml`. Concorrência, execução incerta ou fechamento do SSH sem
+   prova impedem novo disparo. Em cada execução manter os dois campos de
+   texto vazios e desligadas as opções da manutenção HTTPS. A abertura
+   temporária aceita só o IP do executor. Conferir o fechamento no mesmo
+   ID inclusive em caso de falha.
+2. Com a autorização de envio, selecionar `arturo-provar-envio` e somente
+   SSH. Esta operação envia uma mensagem fixa de teste sem senha, código,
+   link ou ativação. Mantém a 0.7.0 em funcionamento. O aceite do provedor
+   gera um recibo local autenticado em `/etc/arturo-mail/prova-080`, válido
+   por 24 horas para o mesmo titular, remetente e chave. Não comprova leitura.
+   Aguardar a confirmação do titular. Somente com ela e com a autorização
+   de implantação, selecionar `arturo-atualizar` com SSH e
+   `recebimento_arturo`. A atualização confere o recibo antes da parada
+   e da abertura, o espaço para a cópia e o WAL, DNS e TLS sem autenticação
+   e a recusa de uma mensagem inválida no socket. Nenhum e-mail é enviado
+   pela atualização.
+3. Acompanhar no fluxo a parada e a desabilitação temporária apenas do
+   Arturo Web. O fluxo congela conexões, clona o banco pelo PostgreSQL,
+   mantém o original fechado em `arturo_web_anterior_070` e migra somente
+   a cópia. Confere a identidade, o conteúdo das sete tabelas, a revogação
+   das sessões e o primeiro acesso em 127.0.0.1 na porta 3412. A sonda exige
+   HTTP 202, `firstAccess=true`, ausência de cookie e área privada protegida.
+4. Acompanhar a troca para a porta 3411 e a verificação de HTTPS, cadastro
+   fechado e identidade dos serviços vizinhos. O fluxo preserva o diretório
+   `anterior-070`, o recibo original e o novo `recibo-080`. Seguir o ID até o resultado
+   final e a comprovação do fechamento. Conferir externamente a página,
+   `/v1/saude`, a versão, o SHA e a preservação de `/baixar`.
+5. O titular conclui o primeiro acesso no navegador e confirma o código
+   recebido pelo próprio e-mail. Não gerar um código em nome dele durante
+   o aceite. Registrar a confirmação sem senha, código ou cookie.
+
+Se houver falha antes da reabertura, parar as unidades transitórias,
+retirar apenas os arquivos criados na operação e restabelecer o banco
+original pelo OID. Revogar sessões recuperadas e conferir a 0.7.0.
+Conservar uma cópia interrompida, fechada, para revisão. Após o início da
+reabertura, suspender novas gravações e preservar ambas as versões e bancos.
+Um resultado incerto, dados residuais ou uma falha de recuo exigem inspeção
+e autorização antes de outra operação. Nunca descartar dados automaticamente
+nem iniciar a 0.7.0 com o esquema da 0.8.0.
+
+### Ensaios locais da atualização
+
+Além dos testes do instalador anterior, executar os comandos abaixo em
+`.github/lightsail/arturo-web`. Para o ensaio completo, apontar
+`ARTURO_ENTREGA` e `ARTURO_ENTREGA_080` para os respectivos conjuntos de
+quatro arquivos assinados da 0.7.0 e 0.8.0 e usar PostgreSQL 16.16 local.
+A suíte cria um cluster descartável e não usa AWS ou provedor de e-mail.
+
+```bash
+python3 -I teste-080.py
+bash teste-atualizar.sh
+bash teste-atualizar-banco.sh
+bash ../teste.sh
+```

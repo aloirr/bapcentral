@@ -52,8 +52,10 @@ class Origem(http.client.HTTPConnection):
 
 def consultar(modo, caminho, esperado, dados=None, cookie=None):
     cabecalhos = {"Host": HOST, "Connection": "close", "Cache-Control": "no-store"}
-    if modo == "local":
-        conexao = http.client.HTTPConnection("127.0.0.1", 3411, timeout=5)
+    if modo in ("local", "candidato"):
+        porta = 3412 if modo == "candidato" else 3411
+        conexao = http.client.HTTPConnection("127.0.0.1", porta, timeout=5)
+        cabecalhos["X-Forwarded-Host"] = HOST
         cabecalhos["X-Forwarded-Proto"] = "https"
     else:
         exigir(modo == "https", "modo")

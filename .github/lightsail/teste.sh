@@ -80,6 +80,17 @@ case "$CASO" in cubo_ok|cubo_falha|cubo_preparo|cubo_importacao)
   mkdir "$p/$CASO" && tar -xf - -C "$p/$CASO" || exit 8
   test "$CASO" != cubo_falha || exit 9;;
 esac
+case "$CASO" in nova_*|prova_*)
+  case "$CASO" in nova_*) modo=atualizar;; *) modo=provar-envio;; esac
+  test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
+  case "$*" in
+    *migrar.sh*|*homologar.mjs*|*"$sentinela"*) exit 5;;
+    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*atualizar.sh*" -- $modo") :;;
+    *) exit 6;;
+  esac
+  mkdir "$p/$CASO" && tar -xf - -C "$p/$CASO" || exit 8
+  case "$CASO" in nova_ok|prova_ok) :;; *) exit 9;; esac;;
+esac
 case "$CASO" in https_*)
   case "$CASO" in https_reler_*) modo=https-reler;; *) modo=https;; esac
   test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
@@ -146,6 +157,12 @@ case "${2:-}" in
     mkdir postgresql && touch postgresql/conferida || exit 3
     case "$CASO" in web_ok|web_falha|https_ok|https_falha|https_reler_ok|https_reler_falha|https_prazo) :;; *) exit 4;; esac;;
   */arturo-web/entrega.py)
+    if test "$3" = preparar-080; then
+      test "$1" = -I && test "$#" = 3 || exit 1
+      test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}" || exit 2
+      mkdir entrega && touch entrega/conferida || exit 3
+      case "$CASO" in nova_ok|nova_falha|nova_prazo|prova_ok|prova_falha) exit 0;; *) exit 4;; esac
+    fi
     test "$1" = -I && test "$3" = preparar || exit 1
     test -z "${ARTURO_WEB_DESTINATARIO:-}" || exit 2
     case "$CASO" in web_ok|web_falha|web_pg|web_prazo) mkdir entrega && touch entrega/conferida;; *) exit 3;; esac;;
@@ -167,15 +184,25 @@ web+=(https_sem_ssh https_envelope https_destinatario https_livre https_direto h
       https_hml https_visitas https_valor https_vazio https_pg https_prazo https_ok https_falha
       https_reler_sem_ssh https_reler_envelope https_reler_destinatario https_reler_web https_reler_cubo
       https_reler_hml https_reler_diagnostico https_reler_valor https_reler_vazio https_reler_ok https_reler_falha)
+web+=(nova_sem_aceite nova_aceite_livre prova_sem_ssh prova_destinatario prova_aceite prova_ok prova_falha)
+web+=(nova_sem_ssh nova_envelope nova_destinatario nova_https nova_reler nova_livre nova_assinatura nova_prazo nova_ok nova_falha)
 sentinela=$(node arturo-web/acesso.mjs gerar | node arturo-web/acesso.mjs publico)
+confirmar_fechamento() {
+  test "$(grep -c '^ssh$' "$p/chamadas")" = 1
+  grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
+  bash conferir.sh fechar >>"$p/log"
+  test "$(grep -c 'restrito ao console' "$p/log")" = 2
+}
 for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}" "${atualizar[@]}" "${cubo[@]}"; do
   export CASO
   export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
-  export TESTAR_SSH=true OPERACAO=diagnostico PACOTE_AGE='' ARTURO_HML='' GH_TOKEN=''
+  export RECEBIMENTO_ARTURO=false TESTAR_SSH=true OPERACAO=diagnostico PACOTE_AGE='' ARTURO_HML='' GH_TOKEN=''
   export ARTURO_WEB_DESTINATARIO='' SOMENTE_HTTPS_ARTURO=false RELER_SYSTEMD_ARTURO=false
   if [[ $CASO == https_reler_* ]]; then RELER_SYSTEMD_ARTURO=true; fi
   if [[ $CASO == https_* ]]; then OPERACAO='arturo-implantar'; SOMENTE_HTTPS_ARTURO=true; fi
   if [[ $CASO == arturo_* ]]; then OPERACAO='arturo-hml'; fi
+  if [[ $CASO == nova_* ]]; then OPERACAO='arturo-atualizar'; RECEBIMENTO_ARTURO=true; fi
+  if [[ $CASO == prova_* ]]; then OPERACAO='arturo-provar-envio'; fi
   if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_DESTINATARIO=$sentinela; fi
   if [[ $CASO == atualizar_* ]]; then OPERACAO='atualizar-bap'; fi
   case $CASO in
@@ -188,9 +215,15 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
     cubo_destinatario) OPERACAO=cuboprime-implantar; ARTURO_WEB_DESTINATARIO=$sentinela;;
     cubo_https) OPERACAO=cuboprime-implantar; SOMENTE_HTTPS_ARTURO=true;;
     cubo_*) OPERACAO=cuboprime-implantar;;
-    https_sem_ssh|https_reler_sem_ssh) TESTAR_SSH=false;;
-    https_envelope|https_reler_envelope) PACOTE_AGE=indevido;;
-    https_destinatario|https_reler_destinatario) ARTURO_WEB_DESTINATARIO=$sentinela;;
+    nova_sem_aceite) RECEBIMENTO_ARTURO=false;;
+    nova_aceite_livre) RECEBIMENTO_ARTURO='true;true';;
+    prova_aceite) RECEBIMENTO_ARTURO=true;;
+    nova_https) SOMENTE_HTTPS_ARTURO=true;;
+    nova_reler) RELER_SYSTEMD_ARTURO=true;;
+    nova_livre) OPERACAO='arturo-atualizar; true';;
+    prova_sem_ssh|nova_sem_ssh|https_sem_ssh|https_reler_sem_ssh) TESTAR_SSH=false;;
+    nova_envelope|https_envelope|https_reler_envelope) PACOTE_AGE=indevido;;
+    prova_destinatario|nova_destinatario|https_destinatario|https_reler_destinatario) ARTURO_WEB_DESTINATARIO=$sentinela;;
     https_reler_web) SOMENTE_HTTPS_ARTURO=false; ARTURO_WEB_DESTINATARIO=$sentinela;;
     https_reler_cubo) SOMENTE_HTTPS_ARTURO=false; OPERACAO=cuboprime-implantar;;
     https_reler_hml) SOMENTE_HTTPS_ARTURO=false; OPERACAO='arturo-hml';;
@@ -231,7 +264,7 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   script=conferir.sh
   case $CASO in
     instalar|outra|conta) script=ativar.sh;;
-    web_prazo|https_prazo)
+    nova_prazo|web_prazo|https_prazo)
       # Avançar o relógio da cópia local, entre os downloads ou antes de abrir a porta.
       mkdir "$p/$CASO"
       ln -s "$PWD/arturo-web" "$p/$CASO/arturo-web"
@@ -269,15 +302,20 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
       find "$p/manutencao" -mindepth 1 -printf '%P\n' | sort | cmp "$p/lista" -
       for arq in "${arquivos[@]}"; do cmp "arturo-web/$arq" "$p/manutencao/$arq"; done
       mv "$p/manutencao" "$p/$CASO"
-      test "$(grep -c '^ssh$' "$p/chamadas")" = 1
-      grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
-      bash conferir.sh fechar >>"$p/log"
-      test "$(grep -c 'restrito ao console' "$p/log")" = 2;;
-    https_prazo)
+      confirmar_fechamento;;
+    nova_ok|nova_falha|prova_ok|prova_falha)
+      if [[ $CASO == *_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
+      arquivos=(banco.sh proxy.sh servico.sh instalar.sh iniciar.sh entrega.py conferir-login.py
+        atualizar.sh atualizar-banco.sh atualizar-servico.sh iniciar-080.sh sonda-080.py envio-080.py arturo-mail.socket arturo-mail@.service)
+      printf '%s\n' "${arquivos[@]}" entrega entrega/conferida | sort >"$p/lista"
+      find "$p/$CASO" -mindepth 1 -printf '%P\n' | sort | cmp "$p/lista" -
+      for arq in "${arquivos[@]}"; do cmp "arturo-web/$arq" "$p/$CASO/$arq"; done
+      confirmar_fechamento;;
+    nova_prazo|https_prazo)
       test "$rc" != 0
       grep -Fq 'janela insuficiente' "$p/log"
       if grep -Eq 'open-instance|close-instance|^ssh' "$p/chamadas"; then exit 1; fi;;
-    https_*) test "$rc" != 0; test ! -s "$p/chamadas";;
+    prova_*|nova_*|https_*) test "$rc" != 0; test ! -s "$p/chamadas";;
     web_ok|web_falha)
       if [[ $CASO == web_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       cmp arturo-web/instalar.sh "$p/recebido/instalar.sh"
@@ -294,11 +332,11 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
     cubo_ok|cubo_falha|cubo_importacao|cubo_preparo)
       if [[ $CASO == cubo_falha ]]; then test "$rc" != 0; else test "$rc" = 0; fi
       if [[ $CASO == cubo_preparo ]]; then
-        test "$(ls -A "$p/$CASO" | wc -l)" = 2
+        test "$(find "$p/$CASO" -mindepth 1 -maxdepth 1 -printf . | wc -c)" = 2
         cmp "$CUBO_NODE" "$p/$CASO/node.tar.xz"
         cmp cuboprime-preparar.sh "$p/$CASO/cuboprime-preparar.sh"
       else
-        test "$(ls -A "$p/$CASO" | wc -l)" = 4
+        test "$(find "$p/$CASO" -mindepth 1 -maxdepth 1 -printf . | wc -c)" = 4
         arquivos=(cuboprime-instalar.sh cuboprime.service)
         if [[ $CASO == cubo_importacao ]]; then arquivos=(cuboprime-importar.sh cuboprime-salas.mjs); fi
         for arquivo in cuboprime.sh "${arquivos[@]}"; do cmp "$arquivo" "$p/$CASO/$arquivo"; done

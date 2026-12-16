@@ -55,7 +55,7 @@ operacao=${OPERACAO:-diagnostico}
 [[ $operacao == arturo-implantar || -z $destinatario ]]
 case "$operacao" in
   diagnostico) ;;
-  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|atualizar-bap|arturo-hml|arturo-implantar|cuboprime-preparar|cuboprime-importar|cuboprime-implantar) [[ $TESTAR_SSH == true ]] ;;
+  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|atualizar-bap|arturo-hml|arturo-implantar|arturo-provar-envio|arturo-atualizar|cuboprime-preparar|cuboprime-importar|cuboprime-implantar) [[ $TESTAR_SSH == true ]] ;;
   *) exit 1 ;;
 esac
 if [[ $operacao =~ ^(configurar|copiar|ativar|visitas)$ ]]; then
@@ -63,6 +63,17 @@ if [[ $operacao =~ ^(configurar|copiar|ativar|visitas)$ ]]; then
 else
   [[ -z ${PACOTE_AGE:-} ]]
 fi
+# Aceite do provedor e confirmação do titular são independentes.
+case ${RECEBIMENTO_ARTURO-false} in
+  true) [[ $operacao == arturo-atualizar ]] ;;
+  false) [[ $operacao != arturo-atualizar ]] ;;
+  *) exit 1 ;;
+esac
+modo_atualizacao=''
+case "$operacao" in
+  arturo-atualizar) modo_atualizacao=atualizar ;;
+  arturo-provar-envio) modo_atualizacao=provar-envio ;;
+esac
 # Exige a opção explícita do titular e a operação do Arturo. Nunca interpretar
 # um destinatário ausente ou um diagnóstico como pedido de manutenção.
 case ${SOMENTE_HTTPS_ARTURO-false} in
@@ -85,7 +96,7 @@ limpar() {
   local rc=$?
   if [[ $operacao == cuboprime-* ]]; then rm -f -- "$pasta"/{cuboprime-vm.tar.gz,node.tar.xz} || rc=1; fi
   rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,arturo.tar.gz,destinatario} || rc=1
-  if [[ $operacao == arturo-implantar ]]; then rm -rf -- "$pasta/entrega" || rc=1; fi
+  if [[ $operacao == arturo-implantar || -n $modo_atualizacao ]]; then rm -rf -- "$pasta/entrega" || rc=1; fi
   if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
     rm -rf -- "$pasta/postgresql" || rc=1
   fi
@@ -98,7 +109,7 @@ if [[ $operacao == arturo-hml ]]; then
   node "$(dirname "$0")/arturo.mjs" receber "$pasta/arturo.tar.gz"
 fi
 unset ARTURO_HML GH_TOKEN
-if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
+if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao || -n $modo_atualizacao ]]; then
   web=$(realpath "$(dirname "$0")/arturo-web")
   # Os downloads juntos compartilham os 90 s da entrega original. Reservar
   # o restante do job para o transporte, o recuo e os dois fechamentos.
@@ -113,12 +124,16 @@ if [[ $operacao == arturo-implantar ]]; then
   printf '%s' "$destinatario" >"$pasta/destinatario"
   node "$web/acesso.mjs" validar <"$pasta/destinatario"
   prazo_arturo entrega.py preparar
+elif [[ -n $modo_atualizacao ]]; then
+  prazo_arturo entrega.py preparar-080
 fi
 unset destinatario ARTURO_WEB_CHAVE ARTURO_WEB_ISSUE
 # Os pacotes fixos de banco são conferidos antes de solicitar qualquer acesso SSH.
 if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
   prazo_arturo postgresql.py obter
-  # Os dois modos usam o mesmo receptor da revisão aprovada.
+fi
+if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao || -n $modo_atualizacao ]]; then
+  # Os quatro modos usam o mesmo receptor da revisão aprovada.
   destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$web/receber.sh")
 fi
 if [[ $operacao == cuboprime-* ]]; then
@@ -161,7 +176,7 @@ echo "Certificado SSH temporário e chaves de host conferidos."
 origem=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com)
 um_ip "$origem"
 test "$(estado)" = "$base"
-if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
+if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao || -n $modo_atualizacao ]]; then
   ((SECONDS < 105)) || { echo 'Arturo: janela insuficiente para abrir e fechar o SSH.' >&2; exit 1; }
 fi
 printf '%s\n' "$origem" >"$pasta/origem"
@@ -198,6 +213,14 @@ if [[ $operacao == arturo-https-manutencao ]]; then
   tar -cf - -C "$web" banco.sh proxy.sh virtualhost.caddy servico.sh instalar.sh preparar-https.sh \
       postgresql.py -C "$pasta" postgresql |
       conectar 570 "$destino -- $modo_https"
+  exit 0
+fi
+if [[ -n $modo_atualizacao ]]; then
+  # Apenas os quatro arquivos assinados, as âncoras públicas e o código desta revisão.
+  tar -cf - -C "$web" banco.sh proxy.sh servico.sh instalar.sh iniciar.sh entrega.py conferir-login.py \
+      atualizar.sh atualizar-banco.sh atualizar-servico.sh iniciar-080.sh sonda-080.py envio-080.py \
+      arturo-mail.socket arturo-mail@.service -C "$pasta" entrega |
+      conectar 570 "$destino -- $modo_atualizacao"
   exit 0
 fi
 if [[ $operacao == arturo-implantar ]]; then
