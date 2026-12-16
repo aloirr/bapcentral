@@ -125,7 +125,7 @@ if [[ $operacao == arturo-implantar ]]; then
   node "$web/acesso.mjs" validar <"$pasta/destinatario"
   prazo_arturo entrega.py preparar
 elif [[ -n $modo_atualizacao ]]; then
-  prazo_arturo entrega.py preparar-080
+  prazo_arturo entrega.py preparar-atualizacao
 fi
 unset destinatario ARTURO_WEB_CHAVE ARTURO_WEB_ISSUE
 # Os pacotes fixos de banco são conferidos antes de solicitar qualquer acesso SSH.
@@ -218,7 +218,7 @@ fi
 if [[ -n $modo_atualizacao ]]; then
   # Apenas os quatro arquivos assinados, as âncoras públicas e o código desta revisão.
   tar -cf - -C "$web" banco.sh proxy.sh servico.sh instalar.sh iniciar.sh entrega.py conferir-login.py \
-      atualizar.sh atualizar-banco.sh atualizar-servico.sh iniciar-080.sh sonda-080.py envio-080.py \
+      atualizar.sh atualizar-banco.sh atualizar-servico.sh iniciar-candidato.sh sonda.py envio.py \
       arturo-mail.socket arturo-mail@.service -C "$pasta" entrega |
       conectar 570 "$destino -- $modo_atualizacao"
   exit 0

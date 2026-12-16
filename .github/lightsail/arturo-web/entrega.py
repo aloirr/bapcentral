@@ -56,17 +56,17 @@ def original():
 
 # Só o código do BAP escolhe a entrega. Os quatro arquivos vêm da revisão
 # de distribuição. A tag do produto, a aprovação e a chave têm origens distintas.
-REVISAO_080 = "8d49e4e128835b7cedc640d866fe3005d15222a743f85ebe669c01ad9490e0e5"
-ARQUIVO_080 = f"arturo-v0.8.0-{REVISAO_080}.tar.zst"
+REVISAO_DESTINO = "688f896d2e83382adcd574a3e5ac164904e784b012a46e270a4c8c8c3544f675"
+ARQUIVO_DESTINO = f"arturo-v0.10.0-{REVISAO_DESTINO}.tar.zst"
 ATUALIZACAO = Pacote(
-    "0.8.0", REVISAO_080, ARQUIVO_080,
-    "f6afd7945fb3b49c82b87945555ed47ae28df353df05c68e48b0a2eec059d572",
-    "26d3011d90723dbd0ae47379ab5cab2912f9bfa6233344b4186d7f4da9560757",
+    "0.10.0", REVISAO_DESTINO, ARQUIVO_DESTINO,
+    "7399f84ae87f238d70f24bcd3c9cf7c35329321189ac21f15cf9e37af6465fcc",
+    "6985ced8cd95ec6934e68e87c666cb8e347cc138c5578c0acba8614d77a7737d",
     "https://raw.githubusercontent.com/aloirr/Arturo/"
-    "bea80984aacf59587dca7b2fc4fc49bdb0a3aad65c27f59f4f2c0b2a6a84be04/docs/servidor/v0.8.0/",
-    {ARQUIVO_080: 853792, "SHA256SUMS": 153, "manifesto.json": 602, "manifesto.json.sig": 89},
+    "cd788f541c4295d8be8716f5ccb80fbdcb18d40f1665bbd8fb2d9a73d94e6143/docs/servidor/v0.10.0/",
+    {ARQUIVO_DESTINO: 858148, "SHA256SUMS": 154, "manifesto.json": 604, "manifesto.json.sig": 89},
     tuple(sorted((*CONTEUDO, "apps/api/src/004-access.sql", "apps/api/src/mailer.mjs"))),
-    b"QpFGb/pwVj9Hgq9Dojo/5g5L9HcNUAhwKdT5mQ/6cy4=", b"66", "2026-12-16T10:31:40Z",
+    b"YCAf8IfuQzn9Ek5J9r049cBwV1+KE68c1+93fS+HGTc=", b"75", "2026-12-16T13:22:00Z",
     "004-access.sql", True,
 )
 
@@ -181,6 +181,7 @@ def conferir(pasta, alvo=None):
 
 def preparar(alvo=None):
     alvo = alvo or original()
+    exigir(alvo.chave and alvo.origem and alvo.aprovacao, "publicação pendente")
     pasta = Path("entrega")
     pasta.mkdir(mode=0o700)
     # Se o ambiente local informar valores opcionais, exigir coincidência com os valores fixos.
@@ -209,8 +210,8 @@ if __name__ == "__main__":
     os.umask(0o077)
     operacoes = {
         "preparar": preparar, "extrair": extrair,
-        "preparar-080": lambda: preparar(ATUALIZACAO),
-        "extrair-080": lambda: extrair(ATUALIZACAO),
+        "preparar-atualizacao": lambda: preparar(ATUALIZACAO),
+        "extrair-atualizacao": lambda: extrair(ATUALIZACAO),
         "conferir-070": lambda: conferir_070(Path("/opt/arturo-web/versao"), Path("/etc/arturo-web")),
     }
     if len(sys.argv) != 2 or sys.argv[1] not in operacoes:

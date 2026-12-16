@@ -87,16 +87,16 @@ banco_copiar() {
     # O servidor copia todos os objetos e ACLs de esquema do modelo congelado.
     # A ACL do próprio banco precisa ser aplicada explicitamente antes de abrir.
     bpg_psql -d postgres <<'SQL'
-CREATE DATABASE arturo_web_nova_080 WITH TEMPLATE arturo_web OWNER arturo_migrator ALLOW_CONNECTIONS false;
-REVOKE ALL ON DATABASE arturo_web_nova_080 FROM PUBLIC;
-GRANT CONNECT ON DATABASE arturo_web_nova_080 TO arturo_app;
+CREATE DATABASE arturo_web_nova_0100 WITH TEMPLATE arturo_web OWNER arturo_migrator ALLOW_CONNECTIONS false;
+REVOKE ALL ON DATABASE arturo_web_nova_0100 FROM PUBLIC;
+GRANT CONNECT ON DATABASE arturo_web_nova_0100 TO arturo_app;
 SQL
-    copia_oid=$(bpg_psql -d postgres -c "SELECT oid FROM pg_database WHERE datname='arturo_web_nova_080'")
+    copia_oid=$(bpg_psql -d postgres -c "SELECT oid FROM pg_database WHERE datname='arturo_web_nova_0100'")
     [[ $copia_oid =~ ^[1-9][0-9]*$ && $copia_oid != "$origem_oid" ]]
     bpg_psql -d postgres <<'SQL'
 BEGIN;
 ALTER DATABASE arturo_web RENAME TO arturo_web_anterior_070;
-ALTER DATABASE arturo_web_nova_080 RENAME TO arturo_web;
+ALTER DATABASE arturo_web_nova_0100 RENAME TO arturo_web;
 ALTER DATABASE arturo_web ALLOW_CONNECTIONS true;
 COMMIT;
 SQL
@@ -141,7 +141,7 @@ banco_restaurar() {
         bpg_psql -d postgres -c 'ALTER DATABASE arturo_web ALLOW_CONNECTIONS false' || return 1
         bpg_psql -d postgres <<'SQL' || return 1
 BEGIN;
-ALTER DATABASE arturo_web RENAME TO arturo_web_falha_080;
+ALTER DATABASE arturo_web RENAME TO arturo_web_falha_0100;
 ALTER DATABASE arturo_web_anterior_070 RENAME TO arturo_web;
 COMMIT;
 SQL

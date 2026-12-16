@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 bin=${ARTURO_PGBIN:-/usr/lib/postgresql/16/bin}
 psql=${ARTURO_PSQL:-$bin/psql}
 [[ $bin == /* && $psql == /* && -x $psql && -x $bin/pg_ctl ]]
-tmp=$(mktemp -d /tmp/arturo-080.XXXXXXXX)
+tmp=$(mktemp -d /tmp/arturo-0100.XXXXXXXX)
 encerrar() {
     if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || :; wait "$pid" || :; fi
     if [[ -s $tmp/db/postmaster.pid ]]; then "$bin/pg_ctl" -D "$tmp/db" -m fast -w stop >/dev/null; fi
@@ -22,7 +22,7 @@ python3 -I - "$tmp" <<'PY'
 import os, runpy, sys
 from pathlib import Path
 api = runpy.run_path("entrega.py")
-for nome, pacote in (("ARTURO_ENTREGA", api["original"]()), ("ARTURO_ENTREGA_080", api["ATUALIZACAO"])):
+for nome, pacote in (("ARTURO_ENTREGA", api["original"]()), ("ARTURO_ENTREGA_DESTINO", api["ATUALIZACAO"])):
     origem = Path(os.environ[nome]).resolve(strict=True)
     local = Path(sys.argv[1]) / pacote.versao
     pasta = local / "entrega"
@@ -87,14 +87,14 @@ if esquema_anterior; then exit 1; fi
 bpg_psql -d arturo_web -c "DELETE FROM accounts WHERE username='outra'"
 banco_copiar
 [[ $(bpg_psql -d arturo_web -c 'SELECT count(*) FROM sessions') == 1 ]]
-if ARTURO_INITIAL_EMAIL=teste@example.invalid ARTURO_INITIAL_USER=outra migrar 0.8.0 2>/dev/null; then exit 1; fi
+if ARTURO_INITIAL_EMAIL=teste@example.invalid ARTURO_INITIAL_USER=outra migrar 0.10.0 2>/dev/null; then exit 1; fi
 esquema_anterior
-ARTURO_INITIAL_EMAIL=teste@example.invalid ARTURO_INITIAL_USER=aloirr migrar 0.8.0
+ARTURO_INITIAL_EMAIL=teste@example.invalid ARTURO_INITIAL_USER=aloirr migrar 0.10.0
 banco_migrado
 echo 'OK cópia do banco 16.16, migração assinada, vínculo único, sessões e conservação das sete tabelas'
 porta_web=$(porta_livre)
 ARTURO_DATABASE_URL=$(url servico) ARTURO_ORIGIN=https://arturo.macuxifdv.com.br PORT=$porta_web \
-    node "$tmp/0.8.0/validado/apps/api/src/service.mjs" >"$tmp/web" 2>&1 &
+    node "$tmp/0.10.0/validado/apps/api/src/service.mjs" >"$tmp/web" 2>&1 &
 pid=$!
 python3 -I - "$porta_web" <<'PY'
 import runpy, sys, time, socket
@@ -108,7 +108,7 @@ for _ in range(100):
         time.sleep(0.1)
 else:
     raise SystemExit("Arturo não iniciou no ensaio")
-api = runpy.run_path("sonda-080.py")
+api = runpy.run_path("sonda.py")
 import http.client
 real = http.client.HTTPConnection
 def local(host, p, timeout):
@@ -131,5 +131,5 @@ origem_oid=$original
 banco_restaurar
 [[ $(oid_web) == "$original" ]]
 [[ $(bpg_psql -d arturo_web -c 'SELECT revision FROM notebooks') == 7 ]]
-[[ $(bpg_psql -d postgres -c "SELECT datallowconn FROM pg_database WHERE datname='arturo_web_falha_080'") == f ]]
+[[ $(bpg_psql -d postgres -c "SELECT datallowconn FROM pg_database WHERE datname='arturo_web_falha_0100'") == f ]]
 echo 'OK alteração detectada, recuo por OID, sessões antigas revogadas e cópia em quarentena'
