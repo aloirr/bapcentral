@@ -52,11 +52,29 @@ case "$2" in
   *) exit 2;;
 esac
 FAKE
-echo -e '#!/bin/sh\necho 8.8.8.8' >"$p/curl"
+cat >"$p/curl" <<'FAKE'
+#!/bin/sh
+case "$*" in
+  *github.com/aloirr/cuboprime/releases/download/v1.0.4/cuboprime-vm.tar.gz)
+    while [ "$1" != -o ]; do shift; done
+    if [ "$CASO" = cubo_invalido ]; then echo erro >"$2"; else cp "$CUBO_PACOTE" "$2"; fi;;
+  *) echo 8.8.8.8;;
+esac
+FAKE
 echo -e '#!/bin/sh\nexit 0' >"$p/sleep"
 cat >"$p/ssh" <<'FAKE'
 #!/bin/sh
 echo ssh >>"$p/chamadas"
+case "$CASO" in cubo_ok|cubo_falha)
+  test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
+  case "$*" in
+    *migrar.sh*|*arturo*) exit 5;;
+    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*"sudo -n bash ./cuboprime-instalar.sh"*) :;;
+    *) exit 6;;
+  esac
+  mkdir "$p/$CASO" && tar -xf - -C "$p/$CASO" || exit 8
+  test "$CASO" = cubo_ok || exit 9;;
+esac
 case "$CASO" in https_*)
   test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
   case "$*" in
@@ -135,11 +153,13 @@ if [[ -s $p/recibo ]]; then arturo+=(arturo_ok arturo_falha); fi
 export PATH="$p:$PATH"
 web=(web_sem_ssh web_envelope web_livre web_sem_codigo web_invalido web_privado web_fora web_assinatura web_pg web_prazo web_ok web_falha)
 atualizar=(atualizar_sem_ssh atualizar_envelope atualizar_destinatario atualizar_livre atualizar_ok atualizar_falha)
+cubo=(cubo_sem_ssh cubo_pacote cubo_destinatario cubo_https cubo_invalido)
+if [[ -n ${CUBO_PACOTE:-} ]]; then cubo+=(cubo_ok cubo_falha); fi
 export sentinela
 web+=(https_sem_ssh https_envelope https_destinatario https_livre https_direto https_diagnostico
       https_hml https_visitas https_valor https_vazio https_pg https_prazo https_ok https_falha)
 sentinela=$(node arturo-web/acesso.mjs gerar | node arturo-web/acesso.mjs publico)
-for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}" "${atualizar[@]}"; do
+for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}" "${atualizar[@]}" "${cubo[@]}"; do
   export CASO
   export GITHUB_RUN_ID=$((GITHUB_RUN_ID+1))
   export TESTAR_SSH=true OPERACAO=diagnostico PACOTE_AGE='' ARTURO_HML='' GH_TOKEN=''
@@ -149,6 +169,11 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_DESTINATARIO=$sentinela; fi
   if [[ $CASO == atualizar_* ]]; then OPERACAO='atualizar-bap'; fi
   case $CASO in
+    cubo_sem_ssh) OPERACAO=cuboprime-implantar; TESTAR_SSH=false;;
+    cubo_pacote) OPERACAO=cuboprime-implantar; PACOTE_AGE=indevido;;
+    cubo_destinatario) OPERACAO=cuboprime-implantar; ARTURO_WEB_DESTINATARIO=$sentinela;;
+    cubo_https) OPERACAO=cuboprime-implantar; SOMENTE_HTTPS_ARTURO=true;;
+    cubo_*) OPERACAO=cuboprime-implantar;;
     https_sem_ssh) TESTAR_SSH=false;;
     https_envelope) PACOTE_AGE=indevido;;
     https_destinatario) ARTURO_WEB_DESTINATARIO=$sentinela;;
@@ -200,6 +225,7 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   rc=0
   bash "$script" >"$p/log" 2>&1 || rc=$?
   if grep -q 'PRIVATE KEY' "$p/log"; then exit 1; fi
+  test ! -e "$p/bap-$GITHUB_RUN_ID-1/cuboprime-vm.tar.gz"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/chave"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/acesso"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/arturo.tar.gz"
@@ -244,6 +270,15 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
       test "$rc" != 0; test ! -s "$p/chamadas"
       grep -Fq 'tempo de preparo esgotado' "$p/log";;
     web_*) test "$rc" != 0; test ! -s "$p/chamadas";;
+    cubo_ok|cubo_falha)
+      if [[ $CASO == cubo_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
+      test "$(ls -A "$p/$CASO" | wc -l)" = 4
+      for arquivo in cuboprime.sh cuboprime-instalar.sh cuboprime.service; do cmp "$arquivo" "$p/$CASO/$arquivo"; done
+      cmp "$CUBO_PACOTE" "$p/$CASO/cuboprime-vm.tar.gz"
+      test "$(grep -c '^ssh$' "$p/chamadas")" = 1
+      grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
+      bash conferir.sh fechar >/dev/null;;
+    cubo_*) test "$rc" != 0; test ! -s "$p/chamadas";;
     atualizar_ok|atualizar_falha)
       if [[ $CASO == atualizar_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       cmp atualizar-bap.sh "$p/recebido_atualizar/atualizar-bap.sh"

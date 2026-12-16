@@ -1,0 +1,36 @@
+[Unit]
+Description=Cubo Prime 1.0.4
+After=network.target
+
+[Service]
+Type=simple
+User=cuboprime
+Group=cuboprime
+WorkingDirectory=/opt/cuboprime
+Environment=CUBO_DB=/var/lib/cuboprime/salas.sqlite PORT=3286
+ExecStart=/usr/bin/node /opt/cuboprime/servidor/servidor.mjs
+UMask=0077
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/cuboprime
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_UNIX
+MemoryMax=384M
+CPUQuota=80%
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

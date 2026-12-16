@@ -2,6 +2,8 @@
 
 O fluxo manual `bap-vm.yml` atende à VM compartilhada pelo BAP Central, Catálogo e Placas. Ele usa o provedor GitHub OIDC já cadastrado na conta. A função é exclusiva do BAP e o executor não recebe chave AWS permanente.
 
+Consulte o [procedimento do Cubo Prime](cuboprime.md) para a primeira instalação interna do jogo.
+
 ## Ativação
 
 Na conta AWS de destino, o administrador executa `bash .github/lightsail/ativar.sh` na revisão conferida. O script valida a conta, o provedor, a VM e seu IP fixo, e aplica só a pilha `macuxi-bap-oidc`. Recriar a VM exige nova validação do ARN. O fluxo do GitHub não tem permissão para alterar a própria função.
