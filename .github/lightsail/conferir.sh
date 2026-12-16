@@ -55,11 +55,13 @@ operacao=${OPERACAO:-diagnostico}
 [[ $operacao == arturo-implantar || -z $destinatario ]]
 case "$operacao" in
   diagnostico) ;;
-  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|atualizar-bap|arturo-hml|arturo-implantar|arturo-provar-envio|arturo-atualizar|cuboprime-preparar|cuboprime-importar|cuboprime-implantar) [[ $TESTAR_SSH == true ]] ;;
+  preparar|configurar|copiar|ativar|visitas|recuar|encerrar|validar-copias|atualizar-bap|arturo-hml|arturo-implantar|arturo-preparar-envio|arturo-configurar-envio|arturo-provar-envio|arturo-atualizar|cuboprime-preparar|cuboprime-importar|cuboprime-implantar) [[ $TESTAR_SSH == true ]] ;;
   *) exit 1 ;;
 esac
 if [[ $operacao =~ ^(configurar|copiar|ativar|visitas)$ ]]; then
   [[ ${PACOTE_AGE:-} =~ ^YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0[A-Za-z0-9+/=]+$ && ${#PACOTE_AGE} -lt 24576 ]]
+elif [[ $operacao == arturo-configurar-envio ]]; then
+  [[ ${PACOTE_AGE:-} =~ ^AE1[.][1-9][0-9]{8,15}[.][A-Za-z0-9_-]{683}[.][A-Za-z0-9_-]{683}$ ]]
 else
   [[ -z ${PACOTE_AGE:-} ]]
 fi
@@ -70,7 +72,10 @@ case ${RECEBIMENTO_ARTURO-false} in
   *) exit 1 ;;
 esac
 modo_atualizacao=''
+modo_emissor=''
 case "$operacao" in
+  arturo-preparar-envio) modo_emissor=preparar-envio ;;
+  arturo-configurar-envio) modo_emissor=configurar-envio ;;
   arturo-atualizar) modo_atualizacao=atualizar ;;
   arturo-provar-envio) modo_atualizacao=provar-envio ;;
 esac
@@ -95,7 +100,7 @@ mkdir -m 700 "$pasta"
 limpar() {
   local rc=$?
   if [[ $operacao == cuboprime-* ]]; then rm -f -- "$pasta"/{cuboprime-vm.tar.gz,node.tar.xz} || rc=1; fi
-  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,arturo.tar.gz,destinatario} || rc=1
+  rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,retorno,arturo.tar.gz,destinatario} || rc=1
   if [[ $operacao == arturo-implantar || -n $modo_atualizacao ]]; then rm -rf -- "$pasta/entrega" || rc=1; fi
   if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
     rm -rf -- "$pasta/postgresql" || rc=1
@@ -109,8 +114,9 @@ if [[ $operacao == arturo-hml ]]; then
   node "$(dirname "$0")/arturo.mjs" receber "$pasta/arturo.tar.gz"
 fi
 unset ARTURO_HML GH_TOKEN
-if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao || -n $modo_atualizacao ]]; then
+if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao || -n $modo_atualizacao || -n $modo_emissor ]]; then
   web=$(realpath "$(dirname "$0")/arturo-web")
+  destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$web/receber.sh")
   # Os downloads juntos compartilham os 90 s da entrega original. Reservar
   # o restante do job para o transporte, o recuo e os dois fechamentos.
   prazo_arturo() {
@@ -132,9 +138,14 @@ unset destinatario ARTURO_WEB_CHAVE ARTURO_WEB_ISSUE
 if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
   prazo_arturo postgresql.py obter
 fi
-if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao || -n $modo_atualizacao ]]; then
-  # Os quatro modos usam o mesmo receptor da revisão aprovada.
-  destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$web/receber.sh")
+if [[ -n $modo_emissor ]]; then
+  arquivos=(provisionar.py envio.py)
+  if [[ $modo_emissor == configurar-envio ]]; then
+    printf '%s' "$PACOTE_AGE" >"$pasta/envelope"
+    unset PACOTE_AGE
+    timeout 30 python3 -I "$web/provisionar.py" origem <"$pasta/envelope"
+    arquivos+=(-C "$pasta" envelope)
+  fi
 fi
 if [[ $operacao == cuboprime-* ]]; then
   cubo=$(realpath "$(dirname "$0")")
@@ -176,7 +187,7 @@ echo "Certificado SSH temporário e chaves de host conferidos."
 origem=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com)
 um_ip "$origem"
 test "$(estado)" = "$base"
-if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao || -n $modo_atualizacao ]]; then
+if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao || -n $modo_atualizacao || -n $modo_emissor ]]; then
   ((SECONDS < 105)) || { echo 'Arturo: janela insuficiente para abrir e fechar o SSH.' >&2; exit 1; }
 fi
 printf '%s\n' "$origem" >"$pasta/origem"
@@ -191,6 +202,19 @@ conectar() {
       -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pasta/hosts" -o GlobalKnownHostsFile=/dev/null \
       -o ConnectTimeout=10 -o ConnectionAttempts=2 -o LogLevel=QUIET "ubuntu@$ip" "$2"
 }
+if [[ -n $modo_emissor ]]; then
+  # Sem release, comandos de entrada, reinícios ou envio. Somente a chave pública pode retornar.
+  tar -cf - -C "$web" "${arquivos[@]}" | conectar 90 "$destino -- $modo_emissor" >"$pasta/retorno"
+  if [[ $modo_emissor == preparar-envio ]]; then
+    python3 -I "$web/provisionar.py" publica <"$pasta/retorno" >>"${GITHUB_OUTPUT:?}"
+    mv "$pasta/retorno" "$RUNNER_TEMP/receptor.der"
+    echo 'Arturo: receptor do emissor preparado na VM.'
+  else
+    [[ ! -s $pasta/retorno ]]
+    echo 'Arturo: configuração privada conferida na VM. Prova de envio pendente.'
+  fi
+  exit 0
+fi
 if [[ $operacao == cuboprime-* ]]; then
   # O pacote traz somente a aplicação. O instalador vem da main do BAP.
   destino=$(cat <<'REMOTO'

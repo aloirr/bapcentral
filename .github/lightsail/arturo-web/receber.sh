@@ -3,7 +3,7 @@
 # nomes fixos. O tar.zst interno permanece opaco até a segunda conferência.
 set -euo pipefail
 umask 077
-[[ ( $# == 0 || ( $# == 1 && ( $1 == https || $1 == https-reler || $1 == atualizar || $1 == provar-envio ) ) ) && $(id -un) == ubuntu ]]
+[[ ( $# == 0 || ( $# == 1 && ( $1 == https || $1 == https-reler || $1 == atualizar || $1 == provar-envio || $1 == preparar-envio || $1 == configurar-envio ) ) ) && $(id -un) == ubuntu ]]
 exec 8>>"$HOME/.bap-migracao.lock"
 flock -n 8
 sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
@@ -30,6 +30,17 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
         cat marcos
     }
     rc=0
+    if [[ ${1:-} == preparar-envio || ${1:-} == configurar-envio ]]; then
+        [[ $# == 1 && ! -e entrega && ! -e destinatario && ! -e postgresql ]]
+        if [[ $1 == preparar-envio ]]; then
+            [[ ! -e envelope && ! -L envelope ]]
+        else
+            [[ -f envelope && ! -L envelope ]]
+        fi
+        systemctl is-active --quiet arturo-web.service
+        timeout 60 python3 -I -B provisionar.py "$1" </dev/null
+        exit 0
+    fi
     if [[ ${1:-} == atualizar || ${1:-} == provar-envio ]]; then
         [[ $# == 1 && ! -e destinatario && ! -e postgresql && ! -e preparar-https.sh && -d entrega ]]
         timeout --kill-after=180s 340s /bin/bash atualizar.sh "$1" </dev/null >resultado 2>&1 || rc=$?

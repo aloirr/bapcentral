@@ -60,6 +60,7 @@ jobs:
           role-duration-seconds: 900
           retry-max-attempts: 2
       - name: Validar identidade e acesso temporário
+        id: acesso
         env:
           RECEBIMENTO_ARTURO: ${{ inputs.recebimento_arturo }}
           RELER_SYSTEMD_ARTURO: ${{ inputs.reler_systemd_arturo }}
@@ -74,3 +75,11 @@ jobs:
       - name: Confirmar fechamento em caso de interrupção
         if: ${{ always() && inputs.ssh }}
         run: bash .github/lightsail/conferir.sh fechar
+      - name: Identificar somente a chave pública gerada na macuxi-bap
+        if: ${{ success() && inputs.operacao == 'arturo-preparar-envio' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.acesso.outputs.receptor }}
+          path: ${{ runner.temp }}/receptor.der
+          if-no-files-found: error
+          retention-days: 1

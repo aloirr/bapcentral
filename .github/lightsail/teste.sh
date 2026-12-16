@@ -68,6 +68,22 @@ echo -e '#!/bin/sh\nexit 0' >"$p/sleep"
 cat >"$p/ssh" <<'FAKE'
 #!/bin/sh
 echo ssh >>"$p/chamadas"
+case "$CASO" in receptor_*|emissor_*)
+  test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
+  case "$CASO" in receptor_*) modo=preparar-envio;; *) modo=configurar-envio;; esac
+  case "$*" in
+    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*provisionar.py*" -- $modo") :;;
+    *) exit 6;;
+  esac
+  mkdir "$p/$CASO" && tar -xf - -C "$p/$CASO" || exit 8
+  case "$CASO" in
+    receptor_ok) cat "$p/publica";;
+    receptor_privada|emissor_saida) echo inesperado;;
+    emissor_ok) :;;
+    *) exit 11;;
+  esac
+  exit 0;;
+esac
 case "$CASO" in cubo_ok|cubo_falha|cubo_preparo|cubo_importacao)
   test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
   case "$*" in
@@ -150,6 +166,10 @@ python_real=$(command -v python3)
 cat >"$p/python3" <<'FAKE'
 #!/bin/sh
 case "${2:-}" in
+  */arturo-web/provisionar.py)
+    test "$1" = -I && test "$#" = 3 && test -z "${PACOTE_AGE:-}" || exit 2
+    if [ "$3" = publica ]; then exec "$python_real" "$@"; fi
+    test "$3" = origem && cmp -s "$p/cifra" - && test "$CASO" != emissor_origem;;
   */arturo-web/postgresql.py)
     test "$1" = -I && test "$3" = obter && test "$#" = 3 || exit 1
     test -z "${ARTURO_WEB_DESTINATARIO:-}${GH_TOKEN:-}${ARTURO_HML:-}" || exit 2
@@ -186,6 +206,12 @@ web+=(https_sem_ssh https_envelope https_destinatario https_livre https_direto h
       https_reler_hml https_reler_diagnostico https_reler_valor https_reler_vazio https_reler_ok https_reler_falha)
 web+=(nova_sem_aceite nova_aceite_livre prova_sem_ssh prova_destinatario prova_aceite prova_ok prova_falha)
 web+=(nova_sem_ssh nova_envelope nova_destinatario nova_https nova_reler nova_livre nova_assinatura nova_prazo nova_ok nova_falha)
+web+=(receptor_sem_ssh receptor_pacote receptor_privada receptor_ok emissor_sem_ssh emissor_aceite
+      emissor_https emissor_claro emissor_destinatario emissor_origem emissor_saida emissor_falha emissor_ok)
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 2>/dev/null |
+  openssl pkey -pubout -outform DER >"$p/publica"
+printf 'AE1.12345678901.%0683d.%0683d' 0 0 >"$p/cifra"
+export GITHUB_OUTPUT="$p/saida"
 sentinela=$(node arturo-web/acesso.mjs gerar | node arturo-web/acesso.mjs publico)
 confirmar_fechamento() {
   test "$(grep -c '^ssh$' "$p/chamadas")" = 1
@@ -202,6 +228,8 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   if [[ $CASO == https_* ]]; then OPERACAO='arturo-implantar'; SOMENTE_HTTPS_ARTURO=true; fi
   if [[ $CASO == arturo_* ]]; then OPERACAO='arturo-hml'; fi
   if [[ $CASO == nova_* ]]; then OPERACAO='arturo-atualizar'; RECEBIMENTO_ARTURO=true; fi
+  if [[ $CASO == receptor_* ]]; then OPERACAO='arturo-preparar-envio'; : >"$GITHUB_OUTPUT"; fi
+  if [[ $CASO == emissor_* ]]; then OPERACAO='arturo-configurar-envio'; PACOTE_AGE=$(cat "$p/cifra"); fi
   if [[ $CASO == prova_* ]]; then OPERACAO='arturo-provar-envio'; fi
   if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_DESTINATARIO=$sentinela; fi
   if [[ $CASO == atualizar_* ]]; then OPERACAO='atualizar-bap'; fi
@@ -217,7 +245,11 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
     cubo_*) OPERACAO=cuboprime-implantar;;
     nova_sem_aceite) RECEBIMENTO_ARTURO=false;;
     nova_aceite_livre) RECEBIMENTO_ARTURO='true;true';;
-    prova_aceite) RECEBIMENTO_ARTURO=true;;
+    receptor_sem_ssh|emissor_sem_ssh) TESTAR_SSH=false;;
+    receptor_pacote|emissor_claro) PACOTE_AGE=indevido;;
+    emissor_destinatario) ARTURO_WEB_DESTINATARIO=$sentinela;;
+    emissor_https) SOMENTE_HTTPS_ARTURO=true;;
+    prova_aceite|emissor_aceite) RECEBIMENTO_ARTURO=true;;
     nova_https) SOMENTE_HTTPS_ARTURO=true;;
     nova_reler) RELER_SYSTEMD_ARTURO=true;;
     nova_livre) OPERACAO='arturo-atualizar; true';;
@@ -303,6 +335,23 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
       for arq in "${arquivos[@]}"; do cmp "arturo-web/$arq" "$p/manutencao/$arq"; done
       mv "$p/manutencao" "$p/$CASO"
       confirmar_fechamento;;
+    receptor_ok|receptor_privada|emissor_ok|emissor_falha|emissor_saida)
+      if [[ $CASO == *_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
+      arquivos_emissor=(provisionar.py envio.py)
+      if [[ $CASO == emissor_* ]]; then
+        arquivos_emissor+=(envelope)
+        cmp "$p/cifra" "$p/$CASO/envelope"
+      elif [[ $CASO == receptor_ok ]]; then
+        cmp "$p/publica" "$p/receptor.der"
+        grep -Fxq "receptor=arturo-receptor-$(sha256sum "$p/publica" | cut -d' ' -f1)" "$GITHUB_OUTPUT"
+      else
+        test ! -s "$GITHUB_OUTPUT"
+      fi
+      printf '%s\n' "${arquivos_emissor[@]}" | sort >"$p/lista"
+      find "$p/$CASO" -mindepth 1 -printf '%P\n' | sort | cmp "$p/lista" -
+      if grep -Fq -e inesperado -f "$p/cifra" "$p/log"; then exit 1; fi
+      confirmar_fechamento;;
+    receptor_*|emissor_*) test "$rc" != 0; test ! -s "$p/chamadas";;
     nova_ok|nova_falha|prova_ok|prova_falha)
       if [[ $CASO == *_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       arquivos=(banco.sh proxy.sh servico.sh instalar.sh iniciar.sh entrega.py conferir-login.py
