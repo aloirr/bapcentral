@@ -4,6 +4,8 @@
 readonly bpg_nome=arturo-web-pg bpg_unidade=arturo-web-pg.service
 readonly bpg_dados=/var/lib/arturo-web-pg bpg_socket=/run/arturo-web-pg
 readonly bpg_arquivo=/etc/systemd/system/arturo-web-pg.service
+readonly bpg_dist=/opt/arturo-web-pg16
+bpg_ambiente=()
 bpg_bin='' bpg_identidade='' bpg_iniciado=0 bpg_habilitado=0
 
 bpg_porta_livre() {
@@ -11,10 +13,10 @@ bpg_porta_livre() {
     escutas=$(ss -H -lnt 'sport = :55411') && [[ -z $escutas ]]
 }
 
-banco_preverificar() {
-    local tipo item versao pasta binario
+bpg_livre() {
+    local tipo item
     [[ $EUID == 0 && $- != *x* && -o pipefail ]] || return 1
-    for item in "$bpg_dados" "$bpg_socket" "$bpg_arquivo" "$bpg_arquivo.d" \
+    for item in "$bpg_dist" "$bpg_dados" "$bpg_socket" "$bpg_arquivo" "$bpg_arquivo.d" \
         /etc/systemd/system/multi-user.target.wants/arturo-web-pg.service \
         /etc/arturo-web/{servico,migracao}.url; do
         [[ ! -e $item && ! -L $item ]] || return 1
@@ -23,21 +25,34 @@ banco_preverificar() {
         if getent "$tipo" "$bpg_nome" >/dev/null; then return 1; else [[ $? == 2 ]] || return 1; fi
     done
     [[ $(systemctl show -p LoadState --value "$bpg_unidade") == not-found ]] || return 1
-    bpg_porta_livre || return 1
+    bpg_porta_livre
+}
+
+# Dar preferência à instalação completa do sistema. Sem ela, a validação
+# usa uma pasta descartável e não cria conta, serviço ou cluster.
+banco_preverificar() {
+    local versao pasta binario saida
+    bpg_bin=''
+    bpg_ambiente=()
+    bpg_livre || return 1
     for versao in 17 16; do
         pasta=/usr/lib/postgresql/$versao/bin
         for binario in postgres initdb psql; do
-            [[ -x $pasta/$binario && $("$pasta/$binario" -V) == *"(PostgreSQL) $versao."* ]] || continue 2
+            [[ -x $pasta/$binario ]] && saida=$("$pasta/$binario" -V) &&
+                [[ $saida == "$binario (PostgreSQL) $versao."[0-9]* ]] || continue 2
         done
         bpg_bin=$pasta
         return 0
     done
-    echo 'Faltam os binários locais completos do PostgreSQL 16 ou 17.' >&2
-    return 1
+    python3 -I "$DIR/postgresql.py" conferir || return 1
+    bpg_bin="$bpg_dist/usr/lib/postgresql/16/bin"
+    bpg_ambiente=("LD_LIBRARY_PATH=$bpg_dist/usr/lib/x86_64-linux-gnu")
 }
 
 bpg_executar() {
-    runuser -u "$bpg_nome" -- /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C "$@"
+    local -a ambiente=()
+    if [[ $1 == "$bpg_bin/"* ]]; then ambiente=("${bpg_ambiente[@]}"); fi
+    runuser -u "$bpg_nome" -- /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C "${ambiente[@]}" "$@"
 }
 
 bpg_configuracao() {
@@ -49,6 +64,7 @@ unix_socket_permissions = 0700
 password_encryption = 'scram-sha-256'
 max_connections = 24
 shared_buffers = '64MB'
+jit = off
 log_statement = 'none'
 log_min_error_statement = 'panic'
 log_parameter_max_length_on_error = 0
@@ -75,6 +91,9 @@ Group=$bpg_nome
 UMask=0077
 RuntimeDirectory=$bpg_nome
 RuntimeDirectoryMode=0700
+UNIT
+    if [[ ${#bpg_ambiente[@]} == 1 ]]; then printf 'Environment=%s\n' "${bpg_ambiente[0]}"; fi
+    cat <<UNIT
 ExecStart=$bpg_bin/postgres -D $bpg_dados
 KillMode=mixed
 KillSignal=SIGINT
@@ -112,9 +131,13 @@ bpg_proprio() {
 }
 
 banco_preparar() {
-    banco_preverificar || return 1
+    # Repetir apenas as proteções mutáveis. Não refazer a sonda temporária.
+    [[ -n $bpg_bin ]] && bpg_livre || return 1
     [[ -d /etc/arturo-web && ! -L /etc/arturo-web &&
        $(stat -c '%u:%g:%a' /etc/arturo-web) == 0:0:700 ]] || return 1
+    if [[ $bpg_bin == "$bpg_dist/usr/lib/postgresql/16/bin" ]]; then
+        python3 -I "$DIR/postgresql.py" instalar || return 1
+    fi
     useradd --system --user-group --home-dir "$bpg_dados" --no-create-home \
         --shell /usr/sbin/nologin "$bpg_nome" || return 1
     mkdir -m 0700 "$bpg_dados" && chown "$bpg_nome:$bpg_nome" "$bpg_dados" || return 1

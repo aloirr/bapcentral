@@ -18,6 +18,17 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
     tar --no-same-owner --no-same-permissions -xf -
     # Perder a sessão nunca deve interromper o recuo por um erro de escrita.
     # O resultado local é privativo de root. Só voltam marcadores e o retorno público validado.
+    # Exigir a sequência completa da fase e rejeitar erro explícito mesmo com saída zero.
+    conferir_marcos() {
+        grep -aFxf esperado resultado >marcos || rc=1
+        if grep -aEx "$@" -e "Arturo PostgreSQL: falha na distribuição isolada\." resultado >>marcos; then
+            rc=1
+        else
+            [[ $? == 1 ]] || rc=1
+        fi
+        cmp -s esperado marcos || rc=1
+        cat marcos
+    }
     rc=0
     if [[ ${1:-} == https ]]; then
         [[ $# == 1 && ! -e destinatario && ! -e entrega ]]
@@ -28,33 +39,27 @@ Arturo HTTPS: Caddy reiniciado e rotas BAP conferidas.
 Arturo pessoal e serviços BAP preservados.
 Arturo HTTPS: certificado, redirecionamento e destino 502 conferidos.
 MARCOS
-        grep -Fxf esperado resultado >marcos || rc=1
-        if grep -Ex \
+        conferir_marcos \
             -e "Arturo HTTPS: configuração anterior restabelecida\." \
             -e "Arturo HTTPS: falha em (servicos|recursos|postgresql|caddy|versao|arquivos|reinicio|certificado|aceite)\." \
             -e "Arturo HTTPS: (configuração aplicada, )?limpeza pendente, inspeção obrigatória\." \
-            -e "Arturo HTTPS: recuo incerto, inspeção obrigatória\." \
-            -e "Faltam os binários locais completos do PostgreSQL 16 ou 17\." resultado >>marcos; then
-            rc=1
-        else
-            [[ $? == 1 ]] || rc=1
-        fi
-        cmp -s esperado marcos || rc=1
-        cat marcos
+            -e "Arturo HTTPS: recuo incerto, inspeção obrigatória\."
         exit "$rc"
     fi
     [[ $# == 0 && ! -e preparar-https.sh ]]
     timeout --kill-after=180s 340s /bin/bash instalar.sh </dev/null >resultado 2>&1 || rc=$?
-    grep -Ex \
-        -e "Arturo Web: manifesto Ed25519, revisão e inventário validados\." \
-        -e "Arturo Web \((local|https)\): versão, banco, cadastro fechado, login e saída conferidos\." \
-        -e "Arturo pessoal e serviços BAP preservados\." \
-        -e "Arturo Web pronto na origem\. O redirecionamento público permanece inalterado\." \
+    cat >esperado <<"MARCOS"
+Arturo Web: manifesto Ed25519, revisão e inventário validados.
+Arturo Web (local): versão, banco, cadastro fechado, login e saída conferidos.
+Arturo Web (https): versão, banco, cadastro fechado, login e saída conferidos.
+Arturo pessoal e serviços BAP preservados.
+Arturo Web pronto na origem. O redirecionamento público permanece inalterado.
+MARCOS
+    conferir_marcos \
         -e "Falha no Arturo Web, etapa [a-z-]+\. Conferindo recuo\." \
         -e "Recuo incompleto\. Inspeção obrigatória antes de qualquer nova operação\." \
         -e "Falha na conferência do Arturo pessoal ou do BAP\." \
-        -e "Caddy sem recarga segura\. Pré-provisione o bloco HTTPS do Arturo\." \
-        -e "Faltam os binários locais completos do PostgreSQL 16 ou 17\." resultado || rc=1
+        -e "Caddy sem recarga segura\. Pré-provisione o bloco HTTPS do Arturo\."
     if ((rc == 0)); then
         # A anotação do run é pública. Nunca repassar texto arbitrário do SSH.
         # Exigir uma única linha ASCII de 124 bytes terminada por LF.

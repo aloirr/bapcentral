@@ -115,10 +115,16 @@ python_real=$(command -v python3)
 cat >"$p/python3" <<'FAKE'
 #!/bin/sh
 case "${2:-}" in
+  */arturo-web/postgresql.py)
+    test "$1" = -I && test "$3" = obter && test "$#" = 3 || exit 1
+    test -z "${ARTURO_WEB_DESTINATARIO:-}${GH_TOKEN:-}${ARTURO_HML:-}" || exit 2
+    echo postgresql >>"$p/pacotes"
+    mkdir postgresql && touch postgresql/conferida || exit 3
+    case "$CASO" in web_ok|web_falha|https_ok|https_falha|https_prazo) :;; *) exit 4;; esac;;
   */arturo-web/entrega.py)
     test "$1" = -I && test "$3" = preparar || exit 1
     test -z "${ARTURO_WEB_DESTINATARIO:-}" || exit 2
-    case "$CASO" in web_ok|web_falha) mkdir entrega && touch entrega/conferida;; *) exit 3;; esac;;
+    case "$CASO" in web_ok|web_falha|web_pg|web_prazo) mkdir entrega && touch entrega/conferida;; *) exit 3;; esac;;
   *) exec "$python_real" "$@";;
 esac
 FAKE
@@ -127,11 +133,11 @@ node teste-arturo.mjs
 arturo=(arturo_sem_ssh arturo_envelope arturo_sem_segredo arturo_livre)
 if [[ -s $p/recibo ]]; then arturo+=(arturo_ok arturo_falha); fi
 export PATH="$p:$PATH"
-web=(web_sem_ssh web_envelope web_livre web_sem_codigo web_invalido web_privado web_fora web_assinatura web_ok web_falha)
+web=(web_sem_ssh web_envelope web_livre web_sem_codigo web_invalido web_privado web_fora web_assinatura web_pg web_prazo web_ok web_falha)
 atualizar=(atualizar_sem_ssh atualizar_envelope atualizar_destinatario atualizar_livre atualizar_ok atualizar_falha)
 export sentinela
 web+=(https_sem_ssh https_envelope https_destinatario https_livre https_direto https_diagnostico
-      https_hml https_visitas https_valor https_vazio https_ok https_falha)
+      https_hml https_visitas https_valor https_vazio https_pg https_prazo https_ok https_falha)
 sentinela=$(node arturo-web/acesso.mjs gerar | node arturo-web/acesso.mjs publico)
 for CASO in instalar outra conta base semhost firewall sucesso falhassh interrupcao tardia incerta falhafechar "${arturo[@]}" "${web[@]}" "${atualizar[@]}"; do
   export CASO
@@ -176,8 +182,21 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   echo '[]' >"$p/estado"
   [[ $CASO != firewall ]] || echo '["0.0.0.0/0"]' >"$p/estado"
   : >"$p/chamadas"
+  : >"$p/pacotes"
   script=conferir.sh
-  case $CASO in instalar|outra|conta) script=ativar.sh;; esac
+  case $CASO in
+    instalar|outra|conta) script=ativar.sh;;
+    web_prazo|https_prazo)
+      # Avançar o relógio da cópia local, entre os downloads ou antes de abrir a porta.
+      mkdir "$p/$CASO"
+      ln -s "$PWD/arturo-web" "$p/$CASO/arturo-web"
+      script="$p/$CASO/conferir.sh"
+      if [[ $CASO == web_prazo ]]; then
+        sed '/^  prazo_arturo entrega.py preparar$/a\  SECONDS=90' conferir.sh >"$script"
+      else
+        sed '/^um_ip .*origem"$/a SECONDS=105' conferir.sh >"$script"
+      fi;;
+  esac
   rc=0
   bash "$script" >"$p/log" 2>&1 || rc=$?
   if grep -q 'PRIVATE KEY' "$p/log"; then exit 1; fi
@@ -187,13 +206,19 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/senha"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/destinatario"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/entrega"
+  test ! -e "$p/bap-$GITHUB_RUN_ID-1/postgresql"
+  case $CASO in
+    https_pg|web_pg|https_prazo|https_ok|https_falha|web_ok|web_falha)
+      test "$(cat "$p/pacotes")" = postgresql;;
+    *) test ! -s "$p/pacotes";;
+  esac
   if grep -Fq "$sentinela" "$p/log"; then exit 1; fi
   case $CASO in
     https_ok|https_falha)
       if [[ $CASO == https_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       grep -Fxq 'Arturo HTTPS: manutenção exclusiva solicitada.' "$p/log"
-      arquivos=(banco.sh proxy.sh virtualhost.caddy servico.sh instalar.sh preparar-https.sh)
-      printf '%s\n' "${arquivos[@]}" | sort >"$p/lista"
+      arquivos=(banco.sh proxy.sh virtualhost.caddy servico.sh instalar.sh preparar-https.sh postgresql.py)
+      printf '%s\n' "${arquivos[@]}" postgresql postgresql/conferida | sort >"$p/lista"
       find "$p/manutencao" -mindepth 1 -printf '%P\n' | sort | cmp "$p/lista" -
       for arq in "${arquivos[@]}"; do cmp "arturo-web/$arq" "$p/manutencao/$arq"; done
       mv "$p/manutencao" "$p/$CASO"
@@ -201,14 +226,23 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
       grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
       bash conferir.sh fechar >>"$p/log"
       test "$(grep -c 'restrito ao console' "$p/log")" = 2;;
+    https_prazo)
+      test "$rc" != 0
+      grep -Fq 'janela insuficiente' "$p/log"
+      if grep -Eq 'open-instance|close-instance|^ssh' "$p/chamadas"; then exit 1; fi;;
     https_*) test "$rc" != 0; test ! -s "$p/chamadas";;
     web_ok|web_falha)
       if [[ $CASO == web_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
       cmp arturo-web/instalar.sh "$p/recebido/instalar.sh"
+      cmp arturo-web/postgresql.py "$p/recebido/postgresql.py"
+      test -f "$p/recebido/postgresql/conferida"
       test ! -e "$p/recebido/migrar.sh"; test ! -e "$p/recebido/arturo.sh"
       test "$(grep -c '^ssh$' "$p/chamadas")" = 1
       grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
       bash conferir.sh fechar >/dev/null;;
+    web_prazo)
+      test "$rc" != 0; test ! -s "$p/chamadas"
+      grep -Fq 'tempo de preparo esgotado' "$p/log";;
     web_*) test "$rc" != 0; test ! -s "$p/chamadas";;
     atualizar_ok|atualizar_falha)
       if [[ $CASO == atualizar_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi

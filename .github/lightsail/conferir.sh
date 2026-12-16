@@ -78,6 +78,9 @@ limpar() {
   local rc=$?
   rm -f -- "$pasta"/{acesso,chave,chave-cert.pub,hosts,envelope,arturo.tar.gz,destinatario} || rc=1
   if [[ $operacao == arturo-implantar ]]; then rm -rf -- "$pasta/entrega" || rc=1; fi
+  if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
+    rm -rf -- "$pasta/postgresql" || rc=1
+  fi
   fechar || rc=1
   exit "$rc"
 }
@@ -87,14 +90,27 @@ if [[ $operacao == arturo-hml ]]; then
   node "$(dirname "$0")/arturo.mjs" receber "$pasta/arturo.tar.gz"
 fi
 unset ARTURO_HML GH_TOKEN
-if [[ $operacao == arturo-implantar ]]; then
+if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
   web=$(realpath "$(dirname "$0")/arturo-web")
+  # Os downloads juntos compartilham os 90 s da entrega original. Reservar
+  # o restante do job para o transporte, o recuo e os dois fechamentos.
+  prazo_arturo() {
+    local restante=$((90 - SECONDS))
+    ((restante > 0)) || { echo 'Arturo: tempo de preparo esgotado.' >&2; return 1; }
+    (cd "$pasta" && timeout --kill-after=3 "$restante" python3 -I "$web/$1" "$2")
+  }
+fi
+if [[ $operacao == arturo-implantar ]]; then
   # Apenas o ponto público do aparelho. A VM e o titular criam as chaves privadas localmente.
   printf '%s' "$destinatario" >"$pasta/destinatario"
   node "$web/acesso.mjs" validar <"$pasta/destinatario"
-  (cd "$pasta" && timeout 90 python3 -I "$web/entrega.py" preparar)
+  prazo_arturo entrega.py preparar
 fi
 unset destinatario ARTURO_WEB_CHAVE ARTURO_WEB_ISSUE
+# Os pacotes fixos de banco são conferidos antes de solicitar qualquer acesso SSH.
+if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
+  prazo_arturo postgresql.py obter
+fi
 identidade=$(aws sts get-caller-identity --query Arn --output text)
 test "$identidade" = "arn:aws:sts::883332786767:assumed-role/macuxi-bap-lightsail/BAP-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 echo "Identidade OIDC confirmada."
@@ -115,6 +131,9 @@ echo "Certificado SSH temporário e chaves de host conferidos."
 origem=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com)
 um_ip "$origem"
 test "$(estado)" = "$base"
+if [[ $operacao == arturo-implantar || $operacao == arturo-https-manutencao ]]; then
+  ((SECONDS < 105)) || { echo 'Arturo: janela insuficiente para abrir e fechar o SSH.' >&2; exit 1; }
+fi
 printf '%s\n' "$origem" >"$pasta/origem"
 AWS_MAX_ATTEMPTS=1 lightsail open-instance-public-ports --port-info "$(regra "$origem")" >/dev/null
 sleep 6
@@ -129,9 +148,9 @@ conectar() {
 }
 if [[ $operacao == arturo-https-manutencao ]]; then
   # Operação independente. Nenhum input compõe o comando ou o tar.
-  web=$(realpath "$(dirname "$0")/arturo-web")
   destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()) + " -- https")' <"$web/receber.sh")
-  tar -cf - -C "$web" banco.sh proxy.sh virtualhost.caddy servico.sh instalar.sh preparar-https.sh |
+  tar -cf - -C "$web" banco.sh proxy.sh virtualhost.caddy servico.sh instalar.sh preparar-https.sh \
+      postgresql.py -C "$pasta" postgresql |
       conectar 570 "$destino"
   exit 0
 fi
@@ -140,7 +159,8 @@ if [[ $operacao == arturo-implantar ]]; then
   # Nem o operador nem a release podem substituir os scripts da instalação.
   destino=$(python3 -I -c 'import shlex,sys; print("bash -c " + shlex.quote(sys.stdin.read()))' <"$web/receber.sh")
   tar -cf - -C "$web" banco.sh proxy.sh virtualhost.caddy servico.sh iniciar.sh instalar.sh \
-      acesso.mjs conferir-login.py entrega.py -C "$pasta" destinatario entrega | conectar 570 "$destino"
+      acesso.mjs conferir-login.py entrega.py postgresql.py -C "$pasta" destinatario entrega postgresql |
+      conectar 570 "$destino"
   exit 0
 fi
 if [[ $operacao == arturo-hml ]]; then

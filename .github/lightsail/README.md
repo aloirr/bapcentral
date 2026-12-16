@@ -158,7 +158,7 @@ O acesso do diagnóstico foi conferido no
    A confiança está na revisão aprovada do verificador. A conta do painel
    usa o código público do titular, conforme o procedimento abaixo.
 3. Garantir cópias recuperáveis e janela coordenada. A VM Ubuntu 24.04 x86-64
-   precisa dos binários do PostgreSQL 16 ou 17, Python 3.12, zstd, OpenSSL 3,
+   precisa de Python 3.12, dpkg-deb, zstd, OpenSSL 3,
    systemd, 1,5 GiB de memória livre e 2 GiB disponíveis em /opt e /var/lib.
    A cópia do executável Node 24.22.3 é conferida por SHA-256. A instalação
    recusa contas, diretórios, unidades ou portas já ocupados pelo novo produto.
@@ -171,6 +171,31 @@ O acesso do diagnóstico foi conferido no
    por manutenção previamente autorizada, concatenado literalmente ao modelo.
    Com `somente_https_arturo=false`, a instalação mantém o processo do proxy
    e os modelos do BAP.
+
+### PostgreSQL exclusivo do Arturo (T-0090)
+
+A [execução 49678950853](https://github.com/aloirr/bapcentral/actions/runs/49678950853)
+parou na conferência do PostgreSQL, antes da troca do Caddyfile. Faltavam
+binários locais completos. O fluxo confirmou o fechamento do SSH duas vezes.
+
+- Na manutenção e na instalação, o executor obtém sete pacotes oficiais do
+  Ubuntu por HTTPS. O prazo de 90 segundos inclui a entrega assinada do
+  servidor na instalação.
+  O executor rejeita divergência de tamanho ou SHA-256 antes de abrir o SSH.
+  Os caminhos e os hashes em [postgresql.py](arturo-web/postgresql.py) vêm
+  dos índices assinados de `noble` e `noble-updates` de 15/12/2026 (main, amd64).
+  Para atualizar, reconferir a assinatura do InRelease, o índice e os sete
+  arquivos em nova revisão de governança.
+- A VM prefere os executáveis completos do PostgreSQL 17 ou 16 do sistema.
+  Na ausência deles, confere novamente os sete arquivos antes de extrair o
+  PostgreSQL 16.16. Testa `postgres`, `initdb` e `psql` sem privilégios em
+  diretório temporário. A manutenção encerra essa prova sem criar banco,
+  conta, unidade ou instalação permanente.
+- Somente a instalação autorizada pode criar `/opt/arturo-web-pg16`. A extração
+  usa `dpkg-deb --extract`, sem executar scripts de pacote, alterar o registro
+  do sistema ou iniciar o cluster padrão. As bibliotecas ficam restritas
+  aos processos PostgreSQL do Arturo. O banco usa a porta local 55411.
+  Uma instalação parcial exige inspeção. O fluxo preserva diretórios existentes.
 
 ### Manutenção do HTTPS antes da instalação (T-0089)
 
@@ -190,7 +215,7 @@ O HTTPS dos sites BAP pode sofrer interrupção breve.
    `ssh=true`. Deixar `pacote` e `destinatario` vazios. Sem a opção marcada,
    o fluxo nunca deduz manutenção pela ausência do destinatário.
 2. Antes da troca, a operação exige os serviços saudáveis, os recursos e as
-   portas da primeira instalação livres, PostgreSQL 16 ou 17 disponível e
+   portas da primeira instalação livres, a prova do PostgreSQL acima e
    Caddy do Ubuntu com versão exata `2.6.2`. Uma consulta sem resultado ou
    outra versão interrompe a manutenção. O fluxo confere a unidade original
    sem complementos, o processo e os hashes do modelo e do arquivo ativo. Valida com o Caddy
@@ -315,13 +340,16 @@ com o caminho absoluto do tar.zst 0.7.0 para incluir a prova dos bytes reais.
 As chaves geradas pelos testes são efêmeras. Para conferir também a entrega
 assinada, definir `ARTURO_ENTREGA` com o diretório local dos quatro arquivos da
 issue 57. O teste não usa rede. `ARTURO_PGBIN` e `ARTURO_PSQL` permitem
-selecionar os binários locais do PostgreSQL 16 ou 17.
+selecionar os binários locais do PostgreSQL 16 ou 17. Com `ARTURO_PG_PACOTES`
+apontando para o diretório dos sete pacotes já obtidos, `teste-postgresql.py`
+também testa a extração, a versão e um banco real em diretório descartável.
 
 ```bash
 bash .github/lightsail/teste.sh
 cd .github/lightsail/arturo-web
 python3 -I teste-entrega.py
 python3 -I teste-login.py
+python3 -I teste-postgresql.py
 bash teste-acesso.sh
 bash teste-banco.sh
 bash teste-servico.sh
