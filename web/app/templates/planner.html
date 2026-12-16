@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% from "_faixa.html" import faixa_simples %}
+{% block titulo %}BAP Planner{% endblock %}
+{% block cabeca %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block faixa %}{{ faixa_simples("BAP Planner", [
+  {"rot": "Dias úteis", "valor": pl.du_mes ~ "", "detalhe": (pl.feriados|length ~ (" feriado cadastrado" if pl.feriados|length == 1 else " feriados cadastrados"))},
+  {"rot": "Teto diário", "valor": pl.parametros.visitas_por_dia ~ " visitas", "detalhe": ("Sexta: " ~ pl.parametros.visitas_sexta)},
+  {"rot": "Zonas / Rotas fixas", "valor": (pl.zonas|length ~ " / " ~ pl.rotas_fixas|length), "cor": "ok"},
+  {"rot": "Envio para o PC", "valor": (pl.pendentes_pc ~ " pendente(s)" if pl.pendentes_pc else "Sincronizado"), "cor": ("atencao" if pl.pendentes_pc else "ok")}
+], trilha=trilha) }}{% endblock %}
+{% block corpo %}
+{# T-0089 (Frente 2): BAP Planner Web editável (Agenda por cidade, Feriados e Parâmetros, Zonas e Rotas fixas) #}
+<div id="pl-aviso" class="aviso info" role="status" hidden></div>
+
+<nav class="bc3-abas secoes" role="tablist" id="pl-abas" aria-label="Abas do BAP Planner">
+  <button type="button" class="on" role="tab" aria-selected="true" data-pl-aba="agenda">Agenda por cidade</button>
+  <button type="button" role="tab" aria-selected="false" data-pl-aba="parametros">Feriados e Parâmetros</button>
+  <button type="button" role="tab" aria-selected="false" data-pl-aba="zonas">Zonas e Rotas fixas</button>
+</nav>
+
+<section id="pl-sec-agenda" data-pl-sec="agenda" aria-label="Agenda por cidade">
+  <div class="pl-filtros">
+    <div class="pl-campo pl-c3 pl-cm6">
+      <label for="pl-mes">Mês da rota</label>
+      <select id="pl-mes"{{ ' disabled' if not pode_editar }}>
+        {% for mo in pl.meses_opcoes %}
+        <option value="{{ mo.valor }}"{{ ' selected' if mo.valor == pl.mes }}>{{ mo.rotulo }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="pl-campo pl-c4 pl-cm6">
+      <label for="pl-busca-cid">Filtrar cidade</label>
+      <input id="pl-busca-cid" type="search" placeholder="Ex.: Castanhal...">
+    </div>
+    <div class="pl-campo pl-c5">
+      <label for="pl-vend">Vendedor</label>
+      <select id="pl-vend">
+        {% for v in pl.vendedores %}
+        <option value="{{ v.id }}">{{ v.rotulo }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="pl-cidades-bar" id="pl-cidades-bar"></div>
+  <div class="pl-cal-box" id="pl-cal-box"></div>
+</section>
+
+<section id="pl-sec-parametros" data-pl-sec="parametros" aria-label="Feriados e Parâmetros" hidden>
+  <div class="pl-grid-12">
+    <article class="pl-card pl-c4">
+      <h3>Curva de receita (média mensal a partir de R$)</h3>
+      <div class="pl-form-grid">
+        <div class="pl-campo"><label for="p-curva-s">Curva S</label><input id="p-curva-s" data-param="curva_s" type="text" value="{{ '%.2f'|format(pl.parametros.curva_s)|replace('.', ',') }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-curva-a">Curva A</label><input id="p-curva-a" data-param="curva_a" type="text" value="{{ '%.2f'|format(pl.parametros.curva_a)|replace('.', ',') }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-curva-b">Curva B</label><input id="p-curva-b" data-param="curva_b" type="text" value="{{ '%.2f'|format(pl.parametros.curva_b)|replace('.', ',') }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-curva-c">Curva C</label><input id="p-curva-c" data-param="curva_c" type="text" value="{{ '%.2f'|format(pl.parametros.curva_c)|replace('.', ',') }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-meses-curva">Janela da curva (meses)</label><input id="p-meses-curva" data-param="meses_curva" type="number" min="1" max="36" value="{{ pl.parametros.meses_curva }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-dias-comp">Comprante (últimos dias)</label><input id="p-dias-comp" data-param="dias_comprante" type="number" min="1" max="730" value="{{ pl.parametros.dias_comprante }}"{{ ' disabled' if not pode_editar }}></div>
+      </div>
+      <h3>Status do cliente (dias sem comprar)</h3>
+      <div class="pl-form-grid">
+        <div class="pl-campo"><label for="p-churn-30">Ativo até</label><input id="p-churn-30" data-param="churn_30" type="number" min="1" max="365" value="{{ pl.parametros.churn_30 }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-churn-60">Churn 30 até</label><input id="p-churn-60" data-param="churn_60" type="number" min="1" max="365" value="{{ pl.parametros.churn_60 }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-churn-90">Churn 60 até</label><input id="p-churn-90" data-param="churn_90" type="number" min="1" max="730" value="{{ pl.parametros.churn_90 }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-inativo">Churn 90+ acima de</label><input id="p-inativo" data-param="inativo" type="number" min="1" max="1095" value="{{ pl.parametros.inativo }}"{{ ' disabled' if not pode_editar }}></div>
+      </div>
+    </article>
+
+    <article class="pl-card pl-c4">
+      <h3>Rota e teto diário</h3>
+      <div class="pl-form-grid">
+        <div class="pl-campo"><label for="p-vis-dia">Visitas por dia (padrão)</label><input id="p-vis-dia" data-param="visitas_por_dia" type="number" min="1" max="100" value="{{ pl.parametros.visitas_por_dia }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-vis-sex">Visitas na sexta</label><input id="p-vis-sex" data-param="visitas_sexta" type="number" min="1" max="100" value="{{ pl.parametros.visitas_sexta }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo full"><label for="p-exc-sab">Excedentes no sábado</label><select id="p-exc-sab" data-param="excedentes_no_sabado"{{ ' disabled' if not pode_editar }}><option value="true"{{ ' selected' if pl.parametros.excedentes_no_sabado }}>Sim</option><option value="false"{{ ' selected' if not pl.parametros.excedentes_no_sabado }}>Não (só dias úteis)</option></select></div>
+      </div>
+      <h3>Cidade base e visita semanal</h3>
+      <div class="pl-form-grid">
+        <div class="pl-campo"><label for="p-dias-base">Dias úteis só cidade base</label><input id="p-dias-base" data-param="dias_cidade_base" type="number" min="0" max="22" value="{{ pl.parametros.dias_cidade_base }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-raio-base">Raio cidade base (km)</label><input id="p-raio-base" data-param="raio_base_km" type="number" min="0" max="500" value="{{ pl.parametros.raio_base_km }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-top-sem">Top clientes semanais</label><input id="p-top-sem" data-param="top_semanal" type="number" min="0" max="200" value="{{ pl.parametros.top_semanal }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-raio-cap">Raio capital (km)</label><input id="p-raio-cap" data-param="raio_capital_km" type="number" min="0" max="500" value="{{ pl.parametros.raio_capital_km }}"{{ ' disabled' if not pode_editar }}></div>
+      </div>
+    </article>
+
+    <article class="pl-card pl-c4">
+      <h3>Jornada de trabalho (segunda a sexta · 24h)</h3>
+      <div class="pl-form-grid">
+        <div class="pl-campo"><label for="p-j-ini">Início do expediente</label><input id="p-j-ini" data-param="jornada_inicio" type="text" inputmode="numeric" maxlength="5" value="{{ pl.parametros.jornada_inicio }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-j-fim">Fim (seg. a qui.)</label><input id="p-j-fim" data-param="jornada_fim" type="text" inputmode="numeric" maxlength="5" value="{{ pl.parametros.jornada_fim }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-j-sex">Fim (sexta)</label><input id="p-j-sex" data-param="jornada_fim_sexta" type="text" inputmode="numeric" maxlength="5" value="{{ pl.parametros.jornada_fim_sexta }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo"><label for="p-j-liq">Jornada líquida meta</label><input id="p-j-liq" data-param="jornada_liquida" type="text" inputmode="numeric" maxlength="5" value="{{ pl.parametros.jornada_liquida }}"{{ ' disabled' if not pode_editar }}></div>
+        <div class="pl-campo full"><label for="p-j-alm">Almoço máximo (duração)</label><input id="p-j-alm" data-param="jornada_almoco_max" type="text" inputmode="numeric" maxlength="5" value="{{ pl.parametros.jornada_almoco_max }}"{{ ' disabled' if not pode_editar }}></div>
+      </div>
+      <h3>Feriados do mês</h3>
+      <div class="pl-fer-lista" id="pl-fer-lista"></div>
+    </article>
+  </div>
+</section>
+
+<section id="pl-sec-zonas" data-pl-sec="zonas" aria-label="Zonas e Rotas fixas" hidden>
+  <div class="pl-grid-12">
+    <article class="pl-card pl-c12">
+      <h2>Zonas comerciais</h2>
+      <div class="tab-wrap">
+        <table class="tab-dados" id="pl-tab-zonas">
+          <thead><tr><th>Código</th><th>Zona</th><th>Vendedor</th><th>Supervisor</th><th>UF</th><th>Cidades principais</th><th class="num">Teto/dia</th>{% if pode_editar %}<th>Ações</th>{% endif %}</tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </article>
+    <article class="pl-card pl-c12">
+      <h2>Rotas fixas prioritárias</h2>
+      <div class="tab-wrap">
+        <table class="tab-dados" id="pl-tab-rotas">
+          <thead><tr><th>Cliente</th><th>Cidade</th><th>Vendedor</th><th>Dia fixo</th><th>Frequência</th>{% if pode_editar %}<th>Ações</th>{% endif %}</tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </article>
+  </div>
+</section>
+
+<div class="bc3-rodape" role="toolbar" aria-label="Ações do BAP Planner">
+  <div class="pl-rod-esq">
+    {% if pode_editar %}
+    <button type="button" class="bc3-bt bc3-bt-verde" id="pl-btn-salvar">Salvar e enviar para o PC</button>
+    {% else %}
+    <a class="bc3-bt bc3-bt-verde" href="/farol/vc_planner?aba=calendario">Abrir Farol Roteirização</a>
+    {% endif %}
+  </div>
+  <div class="pl-rod-dir">
+    {% if pode_editar %}
+    <button type="button" class="bc3-bt" id="pl-btn-copiar">Copiar mês anterior</button>
+    <button type="button" class="bc3-bt" id="pl-btn-novo-fer" hidden>+ Novo feriado</button>
+    <button type="button" class="bc3-bt" id="pl-btn-nova-zona" hidden>+ Nova zona</button>
+    <button type="button" class="bc3-bt" id="pl-btn-nova-rota" hidden>+ Nova rota fixa</button>
+    <button type="button" class="bc3-bt bt-perigo-cheio" id="pl-btn-descartar">Descartar alterações</button>
+    {% else %}
+    <a class="bc3-bt" href="/cadastros-analista?secao=planner">Cadastros do Analista</a>
+    {% endif %}
+  </div>
+</div>
+
+{# Modal único sobre a origem (Alocar cidades, Novo feriado, Editar/Nova zona, Editar/Nova rota fixa) #}
+<div class="bc3-modal" id="pl-modal" role="dialog" aria-modal="true" aria-labelledby="pl-m-tit" hidden>
+  <div class="bc3-modal-cx pl-modal-cx">
+    <div class="bc3-modal-cab">
+      <button type="button" class="bc3-modal-voltar" data-pl-fechar>← Voltar</button>
+      <div class="pl-modal-tit-wrap">
+        <h2 id="pl-m-tit">Detalhes</h2>
+        <p id="pl-m-sub"></p>
+      </div>
+      <button type="button" class="bc3-modal-fechar" data-pl-fechar aria-label="Fechar">×</button>
+    </div>
+    <div class="pl-modal-corpo" id="pl-m-corpo"></div>
+    <div class="bc3-modal-rodape" id="pl-m-rod"></div>
+  </div>
+</div>
+
+<script type="application/json" id="pl-estado-inicial">{{ pl_json|safe }}</script>
+<script type="application/json" id="pl-meta">{{ meta_json|safe }}</script>
+<script src="/static/planner.js" defer></script>
+{% endblock %}

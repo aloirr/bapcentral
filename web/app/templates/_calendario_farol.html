@@ -1,0 +1,92 @@
+{# T-0089 (Frente 1): Calendário visual mensal real (Segunda a Sábado) para a aba Calendário do Farol Roteirização #}
+<div class="pl-cal-topo">
+  <div class="pl-cal-meta">
+    <strong>{{ cal_farol.mes_rotulo }}</strong>
+    {% if cal_farol.meses|length > 1 %}
+    <span class="pl-meses-sel">
+      {% for m in cal_farol.meses %}
+      <a href="{{ base }}{{ fq_sem_vis }}&amp;mes={{ m.valor }}&amp;vis=cal" class="pl-mes-chip{{ ' on' if m.ativo }}">{{ m.rotulo }}</a>
+      {% endfor %}
+    </span>
+    {% endif %}
+  </div>
+  <div class="pl-cal-ctrl">
+    {% if vis_cal != 'lista' %}
+    <div class="pl-leg-itens" aria-label="Legenda do calendário">
+      <span class="pl-leg-dot"><i class="ok"></i>Dentro do teto</span>
+      <span class="pl-leg-dot"><i class="al"></i>Acima do teto</span>
+      <span class="pl-leg-dot"><i class="base"></i>Cidade base</span>
+      <span class="pl-leg-dot"><i class="fer"></i>Feriado</span>
+    </div>
+    {% endif %}
+    <div class="pl-seg-modo" role="group" aria-label="Modo de exibição">
+      <a href="{{ base }}{{ fq_sem_vis }}&amp;vis=cal" class="{{ 'on' if vis_cal != 'lista' }}" aria-current="{{ 'true' if vis_cal != 'lista' else 'false' }}">Mês</a>
+      <a href="{{ base }}{{ fq_sem_vis }}&amp;vis=lista" class="{{ 'on' if vis_cal == 'lista' }}" aria-current="{{ 'true' if vis_cal == 'lista' else 'false' }}">Lista</a>
+    </div>
+  </div>
+</div>
+
+{% if vis_cal != 'lista' %}
+<div class="pl-cal-box" id="farol-cal-box" data-cal-farol>
+  <div class="pl-cal-head">
+    <div>Semana</div>
+    {% for ds in cal_farol.dias_semana %}<div>{{ ds }}</div>{% endfor %}
+  </div>
+  {% for sem in cal_farol.semanas %}
+  <div class="pl-cal-sem">
+    <div class="pl-cal-sem-rot"><strong>{{ sem.rotulo }}</strong><span>{{ sem.faixa }}</span></div>
+    {% for c in sem.celulas %}
+    {% if c.fora %}
+    <div class="pl-cal-dia fora" aria-hidden="true"></div>
+    {% else %}
+    <button type="button" class="pl-cal-dia{{ ' feriado' if c.feriado }}{{ ' estouro' if c.estouro }}{{ ' impar-fim' if c.impar_fim }}" data-farol-dia="{{ c.iso }}">
+      <div class="pl-cal-dia-topo">
+        <span class="pl-cal-num-wrap"><span class="pl-cal-num">{{ c.dia_num }}</span><span class="pl-cal-dsem">{{ c.dsem }}</span></span>
+        {% if c.feriado %}<span class="pl-cal-selo fer">Feriado</span>
+        {% elif c.base %}<span class="pl-cal-selo base">Base</span>
+        {% elif c.ult_sab %}<span class="pl-cal-selo sab">Últ. sáb.</span>{% endif %}
+      </div>
+      <div class="pl-cal-cids">
+        {% if c.feriado %}
+          {% if c.feriado_desc %}<span class="pl-cal-vazio">{{ c.feriado_desc }}</span>{% endif %}
+        {% elif c.cidades %}
+          {% for cid in c.cidades %}<span class="pl-cal-cid">{{ cid }}</span>{% endfor %}
+          {% if c.cidades_extra %}<span class="pl-cal-cid">+{{ c.cidades_extra }}</span>{% endif %}
+        {% endif %}
+      </div>
+      {% if not c.feriado %}
+      <div class="pl-cal-rod">
+        {% if c.vis %}
+        <div class="pl-cal-cont {{ 'al' if c.estouro else 'ok' }}"><span>{{ c.vis }}/{{ c.teto }} vis.</span><span>{{ c.pct_real }}%</span></div>
+        <div class="pl-cal-barra"><i class="{{ 'al' if c.estouro }}" style="--pct:{{ c.pct }}%"></i></div>
+        {% else %}
+        <div class="pl-cal-cont fim"><span>0/{{ c.teto }}</span></div>
+        {% endif %}
+      </div>
+      {% endif %}
+    </button>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+
+<script type="application/json" id="farol-cal-dados">{{ cal_farol.detalhes_json|safe }}</script>
+<div class="bc3-modal" id="farol-cal-modal" role="dialog" aria-modal="true" aria-labelledby="fcal-m-tit" hidden>
+  <div class="bc3-modal-cx pl-modal-cx">
+    <div class="bc3-modal-cab">
+      <button type="button" class="bc3-modal-voltar" data-fcal-fechar>← Voltar</button>
+      <div class="pl-modal-tit-wrap">
+        <h2 id="fcal-m-tit">Visitas do dia</h2>
+        <p id="fcal-m-sub"></p>
+      </div>
+      <button type="button" class="bc3-modal-fechar" data-fcal-fechar aria-label="Fechar">×</button>
+    </div>
+    <div class="pl-modal-corpo" id="fcal-m-corpo"></div>
+    <div class="bc3-modal-rodape so-pc">
+      <div class="pl-rod-dir"><button type="button" class="bc3-bt" data-fcal-fechar>Fechar</button></div>
+    </div>
+  </div>
+</div>
+<script src="/static/planner.js" defer></script>
+{% endif %}

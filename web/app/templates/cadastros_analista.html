@@ -6,39 +6,57 @@
   {"rot": "Modo", "valor": "Somente leitura", "cor": "info"},
   {"rot": "Seções disponíveis", "valor": (d.disponiveis ~ " de " ~ d.total_secoes)}], trilha=trilha) }}{% endblock %}
 {% block corpo %}
-{# T-0041 (§10.17): Cadastros do Analista em leitura (6 abas sanitizadas sem PII). Regra 12: MENOS É MAIS e rodapé fixo. #}
-<p class="aviso info" role="status">Para alterar os dados, use o BAP Analista no computador.</p>
-
+{# T-0041 / T-0089: Cadastros do Analista formatados em cartões e tabelas legíveis (zero JSON cru) e rodapé fixo. #}
 <nav class="bc3-abas secoes" aria-label="Cadastros do Analista">
   {% for a in d.abas %}
-  <a href="/cadastros-analista?secao={{ a.secao }}" class="{{ 'on' if a.ativa }}">{{ a.rotulo }}</a>
+  <a href="/cadastros-analista?secao={{ a.secao }}" class="{{ 'on' if a.ativa }}"{{ ' aria-current="page"'|safe if a.ativa }}>{{ a.rotulo }}</a>
   {% endfor %}
 </nav>
 
-<section class="vz-cx" aria-label="Cadastro {{ d.atual.rotulo }}">
-  <p class="vz-nota">{{ d.atual.descricao }}{% if d.atual.resumo %} · {{ d.atual.resumo }}{% endif %}</p>
+<section class="cad-secao" aria-label="Cadastro {{ d.atual.rotulo }}">
   {% if not d.atual.disponivel %}
-  <p class="aviso atencao">Esta seção ainda não chegou no último pacote do robô do PC.</p>
-  {% elif d.atual.linhas %}
-  <div class="tab-wrap">
-    <table class="tab-dados">
-      <thead>
-        <tr>{% for c in d.atual.colunas %}<th>{{ c }}</th>{% endfor %}</tr>
-      </thead>
-      <tbody>
-        {% for lin in d.atual.linhas %}
-        <tr>{% for cel in lin %}<td>{{ cel }}</td>{% endfor %}</tr>
+  <p class="aviso atencao">Esta seção ainda não chegou no último pacote do PC.</p>
+  {% elif d.atual.blocos %}
+  <div class="pl-grid-12">
+    {% for b in d.atual.blocos %}
+    <article class="pl-card pl-c{{ b.col or 12 }}">
+      <h2>{{ b.titulo }}</h2>
+      {% if b.tipo == "kv" %}
+      <dl class="pl-kv">
+        {% for rot, val in b.itens %}
+        <dt>{{ rot }}</dt><dd>{{ val }}</dd>
         {% endfor %}
-      </tbody>
-    </table>
+      </dl>
+      {% elif b.tipo == "tabela" %}
+      <div class="tab-wrap">
+        <table class="tab-dados">
+          <thead>
+            <tr>{% for c in b.colunas %}<th>{{ c }}</th>{% endfor %}</tr>
+          </thead>
+          <tbody>
+            {% for lin in b.linhas %}
+            <tr>{% for cel in lin %}<td>{{ cel }}</td>{% endfor %}</tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
   </div>
   {% else %}
-  <pre style="white-space:pre-wrap;overflow:auto;padding:12px;background:var(--fundo);border:1px solid var(--borda);border-radius:6px">{{ d.atual.json_bonito }}</pre>
+  <p class="aviso info">Nenhum parâmetro cadastrado nesta seção.</p>
   {% endif %}
 </section>
 
 <div class="bc3-rodape" role="toolbar" aria-label="Ações da página">
-  <a class="bc3-bt bc3-bt-verde" href="/cadastros-analista?secao={{ d.atual.secao }}">Atualizar</a>
-  <a class="bc3-bt" href="/painel">Voltar ao Painel</a>
+  <div class="pl-rod-esq">
+    {% if pode_planner %}<a class="bc3-bt bc3-bt-verde" href="/planner">Abrir BAP Planner</a>{% else %}<a class="bc3-bt bc3-bt-verde" href="/cadastros-analista?secao={{ d.atual.secao }}">Atualizar</a>{% endif %}
+  </div>
+  {% if pode_planner %}
+  <div class="pl-rod-dir">
+    <a class="bc3-bt" href="/cadastros-analista?secao={{ d.atual.secao }}">Atualizar</a>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

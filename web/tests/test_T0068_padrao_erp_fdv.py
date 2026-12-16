@@ -217,8 +217,8 @@ def test_T0068_usuarios_fluxo_completo_post_preservado(admin):
 
 # ------------------------------------------------------------------ 7. Versão publicada no /saude
 def test_T0068_versao_web_no_saude(cli):
-    assert VERSAO == "0.28.0"
-    assert cli.get("/saude").json()["versao"] == "0.28.0"
+    assert VERSAO == "0.29.0"
+    assert cli.get("/saude").json()["versao"] == "0.29.0"
 
 
 # ------------------------------------------------------------------ 8. Onda 2 (V5): UX-3C-05 + contraste + trilha + .rc-topo
