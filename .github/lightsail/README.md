@@ -444,6 +444,57 @@ O executor e a VM verificam o manifesto Ed25519, o produto, as somas e o
 inventário completo.
 O instalador inicial e a homologação mantêm seus próprios contratos.
 
+### Primeira configuração pelo Macuxi Mail · T-0097
+
+O provisionamento tem três operações manuais, uma de cada vez. Confirmar os
+dois PRs de governança, as autorizações operacionais, a conta proprietária,
+as revisões vigentes da main e a ausência de execução pendente ou incerta.
+Os dois repositórios são públicos. Só a chave **pública** do receptor e
+blocos já cifrados na origem podem transitar pelo Actions. Os campos em
+claro ficam fora do GitHub. Nenhum Secret novo é necessário.
+
+1. No `bap-vm.yml`, executar `arturo-preparar-envio` com SSH e sem pacote.
+   A VM confere o serviço ativo e o diretório de destino vago. Gera o par
+   RSA de 4096 bits em `/run/arturo-mail-inicial` com acesso exclusivo de
+   root. O artefato `receptor.der` contém apenas a parte pública em SPKI.
+   Acompanhar o ID até o sucesso e os dois fechamentos do acesso SSH.
+2. Em até uma hora, usar `emitir-arturo` no `capacidade-vm.yml` do Macuxi
+   ERP. O campo `destinatario` recebe `AE1.<ID do preparo>.<SPKI em Base64url sem padding>`.
+   Conferir o SHA-256 contra o nome do artefato. O operador faz a mesma
+   verificação antes do acesso. O transporte da VM do Mail usa as
+   credenciais SSH já existentes do ambiente de produção do ERP e exige
+   autorização específica. O Mail confere domínio, permissão de envio e
+   ausência de chave do Arturo. Só ele faz o POST no Resend, limitado a
+   `sending_access` e ao domínio institucional verificado. Ele cifra a nova
+   chave com RSA-OAEP, SHA-256 e MGF1-SHA256 antes de devolver `remessa.rsa`.
+   A credencial administrativa não sai do Mail.
+3. Localmente, conferir o sucesso do ERP e o SHA-256 dos 512 bytes de
+   `remessa.rsa` contra o nome do artefato. Executar
+   `python3 -I provisionar.py montar ID_ERP receptor.der remessa.rsa` com
+   as duas linhas privadas na entrada padrão, primeiro o destinatário e
+   depois o remetente. Capturar a saída diretamente, sem gravar em logs.
+   O programa verifica as duas impressões esperadas e cifra as linhas com
+   a mesma chave pública, vinculando-as à remessa. Enviar somente esse
+   envelope AE1 no campo `pacote` de `arturo-configurar-envio` com SSH.
+   O executor confere o fluxo do ERP e a impressão da remessa antes do SSH.
+   A VM confere novamente a identidade e a permissão dos arquivos, instala
+   o conjunto completo sem substituir dados e remove a chave de abertura.
+   Exigir sucesso e os dois fechamentos antes de pedir a prova de envio.
+
+O prazo de instalação é de 24 horas desde a criação do par e termina
+também com uma reinicialização da VM. Os artefatos têm retenção de um dia.
+Os dois passos do BAP usam OIDC, deixam `destinatario` vazio e mantêm
+desmarcadas as opções de recebimento, HTTPS e releitura do systemd.
+Não há alteração de DNS, Caddy, banco ou serviço, nem disparo de mensagem.
+
+Uma interrupção após o POST pode deixar uma chave no provedor. Suspender
+a sequência, reconciliar o inventário e conferir o estado antes de nova
+autorização. Não emitir outra chave, revogar ou trocar uma credencial
+automaticamente. Um preparo sem emissão pode reapresentar a mesma pública
+na primeira hora. Após 24 horas, um novo preparo autorizado descarta
+apenas o receptor expirado. Uma configuração já instalada bloqueia o
+preparo e uma segunda importação.
+
 ### Antes da janela
 
 O merge de governança exige a aprovação do titular no SHA do BAP.

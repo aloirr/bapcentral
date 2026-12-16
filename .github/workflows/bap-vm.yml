@@ -5,10 +5,10 @@ on:
       operacao:
         description: Operação fixa na VM dedicada do BAP
         type: choice
-        options: [diagnostico, preparar, configurar, copiar, ativar, visitas, recuar, encerrar, validar-copias, atualizar-bap, arturo-hml, arturo-implantar, arturo-provar-envio, arturo-atualizar, cuboprime-preparar, cuboprime-importar, cuboprime-implantar]
+        options: [diagnostico, preparar, configurar, copiar, ativar, visitas, recuar, encerrar, validar-copias, atualizar-bap, arturo-hml, arturo-implantar, arturo-preparar-envio, arturo-configurar-envio, arturo-provar-envio, arturo-atualizar, cuboprime-preparar, cuboprime-importar, cuboprime-implantar]
         default: diagnostico
       pacote:
-        description: Envelope age em Base64 para configurar ou confirmar o corte em copiar, ativar e visitas.
+        description: Envelope age para o BAP ou AE1 já cifrado para arturo-configurar-envio. Nunca informe segredos.
         type: string
         required: false
       destinatario:
