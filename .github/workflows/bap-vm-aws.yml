@@ -5,6 +5,10 @@ on:
       arturo:
         required: false
     inputs:
+      reler_systemd_arturo:
+        type: boolean
+        required: false
+        default: false
       somente_https_arturo:
         type: boolean
         required: false
@@ -54,10 +58,11 @@ jobs:
           retry-max-attempts: 2
       - name: Validar identidade e acesso temporário
         env:
-          ARTURO_HML: ${{ inputs.operacao == 'arturo-hml' && secrets.arturo || '' }}
+          RELER_SYSTEMD_ARTURO: ${{ inputs.reler_systemd_arturo }}
+          ARTURO_HML: ${{ !inputs.reler_systemd_arturo && !inputs.somente_https_arturo && inputs.operacao == 'arturo-hml' && secrets.arturo || '' }}
           SOMENTE_HTTPS_ARTURO: ${{ inputs.somente_https_arturo }}
           ARTURO_WEB_DESTINATARIO: ${{ inputs.destinatario }}
-          GH_TOKEN: ${{ !inputs.somente_https_arturo && inputs.operacao == 'arturo-hml' && github.token || '' }}
+          GH_TOKEN: ${{ !inputs.reler_systemd_arturo && !inputs.somente_https_arturo && inputs.operacao == 'arturo-hml' && github.token || '' }}
           OPERACAO: ${{ inputs.operacao }}
           PACOTE_AGE: ${{ inputs.pacote }}
           TESTAR_SSH: ${{ inputs.ssh }}

@@ -3,7 +3,7 @@
 # nomes fixos. O tar.zst interno permanece opaco até a segunda conferência.
 set -euo pipefail
 umask 077
-[[ ( $# == 0 || ( $# == 1 && $1 == https ) ) && $(id -un) == ubuntu ]]
+[[ ( $# == 0 || ( $# == 1 && ( $1 == https || $1 == https-reler ) ) ) && $(id -un) == ubuntu ]]
 exec 8>>"$HOME/.bap-migracao.lock"
 flock -n 8
 sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
@@ -30,10 +30,21 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c '
         cat marcos
     }
     rc=0
-    if [[ ${1:-} == https ]]; then
+    if [[ ${1:-} == https || ${1:-} == https-reler ]]; then
         [[ $# == 1 && ! -e destinatario && ! -e entrega ]]
-        timeout --kill-after=180s 340s /bin/bash preparar-https.sh </dev/null >resultado 2>&1 || rc=$?
-        cat >esperado <<"MARCOS"
+        opcao=()
+        if [[ $1 == https-reler ]]; then opcao=(https-reler); fi
+        timeout --kill-after=180s 340s /bin/bash preparar-https.sh "${opcao[@]}" </dev/null >resultado 2>&1 || rc=$?
+        # Só o modo autorizado admite um destes dois marcos, exatamente uma vez.
+        : >esperado
+        grep -aE "^Arturo HTTPS: (systemd|releitura)" resultado >decisao || [[ $? == 1 ]] || rc=1
+        if [[ $1 == https-reler ]]; then
+            grep -aFx -e "Arturo HTTPS: systemd relido e conferido." \
+                -e "Arturo HTTPS: releitura dispensada." decisao >esperado || rc=1
+            [[ $(wc -l <esperado) == 1 ]] || rc=1
+        fi
+        cmp -s esperado decisao || rc=1
+        cat >>esperado <<"MARCOS"
 Arturo HTTPS: pré-requisitos conferidos.
 Arturo HTTPS: Caddy reiniciado e rotas BAP conferidas.
 Arturo pessoal e serviços BAP preservados.
@@ -49,8 +60,9 @@ MARCOS
         conferir_marcos \
             -e "Arturo HTTPS: falha em caddy-(unidade|modelo|arquivo)-(tipo|stat|dono|modo|vinculos|hash)\." \
             -e "Arturo HTTPS: falha em caddy-consulta-(caminho|recarga|complementos|pid|usuario|http)\." \
-            -e "Arturo HTTPS: falha em caddy-(inicial|caminho|recarga|complementos|servico|diretorio|binario)\." \
+            -e "Arturo HTTPS: falha em caddy-(inicial|caminho|recarga|estado-recarga|complementos|relacoes|servico|diretorio|binario)\." \
             -e "Arturo HTTPS: falha em caddy-(pid|pid-alterado|usuario|executavel|comando|abertura|resposta-http)\." \
+            -e "Arturo HTTPS: falha em (antes-releitura|releitura|apos-releitura)\." \
             -e "Arturo HTTPS: configuração anterior restabelecida\." \
             -e "Arturo HTTPS: falha em (servicos|recursos|postgresql|caddy|versao|arquivos|reinicio|certificado|aceite)\." \
             -e "Arturo HTTPS: (configuração aplicada, )?limpeza pendente, inspeção obrigatória\." \
@@ -59,6 +71,7 @@ MARCOS
     fi
     [[ $# == 0 && ! -e preparar-https.sh ]]
     timeout --kill-after=180s 340s /bin/bash instalar.sh </dev/null >resultado 2>&1 || rc=$?
+    if grep -aq "^Arturo HTTPS:" resultado; then rc=1; else [[ $? == 1 ]] || rc=1; fi
     cat >esperado <<"MARCOS"
 Arturo Web: manifesto Ed25519, revisão e inventário validados.
 Arturo Web (local): versão, banco, cadastro fechado, login e saída conferidos.
