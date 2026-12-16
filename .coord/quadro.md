@@ -1,6 +1,8 @@
 # Quadro — BAP Tools
 
-Atualizado em 15/12/2026 19h16 (Manaus). Dono: gerente-projetos.
+Atualizado em 15/12/2026 21h01 (Manaus). Dono: gerente-projetos.
+
+**15/12, 21h01 — [T-0089](tarefas/T-0089.md) concluída no `main` (PRs `#379` `cf199f2`, `#380` `aa85815`, `#381` `3574734` e `#382`) e publicada na VM `macuxi-bap` (run `#49688561686`, `1m35s`, `SUCCESS`):** BAP Central Web **`v0.29.0`** no ar com Calendário visual mensal no Farol Roteirização, fim do JSON cru nos Cadastros do Analista e BAP Planner Web editável (`/planner`) com sincronização segura para o PC (`bap_automation.py` + suporte `PLANNER_MESES` + backup automático, `bap_dados.VERSAO = 27`). Sondas públicas HTTPS verdes (`versao: 0.29.0`, `26` faróis preservados, `tz_ok: true`, Catálogo BAP `200`, duplo fechamento SSH confirmado). Referência paralela: PR `#378` (`57c51d5`, HTTPS isolado Arturo).
 
 **15/12, 19h16 — [T-0088](tarefas/T-0088.md) concluída no `main` (PR `#375` `98f250e`) e publicada com sucesso na VM `macuxi-bap` (run `#49671618918`):** BAP Central (`30bdaa8`, incluindo `T-0085` Usuários + filtros e `T-0087` Sininho) e Catálogo BAP (`f906ff6`, incluindo `T-0061` Pesquisa do Estoque) validados no ar via HTTPS com dados preservados (`26` faróis ativos, `0` erros, duplo fechamento SSH confirmado). Zero PRs abertos.
 
@@ -134,9 +136,10 @@ Atualizado em 15/12/2026 19h16 (Manaus). Dono: gerente-projetos.
 | T-0086 | Conferência do servidor Arturo pela revisão assinada da issue 57 | concluida | alexandre | #372 (`37f8dc1`) | — | concluída em 15/12 |
 | T-0087 | Sininho de notificações na BAP Central em paridade 1:1 ERP/FDV (e conta Arturo na VM sem GitHub Secrets `#373`) | concluida | modulo-web, alexandre | #374 (`30bdaa8`), #373 (`f16baac`) | — | concluída em 15/12 |
 | T-0088 | Operação `atualizar-bap` segura com rollback automático na VM `macuxi-bap` (governança) e publicação Central + Catálogo | concluida | alexandre, revisor-codigo, corretor-redundancias | #375 (`98f250e`), run `#49671618918` | — | publicada em 15/12 |
+| T-0089 | Calendário visual mensal no Farol Roteirização, fim do JSON cru nos Cadastros do Analista e BAP Planner Web editável (`v0.29.0`) com sync seguro para o PC (`PLANNER_MESES` + backup) e publicação na VM `macuxi-bap` (ref. paralela `#378` HTTPS Arturo) | concluida | modulo-web, modulo-robo, testes, alexandre, gerente-projetos | #379 (`cf199f2`), #380 (`aa85815`), #381 (`3574734`), #382, run `#49688561686` | — | publicada em 15/12 (web `0.29.0` no ar; PC via `ATUALIZAR_DO_GITHUB.bat` / rotina diária) |
 
 **Previsões:** atualizadas diretamente pelo `gerente-projetos` ao Alexandre (papel `po` encerrado em 06/12/2026, PR `#325`).
 
-**Reservas:** a próxima tarefa livre é a T-0089 (T-0088 = #375 concluída; T-0087 = #374/#373; T-0086 = #372; T-0085 = #370; T-0084 = #368/#369; T-0083 = #365–#367; T-0082 = #358–#364; T-0075 = #337–#340; T-0074 = #336; T-0073 = #331; T-0072 = #330/#332; T-0071 = #308/#309; T-0070 = branches operacionais do Codex #283–#285). A próxima ADR livre é a 0008 (0004 = T-0045, 0005 = config pela web, 0006 = T-0069, 0007 = envio de e-mail por provedor externo `#318`). O próximo RD livre é o RD-0339 (após RD-0335..RD-0338 da T-0083).
+**Reservas:** a próxima tarefa livre é a T-0090 (T-0089 = #379–#383 concluída + #378 paralelo HTTPS Arturo; T-0088 = #375 concluída; T-0087 = #374/#373; T-0086 = #372; T-0085 = #370; T-0084 = #368/#369; T-0083 = #365–#367; T-0082 = #358–#364; T-0075 = #337–#340; T-0074 = #336; T-0073 = #331; T-0072 = #330/#332; T-0071 = #308/#309; T-0070 = branches operacionais do Codex #283–#285). A próxima ADR livre é a 0008 (0004 = T-0045, 0005 = config pela web, 0006 = T-0069, 0007 = envio de e-mail por provedor externo `#318`). O próximo RD livre é o RD-0339 (após RD-0335..RD-0338 da T-0083).
 
 **Legenda de status:** aberta · em_andamento · em_teste · em_revisao · aguardando_alexandre · concluida · cancelada · bloqueada.
