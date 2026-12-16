@@ -6,14 +6,66 @@ umask 077
 [[ $EUID != 0 && $- != *x* ]] || exit 1
 unset PGPASSWORD PGSERVICE PGSERVICEFILE PGOPTIONS PGDATABASE PGUSER PGPASSFILE
 cd "$(dirname "$0")"
-# shellcheck source=banco.sh
-source ./banco.sh
 bin=${ARTURO_PGBIN:-/usr/lib/postgresql/16/bin}
 psql=${ARTURO_PSQL:-$bin/psql}
 [[ $bin == /* && $psql == /* && -x $psql && -x $bin/pg_ctl ]]
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pg.XXXXXX")
 trap 'if [[ -s $tmp/db/postmaster.pid ]]; then "$bin/pg_ctl" -D "$tmp/db" -m fast -w stop >/dev/null; fi; rm -rf -- "$tmp"' EXIT
 [[ $tmp =~ ^/[[:alnum:]_./-]+$ ]]
+# A seleção não consulta o PostgreSQL real do hospedeiro deste teste.
+DIR=$PWD
+(
+    raiz=$tmp/sistema
+    mkdir -p "$raiz"/{17/bin,16/bin,conf}
+    sed -e "s|pasta=/usr/lib/postgresql/|pasta=$raiz/|" \
+        -e "s|/etc/arturo-web|$raiz/conf|g" banco.sh >"$tmp/selecao.sh"
+    # shellcheck source=banco.sh
+    source "$tmp/selecao.sh"
+    bpg_livre() { echo livre >>"$raiz/chamadas"; [[ $ocupado == 0 ]]; }
+    stat() { [[ $* == "-c %u:%g:%a $raiz/conf" ]] && echo 0:0:700; }
+    python3() {
+        [[ $1 == -I && $2 == "$DIR/postgresql.py" && $# == 3 ]] || return 1
+        echo "$3" >>"$raiz/chamadas"
+        [[ $falha == 0 ]]
+    }
+    useradd() { echo usuario >>"$raiz/chamadas"; return 1; }
+    runuser() { printf '%s\n' "$@"; }
+    ocupado=0 falha=0
+    for versao in 16 17; do
+        for nome in postgres initdb psql; do
+            arquivo=$raiz/$versao/bin/$nome
+            printf "#!/bin/sh\ntest \"\$1\" = -V || exit 5\necho \"%s (PostgreSQL) %s.2\"\n" "$nome" "$versao" >"$arquivo"
+            chmod 0700 "$arquivo"
+        done
+    done
+    banco_preverificar
+    [[ $bpg_bin == "$raiz/17/bin" && $(bpg_servico) != *LD_LIBRARY_PATH* ]]
+    echo 'exit 1' >>"$raiz/17/bin/initdb"
+    banco_preverificar
+    [[ $bpg_bin == "$raiz/16/bin" && $(bpg_servico) != *LD_LIBRARY_PATH* ]]
+    [[ $(cat "$raiz/chamadas") == $'livre\nlivre' ]]
+    chmod 0600 "$raiz/16/bin/psql"
+    falha=1
+    if banco_preverificar; then exit 1; fi
+    [[ -z $bpg_bin ]]
+    falha=0
+    : >"$raiz/chamadas"
+    banco_preverificar
+    [[ $bpg_bin == /opt/arturo-web-pg16/usr/lib/postgresql/16/bin ]]
+    libs=LD_LIBRARY_PATH=/opt/arturo-web-pg16/usr/lib/x86_64-linux-gnu
+    [[ $(bpg_servico) == *"Environment=$libs"* && $(bpg_executar "$bpg_bin/psql") == *"$libs"* ]]
+    [[ $(bpg_executar tee) != *LD_LIBRARY_PATH* ]]
+    ocupado=1
+    if banco_preparar; then exit 1; fi
+    [[ $(cat "$raiz/chamadas") == $'livre\nconferir\nlivre' ]]
+    ocupado=0
+    if banco_preparar; then exit 1; fi
+    [[ $(cat "$raiz/chamadas") == $'livre\nconferir\nlivre\nlivre\ninstalar\nusuario' ]]
+)
+echo 'OK preferência 17 e 16, sonda única, isolamento das bibliotecas e nova verificação dos destinos'
+
+# shellcheck source=banco.sh
+source ./banco.sh
 porta=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 "$bin/initdb" --version
 "$bin/initdb" -D "$tmp/db" --locale=C --encoding=UTF8 --auth-local=peer \

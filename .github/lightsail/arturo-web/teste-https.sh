@@ -189,21 +189,25 @@ cat >local/sudo <<'SH'
 #!/bin/bash
 set -eu
 [[ $1 == -n && $2 == /usr/bin/env && $3 == -i && $5 == /bin/bash &&
-   $6 == -c && $8 == -- && $9 == https && $# == 9 ]]
+   $6 == -c && $8 == -- && ( $# == 8 || ( $# == 9 && $9 == https ) ) ]]
 comando=${7/\/run\/arturo-web./\$HOME\/arturo-web.}
 [[ $comando != *'/run/arturo-web.'* ]]
-exec /bin/bash -c "$comando" -- https
+shift 8
+exec /bin/bash -c "$comando" -- "$@"
 SH
 chmod 0700 local/id local/sudo
 export PATH="$HOME:$PATH"
 [[ $(command -v sudo) == "$HOME/sudo" ]]
 printf '%s\n' 'cat prova' 'echo nao-publicar' >preparar-https.sh
-for caso in sucesso truncado duplicado misto; do
+for caso in sucesso truncado duplicado misto distribuicao; do
     case "$caso" in
         sucesso) cp caso-sucesso/log prova ;;
         truncado) head -1 caso-sucesso/log >prova ;;
         duplicado) cat caso-sucesso/log caso-sucesso/log >prova ;;
         misto) cat caso-sucesso/log caso-recuo/log >prova ;;
+        distribuicao)
+            cp caso-sucesso/log prova
+            echo 'Arturo PostgreSQL: falha na distribuição isolada.' >>prova ;;
     esac
     rc=0
     tar -cf - preparar-https.sh prova | bash "$DIR/receber.sh" https >retorno 2>&1 || rc=$?
@@ -213,6 +217,39 @@ for caso in sucesso truncado duplicado misto; do
         cmp prova retorno
     else
         [[ $rc != 0 ]]
+        if [[ $caso == distribuicao ]]; then cmp prova retorno; fi
     fi
     echo "OK receptor HTTPS $caso"
+done
+
+# Nem mesmo um retorno bem formado permite anunciar uma instalação contraditória.
+cat >aceite <<'MARCOS'
+Arturo Web: manifesto Ed25519, revisão e inventário validados.
+Arturo Web (local): versão, banco, cadastro fechado, login e saída conferidos.
+Arturo Web (https): versão, banco, cadastro fechado, login e saída conferidos.
+Arturo pessoal e serviços BAP preservados.
+Arturo Web pronto na origem. O redirecionamento público permanece inalterado.
+MARCOS
+printf 'VM1.%032d.%087d\n' 1 2 >modelo
+for caso in sucesso incompleto duplicado distribuicao recuo erro; do
+    cp aceite prova
+    printf '%s\n' 'cat prova' 'echo nao-publicar' 'cp modelo retorno' >instalar.sh
+    case "$caso" in
+        incompleto) grep -v '(https)' aceite >prova ;;
+        duplicado) cat aceite >>prova ;;
+        distribuicao) echo 'Arturo PostgreSQL: falha na distribuição isolada.' >>prova ;;
+        recuo) echo 'Falha no Arturo Web, etapa postgresql. Conferindo recuo.' >>prova ;;
+        erro) echo 'exit 1' >>instalar.sh ;;
+    esac
+    rc=0
+    tar -cf - instalar.sh prova modelo | bash "$DIR/receber.sh" >saida 2>&1 || rc=$?
+    if grep -Fq nao-publicar saida; then exit 1; fi
+    if [[ $caso == sucesso ]]; then
+        [[ $rc == 0 ]]
+        { cat aceite; printf '::notice title=Arturo Web::%s\n' "$(<modelo)"; } | cmp - saida
+    else
+        [[ $rc != 0 ]]
+        if grep -Fq '::notice' saida; then exit 1; fi
+    fi
+    echo "OK receptor instalação $caso"
 done
