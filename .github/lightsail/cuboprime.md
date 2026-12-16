@@ -1,31 +1,40 @@
-# Cubo Prime na macuxi-bap (T-0092)
+# Cubo Prime na macuxi-bap (T-0092 e T-0093)
 
-A operação manual `cuboprime-implantar` prepara a primeira instalação interna do Cubo Prime 1.0.4. O servidor responde só em `127.0.0.1:3286`. O destino público previsto é `cuboprime.macuxifdv.com.br`. O fluxo preserva os demais serviços e não muda proxy, TLS ou DNS. A operação recusa substituir uma instalação anterior.
+O gerente do BAP opera a VM. O gerente do Cubo Prime responde pelo jogo, seus dados e clientes. A entrega 1.0.4 usa apenas 127.0.0.1 na porta 3286. Estas operações não alteram o proxy, o TLS ou o DNS de `cuboprime.macuxifdv.com.br`.
 
-### Antes da execução
+## Condições e acesso
 
-1. Obter CI verde e aprovação nominal do merge de governança. Conferir a main resultante e obter autorização específica para a execução, inclusive o SSH temporário /32. Verificar o histórico da VM, disponibilidade de memória e da porta, cópias recuperáveis e janela de manutenção.
-2. Conferir a [revisão de origem do jogo](https://github.com/aloirr/cuboprime/pull/3) e a assinatura do APK. O manifesto em `cuboprime.sh` fixa a revisão de origem, versão, nome e SHA-256 do pacote. A chave pública Ed25519 e a assinatura de uso único foram geradas durante a preparação, sem reutilizar a chave Android. A aprovação da revisão do BAP deve conferir a procedência do pacote e a soma independente. A assinatura sozinha não identifica o titular.
-3. Após autorização de distribuição, disponibilizar o arquivo exato `cuboprime-vm.tar.gz` na release pública `aloirr/cuboprime` v1.0.4. O executor confere o pacote antes de abrir o SSH. A VM repete a conferência. Se a release não existir ou o arquivo for diferente, a operação deve parar. A entrega contém aplicação e APK, sem usuários, salas ou chaves privadas.
-4. Confirmar em janela autorizada o Node 24 em `/usr/bin/node`, conta de serviço dedicada sem login `cuboprime` com apenas o grupo homônimo e o banco importado conforme o [guia do jogo](https://github.com/aloirr/cuboprime/blob/34552e3959052a646943356c687aa1fb31114a21489e034732d58c62e10209db/servidor/README.md). A pasta `/var/lib/cuboprime` (0700) e o arquivo `salas.sqlite` (0600) devem pertencer à conta e ao grupo. O instalador não provisiona dependências globais, não lê dados de outros projetos nem inicializa uma base vazia.
-5. Exportar todas as salas com escritas suspensas, verificar contagem e integridade e reconciliar clientes antigos. Interromper se houver registros truncados. Não enviar a exportação ao GitHub, aos inputs do fluxo ou aos logs.
+Conferir CI, aprovação nominal do merge de governança, main resultante, histórico, autorização da operação e do SSH temporário /32. Usar `bap-vm.yml` na main de aloirr/bapcentral com a operação indicada, SSH marcado e demais campos vazios ou desmarcados. O fluxo usa OIDC em sa-east-1, confere titular, função e chave de host. Conferir a restauração do acesso restrito ao console ao final de **cada** execução. Interromper se não houver essa prova.
 
-### Execução autorizada e recuo
+Conferir o [PR do jogo](https://github.com/aloirr/cuboprime/pull/3), a assinatura Android e a soma independente do pacote. O manifesto em `cuboprime.sh` fixa origem, revisão, versão, arquivo e SHA-256. A chave pública Ed25519 desta entrega é de uso único e independente da chave Android. A assinatura sozinha não identifica o titular. Para importar e implantar, o arquivo exato `cuboprime-vm.tar.gz` deve estar disponível na release pública v1.0.4 de aloirr/cuboprime. A entrega inclui aplicação e APK, sem usuários, salas ou chaves privadas. O executor confere o pacote antes do SSH e a VM repete a verificação.
 
-Usar `bap-vm.yml` na main da BAP Central, com operação `cuboprime-implantar`, SSH marcado e todos os demais campos vazios ou desmarcados. OIDC, IP temporário, identidade do titular, conferência da chave de host e fechamento continuam sob o fluxo do BAP. Confirmar o fechamento no resultado final do job.
+## Sequência manual
 
-A instalação só habilita o serviço depois de conferir processo, porta, saúde, página, cliente online e SHA-256 do APK. Em falha na primeira ativação, o instalador tenta remover somente a unidade e o diretório criados nesta execução. Preserva o banco. Se houver interrupção, conferir o estado antes de tentar novamente. Depois de uma instalação bem-sucedida, qualquer recuo precisa de janela aprovada, com parada exclusiva de `cuboprime.service` e reconciliação de escritas antes de restaurar o tráfego.
+1. **Preparar** com `cuboprime-preparar`. O executor baixa Node 24.24.0 Linux x64 de nodejs.org. A VM confere o arquivo e o binário pelos SHA-256 fixados. A operação verifica memória, espaço e porta, instala em `/opt/cuboprime-runtime`, cria a conta de sistema bloqueada `cuboprime` sem login e a pasta privada `/var/lib/cuboprime`. O serviço permanece parado. A chave P-256 de migração fica na VM, com permissão 0600 de root. Apenas a parte pública em SPKI Base64 aparece no resultado. O diagnóstico de `NeedDaemonReload` do proxy é somente leitura.
+2. **Antes de pausar partidas**, ter cópia recuperável da origem, versão anterior do servidor, janela de manutenção, rota HTTPS exclusiva validada em homologação e plano de atualização dos clientes antigos. Confirmar que o jogo ativo usa somente `/api/room` para escritas. Recontar as salas e confirmar que há ao menos uma. A exportação deve caber em 4 MiB de JSON e a release deve estar acessível. Se algo faltar, manter a origem ativa.
+3. **Pausar e transferir**. No projeto original do jogo, usar temporariamente `cuboprime-origem.mjs` ao lado de `worker/main.js`. Nomear o objeto de serviço anterior como `jogo`, importar `manutencao` e exportar `manutencao(jogo, spki)`, com a chave pública da etapa 1 fixada no código. Conferir resposta 503 de `/api/room` e aguardar o fim das escritas em curso. Executar `cuboprime-importar`. A VM assina a solicitação com nonce, horário e chave RSA efêmera. A origem verifica a assinatura e a janela de 90 segundos, lê contagem e registros no mesmo lote e cifra a resposta com AES-GCM e RSA-OAEP. Nunca levar o conteúdo das salas ao executor, ao GitHub, aos parâmetros ou aos logs.
+4. **Conferir** a contagem retornada com a da origem pausada. O [importador do jogo](https://github.com/aloirr/cuboprime/blob/main/servidor/importar.mjs) confere SHA-256, formato, duplicatas, contagem, integridade SQLite e releitura de cada sala. A VM publica o arquivo de dados por link atômico sem substituir banco existente e remove a chave após sucesso. Parar em divergência, truncamento ou dúvida sobre a conclusão.
+5. **Instalar** com `cuboprime-implantar`. O serviço só é habilitado após validar processo, porta, saúde, página, cliente online e SHA-256 do APK. A instalação recusa banco ausente ou serviço anterior. Em falha na primeira ativação, tenta retirar apenas a unidade e o diretório de aplicação criados nessa execução. Preserva o banco.
+6. **Corte separado**. Validar o host exclusivo, HTTPS, retomada, áudio em três aparelhos e atualização do APK antes da troca de DNS. Manter uma única origem de escrita. Retirar o exportador temporário, a associação e as publicações antigas somente após validar a propagação e a migração dos clientes.
 
-O corte público fica em etapa própria. Validar o virtual host exclusivo, HTTPS, três aparelhos e a atualização dos clientes antes de desativar a origem anterior.
+## Recuo
 
-### Teste local
+Antes de qualquer escrita na VM, retirar o exportador restaurando a versão anterior da origem e manter o DNS anterior. Uma cópia local da VM fica desatualizada assim que a origem volta a receber escritas. Não ativá-la. Se já houver escritas na VM, suspendê-las e reconciliar as alterações antes de restaurar o tráfego. Uma parada deve ser exclusiva de `cuboprime.service`. O fluxo não oferece limpeza de dados nem reinstalação automática. Conferir o estado e obter operação apropriada para qualquer recuperação.
 
-Na raiz do repositório, com o arquivo da entrega já conferido, use um caminho absoluto.
+## Ensaio local sem root
+
+Usar os dois arquivos conferidos e caminhos absolutos, a partir da raiz do BAP.
 
 ```bash
 export CUBO_PACOTE=/caminho/cuboprime-vm.tar.gz
+export CUBO_NODE=/caminho/node-v24.24.0-linux-x64.tar.xz
+bash .github/lightsail/teste-cuboprime-preparar.sh
 bash .github/lightsail/teste-cuboprime.sh
 bash .github/lightsail/teste.sh
+destino=$(mktemp -d)
+tar -xzf "$CUBO_PACOTE" --no-same-owner --no-same-permissions -C "$destino" \
+  ./servidor/importar.mjs ./Cubo-Prime/drizzle/0000_overrated_shaman.sql
+node .github/lightsail/teste-cuboprime-salas.mjs "$destino"
 ```
 
-O primeiro teste usa serviços simulados e testa assinatura, adulteração, conflito de porta, falha ao iniciar, APK inválido, sucesso e recusa de reinstalação. O segundo simula transporte e fechamento do SSH. Sem `CUBO_PACOTE`, mantém os testes de rejeição e omite os dois casos que transferem a entrega real.
+Usar Node 24 no último teste. Os ensaios simulam os serviços do sistema e o SSH. As oito salas sintéticas incluem três extensas. Os testes cobrem adulteração, contagem divergente, registro truncado, resposta reaproveitada e recusa de sobrescrita.

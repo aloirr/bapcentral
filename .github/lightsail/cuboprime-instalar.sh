@@ -14,7 +14,8 @@ flock -n 9
 [[ $(realpath -e "$dados") == "$dados" && $(stat -c %U:%G:%a "$dados") == cuboprime:cuboprime:700 ]]
 db="$dados/salas.sqlite"
 [[ -s $db && -f $db && ! -L $db && $(stat -c %U:%G:%a "$db") == cuboprime:cuboprime:600 ]]
-[[ $(/usr/bin/node -p 'process.versions.node.split(".")[0]') == 24 ]]
+echo "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f  /opt/cuboprime-runtime/bin/node" | sha256sum --check --status -
+[[ $(/opt/cuboprime-runtime/bin/node -p 'process.versions.node.split(".")[0]') == 24 ]]
 escutas=$(ss -H -ltn 'sport = :3286')
 [[ -z $escutas ]]
 bash cuboprime.sh conferir cuboprime-vm.tar.gz

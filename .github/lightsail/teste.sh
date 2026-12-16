@@ -55,6 +55,9 @@ FAKE
 cat >"$p/curl" <<'FAKE'
 #!/bin/sh
 case "$*" in
+  *nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz)
+    while [ "$1" != -o ]; do shift; done
+    if [ "$CASO" = cubo_node_ruim ]; then echo erro >"$2"; else cp "$CUBO_NODE" "$2"; fi;;
   *github.com/aloirr/cuboprime/releases/download/v1.0.4/cuboprime-vm.tar.gz)
     while [ "$1" != -o ]; do shift; done
     if [ "$CASO" = cubo_invalido ]; then echo erro >"$2"; else cp "$CUBO_PACOTE" "$2"; fi;;
@@ -65,15 +68,17 @@ echo -e '#!/bin/sh\nexit 0' >"$p/sleep"
 cat >"$p/ssh" <<'FAKE'
 #!/bin/sh
 echo ssh >>"$p/chamadas"
-case "$CASO" in cubo_ok|cubo_falha)
+case "$CASO" in cubo_ok|cubo_falha|cubo_preparo|cubo_importacao)
   test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
   case "$*" in
     *migrar.sh*|*arturo*) exit 5;;
     *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*"sudo -n bash ./cuboprime-instalar.sh"*) :;;
+    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*"sudo -n bash ./cuboprime-preparar.sh"*) test "$CASO" = cubo_preparo || exit 6;;
+    *StrictHostKeyChecking=yes*ubuntu@1.1.1.1*"sudo -n bash ./cuboprime-importar.sh"*) test "$CASO" = cubo_importacao || exit 6;;
     *) exit 6;;
   esac
   mkdir "$p/$CASO" && tar -xf - -C "$p/$CASO" || exit 8
-  test "$CASO" = cubo_ok || exit 9;;
+  test "$CASO" != cubo_falha || exit 9;;
 esac
 case "$CASO" in https_*)
   test -z "${ARTURO_WEB_DESTINATARIO:-}${ARTURO_HML:-}${GH_TOKEN:-}${PACOTE_AGE:-}" || exit 4
@@ -153,8 +158,9 @@ if [[ -s $p/recibo ]]; then arturo+=(arturo_ok arturo_falha); fi
 export PATH="$p:$PATH"
 web=(web_sem_ssh web_envelope web_livre web_sem_codigo web_invalido web_privado web_fora web_assinatura web_pg web_prazo web_ok web_falha)
 atualizar=(atualizar_sem_ssh atualizar_envelope atualizar_destinatario atualizar_livre atualizar_ok atualizar_falha)
-cubo=(cubo_sem_ssh cubo_pacote cubo_destinatario cubo_https cubo_invalido)
-if [[ -n ${CUBO_PACOTE:-} ]]; then cubo+=(cubo_ok cubo_falha); fi
+cubo=(cubo_sem_ssh cubo_pacote cubo_destinatario cubo_https cubo_invalido cubo_node_ruim cubo_importar_sem_ssh cubo_preparo_pacote)
+if [[ -n ${CUBO_PACOTE:-} ]]; then cubo+=(cubo_ok cubo_falha cubo_importacao); fi
+if [[ -n ${CUBO_NODE:-} ]]; then cubo+=(cubo_preparo); fi
 export sentinela
 web+=(https_sem_ssh https_envelope https_destinatario https_livre https_direto https_diagnostico
       https_hml https_visitas https_valor https_vazio https_pg https_prazo https_ok https_falha)
@@ -169,6 +175,10 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   if [[ $CASO == web_* ]]; then OPERACAO='arturo-implantar'; ARTURO_WEB_DESTINATARIO=$sentinela; fi
   if [[ $CASO == atualizar_* ]]; then OPERACAO='atualizar-bap'; fi
   case $CASO in
+    cubo_preparo|cubo_node_ruim) OPERACAO=cuboprime-preparar;;
+    cubo_preparo_pacote) OPERACAO=cuboprime-preparar; PACOTE_AGE=indevido;;
+    cubo_importacao) OPERACAO=cuboprime-importar;;
+    cubo_importar_sem_ssh) OPERACAO=cuboprime-importar; TESTAR_SSH=false;;
     cubo_sem_ssh) OPERACAO=cuboprime-implantar; TESTAR_SSH=false;;
     cubo_pacote) OPERACAO=cuboprime-implantar; PACOTE_AGE=indevido;;
     cubo_destinatario) OPERACAO=cuboprime-implantar; ARTURO_WEB_DESTINATARIO=$sentinela;;
@@ -225,6 +235,7 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
   rc=0
   bash "$script" >"$p/log" 2>&1 || rc=$?
   if grep -q 'PRIVATE KEY' "$p/log"; then exit 1; fi
+  test ! -e "$p/bap-$GITHUB_RUN_ID-1/node.tar.xz"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/cuboprime-vm.tar.gz"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/chave"
   test ! -e "$p/bap-$GITHUB_RUN_ID-1/acesso"
@@ -270,11 +281,19 @@ for CASO in instalar outra conta base semhost firewall sucesso falhassh interrup
       test "$rc" != 0; test ! -s "$p/chamadas"
       grep -Fq 'tempo de preparo esgotado' "$p/log";;
     web_*) test "$rc" != 0; test ! -s "$p/chamadas";;
-    cubo_ok|cubo_falha)
-      if [[ $CASO == cubo_ok ]]; then test "$rc" = 0; else test "$rc" != 0; fi
-      test "$(ls -A "$p/$CASO" | wc -l)" = 4
-      for arquivo in cuboprime.sh cuboprime-instalar.sh cuboprime.service; do cmp "$arquivo" "$p/$CASO/$arquivo"; done
-      cmp "$CUBO_PACOTE" "$p/$CASO/cuboprime-vm.tar.gz"
+    cubo_ok|cubo_falha|cubo_importacao|cubo_preparo)
+      if [[ $CASO == cubo_falha ]]; then test "$rc" != 0; else test "$rc" = 0; fi
+      if [[ $CASO == cubo_preparo ]]; then
+        test "$(ls -A "$p/$CASO" | wc -l)" = 2
+        cmp "$CUBO_NODE" "$p/$CASO/node.tar.xz"
+        cmp cuboprime-preparar.sh "$p/$CASO/cuboprime-preparar.sh"
+      else
+        test "$(ls -A "$p/$CASO" | wc -l)" = 4
+        arquivos=(cuboprime-instalar.sh cuboprime.service)
+        if [[ $CASO == cubo_importacao ]]; then arquivos=(cuboprime-importar.sh cuboprime-salas.mjs); fi
+        for arquivo in cuboprime.sh "${arquivos[@]}"; do cmp "$arquivo" "$p/$CASO/$arquivo"; done
+        cmp "$CUBO_PACOTE" "$p/$CASO/cuboprime-vm.tar.gz"
+      fi
       test "$(grep -c '^ssh$' "$p/chamadas")" = 1
       grep -q close-instance "$p/chamadas"; test "$(cat "$p/estado")" = '[]'
       bash conferir.sh fechar >/dev/null;;

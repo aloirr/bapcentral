@@ -18,7 +18,7 @@ cp "$pacote" "$p/cuboprime-vm.tar.gz"
 # shellcheck disable=SC2016
 sed -e 's/\$EUID == 0/1 == 1/' -e 's|^app=.*|app=$p/app|' -e 's|^dados=.*|dados=$p/dados|' \
     -e 's|^unidade=.*|unidade=$p/cuboprime-test.service|' \
-    -e 's|/run/lock/|"$p"/|' -e 's|/usr/bin/node|node|' cuboprime-instalar.sh >"$p/teste"
+    -e 's|/run/lock/|"$p"/|' -e 's|/opt/cuboprime-runtime/bin/node|node|' -e '/^echo "33a44002/d' cuboprime-instalar.sh >"$p/teste"
 cd "$p"
 export p
 mkdir dados
