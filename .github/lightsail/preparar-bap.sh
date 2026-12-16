@@ -65,10 +65,10 @@ baixar() {
   [[ -z $(find "$destino/$nome" -type l -print -quit) ]]
   printf '%s %s\n' "$nome" "$revisao" >>"$destino/REVISOES"
 }
-REV_CENTRAL="30bdaa888ee81aa275c814c30dc00a53ea10142f"
+REV_CENTRAL="cf199f2d2c183e21a4cb50576ebb411ac7ad2500"
 REV_CATALOGO="f906ff618847eecf23a593e117dc592487327cb4"
 REV_PLACAS="d49fc9523c2b70ec7728fb19e3306081d2b8de6d"
-REV_VISITAS="30bdaa888ee81aa275c814c30dc00a53ea10142f"
+REV_VISITAS="cf199f2d2c183e21a4cb50576ebb411ac7ad2500"
 baixar central bapcentral "$REV_CENTRAL" /web/app/ /web/requirements.txt
 baixar catalogo bapajudacatalogo "$REV_CATALOGO" \
   /servicos/login/ /site/ '/catalogo_grafico/entregas/*.pdf' '/catalogo_grafico/entregas/*.pptx'

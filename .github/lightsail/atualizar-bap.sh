@@ -9,10 +9,10 @@ set -Eeuo pipefail
 umask 077
 
 # Revisões fixas (SHA completo de 40 caracteres, sincronizadas com preparar-bap.sh).
-REV_CENTRAL="30bdaa888ee81aa275c814c30dc00a53ea10142f"
+REV_CENTRAL="cf199f2d2c183e21a4cb50576ebb411ac7ad2500"
 REV_CATALOGO="f906ff618847eecf23a593e117dc592487327cb4"
 REV_PLACAS="d49fc9523c2b70ec7728fb19e3306081d2b8de6d"
-REV_VISITAS="30bdaa888ee81aa275c814c30dc00a53ea10142f"
+REV_VISITAS="cf199f2d2c183e21a4cb50576ebb411ac7ad2500"
 
 base=/opt/bap
 scripts_dir=$PWD
